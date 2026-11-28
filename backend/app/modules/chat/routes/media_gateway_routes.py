@@ -5,6 +5,7 @@ from pydantic import BaseModel,ConfigDict,Field,StrictBool,ValidationError as Sc
 from app.core.exceptions import DomainError,ValidationError
 from app.core.utils.decorators import login_required
 from app.modules.chat.services.media_runtime_service import runtime
+from app.modules.chat.services.capture_security import denied
 
 
 class Empty(BaseModel):
@@ -31,6 +32,7 @@ def register_media_gateway_routes(bp,user,clinic):
             result=getattr(runtime(),op)(kind,clinic(),user(),sid,**dict(payload.model_dump(),claims=get_jwt())) if op=='offer' else getattr(runtime(),op)(kind,clinic(),user(),sid,ident=payload.connection_id,claims=get_jwt(),**payload.model_dump(exclude={'connection_id'}))
             response=jsonify({'success':True,'data':result});status=200
         except (DomainError,SchemaError) as e:
+            denied('LIVE_MEDIA_REQUEST_DENIED',clinic(),user())
             response=jsonify({'success':False,'error':'Invalid media input' if isinstance(e,SchemaError) else str(e)});status=422 if isinstance(e,SchemaError) else e.status_code
         response.headers['Cache-Control']='private, no-store, max-age=0';return response,status
 

@@ -821,7 +821,7 @@ def delete_message(
         entity_id=message.id,
         clinic_id=clinic_id,
         description=(
-            f"Message {message.id} deleted"
+            "MEDIA_DELETED" if message.attachments else f"Message {message.id} deleted"
         ),
         old_value={
             "status": previous_status.value,

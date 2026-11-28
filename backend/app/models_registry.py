@@ -11,6 +11,7 @@ from app.core.offline_operations.models.offline_operation_disposition_model impo
 from app.modules.clinic.models.clinic_model import Clinic
 
 from app.modules.clinic.models.organization_model import HospitalOrganization, TenantMembership, ClinicMembership
+from app.modules.clinic.models.branding_model import OrganizationBranding, ClinicBranding
 
 # Patient
 from app.modules.patient.models.patient_model import (
@@ -323,6 +324,8 @@ __all__ = [
 
     # Clinic
     "Clinic",
+    "OrganizationBranding",
+    "ClinicBranding",
     "HospitalOrganization",
     "TenantMembership",
     "ClinicMembership",
@@ -508,3 +511,6 @@ __all__ += ["PatientCommunicationSession", "PatientCommunicationClinician"]
 
 from app.modules.chat.models.media_attendance_model import MediaAttendance
 __all__ += ["MediaAttendance"]
+
+from app.modules.printing.services.verification import PrintIssuance
+__all__.append("PrintIssuance")

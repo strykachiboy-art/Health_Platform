@@ -835,3 +835,240 @@ def regenerate_clinic_api_token_route(
                 "error": str(exc),
             }
         ), 422
+
+# L05 Run 1: separate staged branding management, no clinical or print grant.
+from flask import Response
+from flask_jwt_extended import get_jwt
+from app.core.utils.decorators import login_required
+from app.modules.clinic.services import branding_service as _branding
+
+
+def _branding_response(data, *, image=False):
+    if image:
+        if data is None:
+            raise NotFoundError('Branding logo unavailable')
+        response = Response(data, mimetype='image/png')
+    else:
+        response = jsonify({'data': data})
+    response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
+def _branding_request(scope, image=False):
+    _branding._enabled()
+    if request.args or request.headers.get('Idempotency-Key') is not None:
+        raise ValidationError('Unsupported branding parameters')
+    oid = get_jwt().get('tenant_id')
+    cid = g.current_clinic_id if scope == 'clinic' else None
+    if not oid or (scope == 'clinic' and cid is None):
+        raise NotFoundError('Branding unavailable')
+    kwargs = dict(user_id=g.current_user_id, organization_id=oid, clinic_id=cid)
+    if request.method == 'GET':
+        return _branding_response(_branding.read_branding(**kwargs, logo=image), image=image)
+    if request.method == 'PUT':
+        if request.content_length is None or request.content_length > _branding.MAX_UPLOAD + 65536:
+            raise ValidationError('Invalid logo upload size')
+        if set(request.files) != {'logo'} or len(request.files.getlist('logo')) != 1 or set(request.form) != {'expected_version'} or len(request.form.getlist('expected_version')) != 1:
+            raise ValidationError('Logo and expected_version required')
+        upload = request.files['logo']
+        version = request.form['expected_version']
+        if not version.isascii() or not version.isdecimal() or len(version)>10 or str(int(version))!=version:
+            raise ValidationError('Invalid branding version')
+        return _branding_response(_branding.change_logo(**kwargs, expected_version=int(version), raw=upload.stream.read(_branding.MAX_UPLOAD+1), mime=upload.mimetype))
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or set(body) != {'expected_version'}:
+        raise ValidationError('Expected version required')
+    return _branding_response(_branding.change_logo(**kwargs, expected_version=body['expected_version']))
+
+
+@clinic_bp.route('/branding/organization', methods=['GET', 'PUT', 'DELETE'])
+@login_required
+def organization_branding_route():
+    return _branding_request('organization')
+
+
+@clinic_bp.get('/branding/organization/logo')
+@login_required
+def organization_branding_logo_route():
+    return _branding_request('organization', image=True)
+
+
+@clinic_bp.route('/branding/clinic', methods=['GET', 'PUT', 'DELETE'])
+@role_required(Role.ADMIN)
+def clinic_branding_route():
+    return _branding_request('clinic')
+
+
+@clinic_bp.get('/branding/clinic/logo')
+@role_required(Role.ADMIN)
+def clinic_branding_logo_route():
+    return _branding_request('clinic', image=True)
+
+
+@clinic_bp.route('/organizations/<uuid:organization_id>/branding-entitlement', methods=['GET', 'PUT'])
+@role_required(Role.SUPER_ADMIN)
+def branding_entitlement_route(organization_id):
+    _branding._enabled()
+    if request.args or request.headers.get('Idempotency-Key') is not None:
+        raise ValidationError('Unsupported branding parameters')
+    if request.method == 'GET':
+        return _branding_response(_branding.read_override_entitlement(user_id=g.current_user_id, organization_id=organization_id))
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or set(body) != {'expected_version', 'clinic_override_allowed'} or type(body['clinic_override_allowed']) is not bool:
+        raise ValidationError('Invalid entitlement request')
+    result = _branding.set_override_entitlement(user_id=g.current_user_id, organization_id=organization_id, expected_version=body['expected_version'], allowed=body['clinic_override_allowed'])
+    return _branding_response(result)
+
+
+
+
+def _branding_colors(scope):
+    _branding._enabled()
+    if request.args or request.headers.get('Idempotency-Key') is not None:
+        raise ValidationError('Unsupported branding parameters')
+    oid = get_jwt().get('tenant_id')
+    cid = g.current_clinic_id if scope == 'clinic' else None
+    if not oid or (scope == 'clinic' and cid is None):
+        raise NotFoundError('Branding unavailable')
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or set(body) != {'expected_version','primary_color','secondary_color'}:
+        raise ValidationError('Expected version and both colors required')
+    return _branding_response(_branding.change_colors(user_id=g.current_user_id, organization_id=oid, clinic_id=cid, **body))
+
+
+@clinic_bp.put('/branding/organization/colors')
+@login_required
+def organization_branding_colors_route():
+    return _branding_colors('organization')
+
+
+@clinic_bp.put('/branding/clinic/colors')
+@role_required(Role.ADMIN)
+def clinic_branding_colors_route():
+    return _branding_colors('clinic')
+
+
+@clinic_bp.after_request
+def _branding_cache_headers(response):
+    if request.endpoint in {'clinic.organization_branding_route', 'clinic.organization_branding_logo_route',
+                            'clinic.clinic_branding_route', 'clinic.clinic_branding_logo_route', 'clinic.branding_entitlement_route', 'clinic.organization_branding_colors_route', 'clinic.clinic_branding_colors_route'}:
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
+# L05 Run 2D: scoped discovery, independent of branding mutations.
+def _branding_discovery_parameters(*, paginated=False):
+    _branding._enabled()
+    if (request.headers.get('Idempotency-Key') is not None
+            or request.content_length not in (None, 0)
+            or request.headers.get('Transfer-Encoding') is not None):
+        raise ValidationError('Unsupported branding discovery parameters')
+    if not paginated:
+        if request.args:
+            raise ValidationError('Unsupported branding discovery parameters')
+        return None
+    if set(request.args) - {'after'} or len(request.args.getlist('after')) > 1:
+        raise ValidationError('Unsupported branding discovery parameters')
+    return request.args.get('after')
+
+
+def _unscoped_platform_branding():
+    if any(key in get_jwt() for key in ('tenant_id', 'clinic_context_id', 'platform_clinic_id')):
+        raise NotFoundError('Branding unavailable')
+
+
+@clinic_bp.get('/branding/organizations')
+@role_required(Role.SUPER_ADMIN)
+def branding_organizations_route():
+    after = _branding_discovery_parameters(paginated=True)
+    _unscoped_platform_branding()
+    return _branding_response(_branding.list_branding_organizations(
+        user_id=g.current_user_id, after=after))
+
+
+@clinic_bp.get('/branding/organizations/<uuid:organization_id>')
+@role_required(Role.SUPER_ADMIN)
+def branding_organization_detail_route(organization_id):
+    _branding_discovery_parameters()
+    _unscoped_platform_branding()
+    return _branding_response(_branding.read_branding_organization(
+        user_id=g.current_user_id, organization_id=organization_id))
+
+
+@clinic_bp.get('/branding/capabilities')
+@login_required
+def branding_capabilities_route():
+    _branding_discovery_parameters()
+    from app.modules.clinic.services.session_authority import context_from_claims
+    organization_id, clinic_id = context_from_claims(g.current_user_id, get_jwt())
+    if clinic_id != g.current_clinic_id:
+        raise NotFoundError('Branding unavailable')
+    return _branding_response(_branding.read_branding_capabilities(
+        user_id=g.current_user_id, organization_id=organization_id, clinic_id=clinic_id))
+
+
+@clinic_bp.after_request
+def _branding_discovery_cache_headers(response):
+    # Apply to authorization failures as well as successful responses.
+    if request.endpoint in {'clinic.branding_organizations_route',
+                            'clinic.branding_organization_detail_route',
+                            'clinic.branding_capabilities_route'}:
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
+# Versioned studio API. Legacy endpoints keep their exact response schemas.
+def _branding_studio_request(scope, *, v2=False):
+    _branding._enabled()
+    if request.args or request.headers.get('Idempotency-Key') is not None:
+        raise ValidationError('Unsupported branding parameters')
+    oid = get_jwt().get('tenant_id')
+    cid = g.current_clinic_id if scope == 'clinic' else None
+    if not oid or (scope == 'clinic' and cid is None):
+        raise NotFoundError('Branding unavailable')
+    kwargs = dict(user_id=g.current_user_id, organization_id=oid, clinic_id=cid)
+    if request.method == 'GET':
+        if request.content_length not in (None, 0) or request.headers.get('Transfer-Encoding') is not None:
+            raise ValidationError('Unexpected branding body')
+        return _branding_response(_branding.read_studio(**kwargs, v2=v2))
+    if request.content_length is None or request.content_length > 4096:
+        raise ValidationError('Invalid branding studio request size')
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or set(body) != {'expected_version', 'expected_organization_version', 'overrides'}:
+        raise ValidationError('Both versions and studio overrides required')
+    return _branding_response(_branding.change_studio(**kwargs, **body, v2=v2))
+
+
+@clinic_bp.route('/branding/organization/studio', methods=['GET', 'PUT'])
+@login_required
+def organization_branding_studio_route():
+    return _branding_studio_request('organization')
+
+
+@clinic_bp.route('/branding/clinic/studio', methods=['GET', 'PUT'])
+@role_required(Role.ADMIN)
+def clinic_branding_studio_route():
+    return _branding_studio_request('clinic')
+
+
+@clinic_bp.route('/branding/organization/studio-v2', methods=['GET', 'PUT'])
+@login_required
+def organization_branding_studio_v2_route():
+    return _branding_studio_request('organization', v2=True)
+
+
+@clinic_bp.route('/branding/clinic/studio-v2', methods=['GET', 'PUT'])
+@role_required(Role.ADMIN)
+def clinic_branding_studio_v2_route():
+    return _branding_studio_request('clinic', v2=True)
+
+
+@clinic_bp.after_request
+def _branding_studio_headers(response):
+    if request.endpoint in {'clinic.organization_branding_studio_route', 'clinic.clinic_branding_studio_route', 'clinic.organization_branding_studio_v2_route', 'clinic.clinic_branding_studio_v2_route'}:
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response

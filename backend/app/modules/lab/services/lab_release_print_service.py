@@ -9,6 +9,7 @@ from app.modules.lab.services import lab_release_service as release
 from app.modules.lab.models.lab_model import LabOrder
 from app.modules.printing.services.print_policy import authorize, build_document, PrintDenied
 from app.modules.printing.services.print_renderer import render_pdf
+from app.modules.printing.services.branding_payload import render_authorized
 
 
 @transactional
@@ -21,12 +22,14 @@ def released_pdf(*, order_id, clinic_id, user_id):
         raise release._unavailable()
     report = release._released(order)
     authorize(kind='released_lab_result',actor_clinic_id=clinic_id,record_clinic_id=order.clinic_id,actor_role='PATIENT')
-    # Explicitly reject glyphs the existing Helvetica renderer cannot faithfully
-    # represent. Never silently replace or truncate a result or unit.
+    # The laboratory-specific renderer validates actual glyph coverage.
+    # Never silently replace or truncate a result or unit.
     def field(value):
         return 'Not recorded' if value is None else json.dumps(value, ensure_ascii=False)
     lines = []
+    structured = []
     for i, row in enumerate(report['results'], 1):
+        structured.append(tuple(field(row[key]) for key in ('test_name','loinc_code','result_value','unit','reference_range','flag','resulted_at')))
         lines.extend([f"{i}. Test: {field(row['test_name'])}", f"LOINC: {field(row['loinc_code'])}",
             f"Result: {field(row['result_value'])}   Unit: {field(row['unit'])}",
             f"Reference range: {field(row['reference_range'])}   Flag: {field(row['flag'])}",
@@ -34,12 +37,12 @@ def released_pdf(*, order_id, clinic_id, user_id):
     if report.get('correction_verified_at') is not None:
         lines.insert(0, 'Correction verified at: '+field(report['correction_verified_at']))
     text = '\n'.join(lines)
-    if not text.isascii():
-        raise PrintDenied('Unsupported laboratory document characters')
+    from app.modules.printing.services import hospital_grade as grade
+    extra = grade.patient_fields(patient.id, clinic_id) if grade.enabled() else {}
     doc = build_document(kind='released_lab_result',clinic_id=clinic_id,record_id=order.id,
         source_version=report.get('record_version',1),source={'patient_id':patient.id,'verified_at':report['verified_at'],
-        'completed_at':report['completed_at'],'released_at':report['released_at'],'report_text':text})
-    data = render_pdf(doc)
+        'completed_at':report['completed_at'],'released_at':report['released_at'],'report_text':text,**extra})
+    data, branding_audit = render_authorized(doc, render_pdf, owning_clinic_id=order.clinic_id, lab_rows=tuple(structured), correction=field(report['correction_verified_at']) if report.get('correction_verified_at') is not None else None)
     create_audit_log(action=AuditAction.VIEW,entity_type='LabOrder',entity_id=order.id,clinic_id=clinic_id,patient_id=patient.id,user_id=user_id,
-        description='Patient downloaded current approved laboratory report copy',new_value={'record_version':doc.source_version,'source_digest':doc.source_digest})
+        description='Patient downloaded current approved laboratory report copy',new_value={'record_version':doc.source_version,'source_digest':doc.source_digest,**branding_audit})
     return data,doc

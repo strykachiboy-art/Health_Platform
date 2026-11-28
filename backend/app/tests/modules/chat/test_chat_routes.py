@@ -24,24 +24,36 @@ def _json(response):
     return payload
 
 
-def _auth_headers(
-    app,
-    user,
-):
-    from flask_jwt_extended import create_access_token
+def _auth_headers(app, user):
+    # Test-only, real clinic grants for the actor's own clinic. Cross-clinic
+    # resource denial assertions remain unchanged.
+    from app.core.auth.user.services.user_service import issue_auth_tokens
+    from app.modules.clinic.models.clinic_model import Clinic
+    from app.modules.clinic.models.organization_model import TenantMembership, ClinicMembership
 
-    with app.app_context():
-        token = create_access_token(
-            identity=str(user.id),
-            additional_claims={
-                "role": user.role.value,
-                "token_version": user.token_version,
-            },
-        )
-
-    return {
-        "Authorization": f"Bearer {token}",
-    }
+    assert user.is_active and user.clinic_id is not None
+    clinic = db.session.get(Clinic, user.clinic_id)
+    assert clinic is not None and clinic.organization_id is not None
+    tenant = db.session.execute(db.select(TenantMembership).where(
+        TenantMembership.user_id == user.id,
+        TenantMembership.organization_id == clinic.organization_id,
+    )).scalar_one_or_none()
+    if tenant is None:
+        db.session.add(TenantMembership(user_id=user.id,
+            organization_id=clinic.organization_id, role='member',
+            is_active=True, status='active'))
+        db.session.flush()
+    grant = db.session.execute(db.select(ClinicMembership).where(
+        ClinicMembership.user_id == user.id, ClinicMembership.clinic_id == clinic.id,
+    )).scalar_one_or_none()
+    if grant is None:
+        db.session.add(ClinicMembership(user_id=user.id,
+            organization_id=clinic.organization_id, clinic_id=clinic.id,
+            role=user.role.value, is_active=True))
+        db.session.flush()
+    with app.test_request_context():
+        pair = issue_auth_tokens(user, clinic_context_id=clinic.id)
+    return {"Authorization": "Bearer " + pair["access_token"]}
 
 
 def _accepted_participant(

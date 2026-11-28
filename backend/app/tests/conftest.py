@@ -184,6 +184,24 @@ _BB01_BOUND_ROUTE_CASES = {
 }
 
 
+# CHAT-F: exact positive legacy payroll route contracts only.
+_CHAT_F_BOUND_PAYROLL_CASES = {
+    '/modules/staff/test_staff_route.py': frozenset({
+        'test_create_payroll_success',
+        'test_generate_payroll_success',
+        'test_get_payroll_success',
+        'test_list_payroll_for_staff_forwards_pagination',
+        'test_list_payroll_for_staff_success',
+        'test_list_payroll_forwards_pagination',
+        'test_list_payroll_success',
+        'test_mark_payroll_paid_success',
+        'test_payroll_create_allows_payroll_roles',
+        'test_payroll_domain_error_is_returned',
+        'test_payroll_list_allows_payroll_roles',
+    }),
+}
+
+
 def _gapb_legacy_auth_target(request):
     path = str(request.node.path).replace('\\', '/')
     if any(path.endswith(tail) for tail in _GAPB_LEGACY_AUTH_MODULES):
@@ -191,7 +209,7 @@ def _gapb_legacy_auth_target(request):
     name = request.node.name.split('[', 1)[0]
     return any(
         path.endswith(tail) and name in names
-        for tail, names in (*_GAP05_BOUND_READ_CASES.items(), *_BB01_BOUND_ROUTE_CASES.items())
+        for tail, names in (*_GAP05_BOUND_READ_CASES.items(), *_BB01_BOUND_ROUTE_CASES.items(), *_CHAT_F_BOUND_PAYROLL_CASES.items())
     )
 
 

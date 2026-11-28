@@ -18,6 +18,9 @@ from app.core.exceptions import ConflictError, DomainError, NotFoundError, Servi
 from app.extensions import db
 from app.modules.chat.models.media_attendance_model import MediaAttendance
 from app.modules.chat.services import media_authority_service as auth
+from app.modules.chat.services import lan_transport
+from app.core.audit.services.audit_service import create_audit_log
+from app.core.enums.audit_enums import AuditAction
 from app.modules.chat.services.case_meeting_service import reconcile_due
 
 LEASE_MS=8000
@@ -37,9 +40,9 @@ class EngineRejected(EngineError):
 
 class NativePipe:
     """One outstanding bounded command, no shell, no exposed control socket."""
-    def __init__(self, executable, mode='server'):
+    def __init__(self, executable, mode='server', args=()):
         path=Path(executable).resolve(strict=True)
-        self.proc=subprocess.Popen([str(path),mode],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,bufsize=0)
+        self.proc=subprocess.Popen([str(path),mode,*args],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,bufsize=0)
         self.results=queue.Queue(maxsize=1)
         self.lock=threading.Lock()
         self.reader=threading.Thread(target=self._read,daemon=True);self.reader.start()
@@ -104,6 +107,7 @@ class Lease:
     offered_at: float
     answered: bool=False
     ever_connected: bool=False
+    video_observed: bool=False
 
 
 def deny():return NotFoundError('Media connection unavailable')
@@ -134,6 +138,7 @@ class Runtime:
     def __init__(self,app,executable,*,autonomous=True):
         if not app.testing or app.config.get('CHAT_MEDIA_STAGED_ENABLED') is not True or EXTENSION in app.extensions:
             raise RuntimeError('Staged media runtime unavailable')
+        self.transport=lan_transport.config(app)
         self.app=app;self.owner_pid=os.getpid();self.lock=threading.RLock();self.leases={};self.halt=threading.Event();self.worker=None;self.cursor_staff=0;self.cursor_patient=0;self.sweeps=0;self.last_sweep_error=False
         # The staged owner is exclusive for the runner's database. Never run this
         # class in a multi-process Flask deployment.
@@ -153,7 +158,7 @@ class Runtime:
         except Exception:
             self.owner_file.close();raise
         try:
-            self.pipe=NativePipe(executable)
+            self.pipe=NativePipe(executable,self.transport.mode,self.transport.args)
         except Exception:
             self.owner_file.close();raise
         try:
@@ -175,7 +180,15 @@ class Runtime:
         if self.owner_pid!=os.getpid() or self.halt.is_set():raise ServiceUnavailableError('Media runtime unavailable')
         auth.staged()
 
-    def _observe(self,lease,connected):
+    def _audit(self,lease,event):
+        a=lease.admission
+        # Actor is the previously authorized lease owner. On revocation its clinic
+        # membership may already have changed; do not attribute a new grant.
+        create_audit_log(action=AuditAction.STATUS_CHANGE,entity_type='ChatLiveMedia',entity_id=a.session_id,
+            clinic_id=a.clinic_id,description=event,operation_id=lease.ident,
+            new_value={'event':event,'session_kind':a.kind,'lease_actor_id':a.user_id})
+
+    def _observe(self,lease,connected,video_frames=0):
         if not connected:return
         a=lease.admission;now=int(time.time())
         row=db.session.get(MediaAttendance,lease.ident)
@@ -184,7 +197,9 @@ class Runtime:
             db.session.add(row)
         elif row.closed_at is not None:raise EngineError('Closed attendance cannot reopen')
         else:row.last_seen_at=max(row.last_seen_at,now)
-        db.session.commit();lease.ever_connected=True
+        if not lease.ever_connected:self._audit(lease,'LIVE_MEDIA_CONNECTED')
+        if video_frames>0 and not lease.video_observed:self._audit(lease,'LIVE_VIDEO_INGRESS_OBSERVED')
+        db.session.commit();lease.ever_connected=True;lease.video_observed=lease.video_observed or video_frames>0
 
     def _finish(self,lease,reason):
         self.leases.pop(lease.ident,None)
@@ -194,6 +209,7 @@ class Runtime:
         row=db.session.get(MediaAttendance,lease.ident)
         if row is not None and row.closed_at is None:
             row.closed_at=int(time.time());row.close_reason=reason
+        self._audit(lease,"MEDIA_SESSION_"+reason.upper())
         db.session.commit()
 
     def _fresh(self,lease):
@@ -227,6 +243,7 @@ class Runtime:
             except Exception:db.session.rollback();raise
             # A user cannot occupy more than one live native connection.
             if len(self.leases)>=MAX_PEERS or any(p.admission.user_id==user for p in self.leases.values()):raise ConflictError('Existing connection must be released or expire')
+            ice_servers=self.transport.ice_servers(a,claims)
             ident=secrets.token_hex(16);lease=Lease(ident,a,dict(claims),time.monotonic())
             try:
                 raw=self.pipe.call('OPEN',ident,a.room,str(a.slot),str(len(a.roster)),str(int(a.video)),duration(a,claims))
@@ -238,7 +255,13 @@ class Runtime:
             except (EngineError,ValueError,UnicodeError):
                 self.pipe.stop();raise ServiceUnavailableError('Media engine unavailable') from None
             self.leases[ident]=lease
-            return {'connection_id':ident,'sdp':sdp,'tracks':parsed,'slot':a.slot,'media_available':True,'media_connected':False,'lease_ms':LEASE_MS,'transport_scope':'staged_loopback_only','turn_available':False}
+            try:self._audit(lease,'LIVE_MEDIA_OFFER_AUTHORIZED');db.session.commit()
+            except Exception:
+                db.session.rollback();self.leases.pop(ident,None)
+                try:self.pipe.call('DROP',ident)
+                except EngineError:self.pipe.stop()
+                raise ServiceUnavailableError('Media audit unavailable') from None
+            return {'connection_id':ident,'sdp':sdp,'tracks':parsed,'slot':a.slot,'media_available':True,'media_connected':False,'lease_ms':LEASE_MS,'transport_scope':self.transport.scope,'turn_available':False,'turn_configured':bool(ice_servers),'ice_servers':ice_servers}
 
     def answer(self,kind,clinic,user,sid,ident,claims,sdp):
         if not isinstance(sdp,str) or not sdp.startswith('v=0') or len(sdp.encode('utf-8'))>MAX_SDP_BYTES:raise ValidationError('Invalid SDP answer')
@@ -261,12 +284,15 @@ class Runtime:
         with self.lock:
             self._assert_owner();p=self._owned(kind,clinic,user,sid,ident,claims);self._checked(p)
             try:
-                result=self._native_status(p);self._observe(p,result['media_connected'])
+                result=self._native_status(p);self._observe(p,result['media_connected'],result['ingress_video_frames'])
                 if p.ever_connected and not result['media_connected']:
                     self._finish(p,'transport_lost')
                 return result
             except EngineError:
                 self._finish(p,'transport_lost');raise deny() from None
+            except Exception:
+                db.session.rollback();self.pipe.stop();self.leases.pop(p.ident,None)
+                raise ServiceUnavailableError('Media audit unavailable') from None
 
     def audio_only(self,kind,clinic,user,sid,ident,claims,enabled):
         if type(enabled) is not bool:raise ValidationError('Invalid audio-only selection')
@@ -291,7 +317,7 @@ class Runtime:
                     a=self._fresh(p);status=self._native_status(p)
                     if p.ever_connected and not status['media_connected']:
                         self._finish(p,'transport_lost');continue
-                    self._observe(p,status['media_connected'])
+                    self._observe(p,status['media_connected'],status['ingress_video_frames'])
                     self.pipe.call('RENEW',p.ident,duration(a,p.claims))
                 except Exception:
                     db.session.rollback();self._finish(p,'revoked')

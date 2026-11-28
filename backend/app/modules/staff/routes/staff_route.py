@@ -468,6 +468,7 @@ def _serialize_payroll(
             if record.pay_period_end
             else None
         ),
+        "currency": record.currency,
         "base_salary": str(
             record.base_salary
         ),
@@ -1323,6 +1324,7 @@ def create_payroll_route():
             staff_id=payload.staff_id,
             pay_period_start=payload.pay_period_start,
             pay_period_end=payload.pay_period_end,
+            currency=payload.currency,
             base_salary=payload.base_salary,
             bonuses=payload.bonuses,
             deductions=payload.deductions,
@@ -1363,6 +1365,7 @@ def generate_payroll_route():
             clinic_id=clinic_id,
             pay_period_start=payload.pay_period_start,
             pay_period_end=payload.pay_period_end,
+            currency=payload.currency,
             salary_lookup=payload.salary_lookup,
         )
 
@@ -1483,5 +1486,22 @@ def mark_payroll_paid_route(
             200,
         )
 
+    except DomainError as exc:
+        return _domain_error_response(exc)
+
+
+@staff_bp.post("/payroll/<int:record_id>/currency")
+@role_required(Role.ADMIN)
+def annotate_legacy_payroll_currency_route(record_id):
+    from flask import g
+    from app.modules.staff.schemas.staff_schema import PayrollCurrencyAnnotationSchema
+    from app.modules.staff.services.staff_service import annotate_legacy_payroll_currency
+    payload,error = _validate_json(PayrollCurrencyAnnotationSchema)
+    if error:return error
+    try:
+        clinic_id=_current_clinic_id()
+        record=annotate_legacy_payroll_currency(clinic_id=clinic_id,record_id=record_id,
+            actor_user_id=g.current_user_id,currency=payload.currency,reason=payload.reason)
+        return jsonify({"data":_serialize_payroll(record,clinic_id=clinic_id)}),200
     except DomainError as exc:
         return _domain_error_response(exc)

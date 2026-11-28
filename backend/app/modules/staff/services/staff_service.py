@@ -33,6 +33,23 @@ from app.modules.staff.models.staff_model import (
 )
 
 
+from app.modules.staff.payroll_currency import normalize_payroll_currency, validate_payroll_amounts
+
+
+def _payroll_currency(value):
+    try:
+        return normalize_payroll_currency(value)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+
+
+def _payroll_amounts(currency, *amounts):
+    try:
+        validate_payroll_amounts(currency, *amounts)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+
+
 DEFAULT_PAGE = 1
 DEFAULT_PER_PAGE = 50
 MAX_PER_PAGE = 500
@@ -1208,6 +1225,7 @@ def restore_staff_from_expired_leave() -> int:
 def get_payroll_record(
     record_id: int,
     clinic_id: Optional[int] = None,
+    *, lock: bool = False,
 ) -> PayrollRecord:
     record_id = _validate_positive_id(
         record_id,
@@ -1235,6 +1253,9 @@ def get_payroll_record(
         statement = statement.where(
             Staff.clinic_id == clinic_id,
         )
+
+    if lock:
+        statement = statement.with_for_update(of=PayrollRecord).execution_options(populate_existing=True)
 
     record = db.session.execute(
         statement
@@ -1353,10 +1374,13 @@ def create_payroll_record(
     base_salary: Decimal,
     bonuses: Decimal = Decimal("0"),
     deductions: Decimal = Decimal("0"),
+    *, currency=None,
 ) -> PayrollRecord:
     _ensure_active_clinic(
         clinic_id
     )
+
+    currency = _payroll_currency(currency)
 
     staff = _get_staff(
         staff_id=staff_id,
@@ -1416,6 +1440,8 @@ def create_payroll_record(
         - deductions
     )
 
+    _payroll_amounts(currency, base_salary, bonuses, deductions, net_pay)
+
     if net_pay < 0:
         raise ValidationError(
             "Net pay cannot be negative"
@@ -1445,6 +1471,7 @@ def create_payroll_record(
         staff_id=staff.id,
         pay_period_start=pay_period_start,
         pay_period_end=pay_period_end,
+        currency=currency,
         base_salary=base_salary,
         bonuses=bonuses,
         deductions=deductions,
@@ -1471,6 +1498,7 @@ def create_payroll_record(
             "pay_period_end": (
                 pay_period_end.isoformat()
             ),
+            "currency": currency,
             "base_salary": str(base_salary),
             "bonuses": str(bonuses),
             "deductions": str(deductions),
@@ -1487,6 +1515,7 @@ def generate_payroll_for_period(
     pay_period_start: date,
     pay_period_end: date,
     salary_lookup: dict[int, Decimal],
+    *, currency=None,
 ) -> list[PayrollRecord]:
     _ensure_active_clinic(
         clinic_id
@@ -1516,6 +1545,8 @@ def generate_payroll_for_period(
             "salary_lookup must be a dictionary"
         )
 
+    currency = _payroll_currency(currency)
+
     normalized_salary_lookup: dict[
         int,
         Decimal,
@@ -1533,6 +1564,8 @@ def generate_payroll_for_period(
             salary,
             f"salary for staff {normalized_staff_id}",
         )
+
+    _payroll_amounts(currency, *normalized_salary_lookup.values())
 
     staff_statement = select(Staff).where(
         Staff.clinic_id == clinic_id,
@@ -1593,6 +1626,7 @@ def generate_payroll_for_period(
             staff_id=staff.id,
             pay_period_start=pay_period_start,
             pay_period_end=pay_period_end,
+            currency=currency,
             base_salary=base_salary,
             bonuses=Decimal("0"),
             deductions=Decimal("0"),
@@ -1622,6 +1656,7 @@ def generate_payroll_for_period(
                 "pay_period_end": (
                     pay_period_end.isoformat()
                 ),
+                "currency": currency,
                 "net_pay": str(record.net_pay),
             },
         )
@@ -1641,6 +1676,7 @@ def mark_payroll_paid(
     record = get_payroll_record(
         record_id=record_id,
         clinic_id=clinic_id,
+        lock=True,
     )
 
     if record.paid_at is not None:
@@ -1649,6 +1685,7 @@ def mark_payroll_paid(
             "is already marked paid"
         )
 
+    _payroll_currency(record.currency)
     record.paid_at = _utcnow()
 
     create_audit_log(
@@ -1661,8 +1698,35 @@ def mark_payroll_paid(
         ),
         new_value={
             "net_pay": str(record.net_pay),
+            "currency": record.currency,
             "paid_at": record.paid_at.isoformat(),
         },
     )
 
+    return record
+
+
+@transactional
+def annotate_legacy_payroll_currency(*, clinic_id, record_id, actor_user_id, currency, reason):
+    _ensure_active_clinic(clinic_id)
+    # This exceptional operation is admin-only, including when called internally.
+    from app.modules.chat.services.chat_management_service import require_eligible_staff
+    actor = require_eligible_staff(clinic_id, actor_user_id)
+    if actor.role != Role.ADMIN:
+        raise NotFoundError("Payroll unavailable")
+    currency = _payroll_currency(currency)
+    if not isinstance(reason,str) or not 8<=len(reason.strip())<=250 or any(ord(c)<32 for c in reason):
+        raise ValidationError("Documented currency evidence is required")
+    record = db.session.execute(select(PayrollRecord).join(Staff, Staff.id==PayrollRecord.staff_id)
+        .where(PayrollRecord.id==record_id,Staff.clinic_id==clinic_id)
+        .with_for_update(of=PayrollRecord).execution_options(populate_existing=True)).scalar_one_or_none()
+    if record is None:
+        raise NotFoundError("Payroll unavailable")
+    if record.currency is not None or record.paid_at is not None:
+        raise ConflictError("Established or paid payroll cannot be annotated here")
+    _payroll_amounts(currency,record.base_salary,record.bonuses,record.deductions,record.net_pay)
+    record.currency = currency
+    create_audit_log(action=AuditAction.UPDATE,entity_type="PayrollRecord",entity_id=record.id,
+        user_id=actor_user_id,clinic_id=clinic_id,description="Legacy payroll currency annotation",reason=reason.strip(),
+        old_value={"currency":None},new_value={"currency":currency})
     return record

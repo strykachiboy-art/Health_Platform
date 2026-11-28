@@ -68,6 +68,7 @@ def _make_payroll(
     deductions=Decimal("0"),
 ):
     record = PayrollRecord(
+        currency="NGN",
         staff_id=staff_id,
         pay_period_start=pay_period_start,
         pay_period_end=pay_period_end,
@@ -2009,6 +2010,7 @@ def test_create_payroll_success(
     )
 
     result = staff_service.create_payroll_record(
+        currency="NGN",
         clinic_id=clinic.id,
         staff_id=staff.id,
         pay_period_start=date(2026, 9, 1),
@@ -2023,6 +2025,7 @@ def test_create_payroll_success(
     assert result.bonuses == Decimal("5000")
     assert result.deductions == Decimal("1000")
     assert result.net_pay == Decimal("104000")
+    assert result.currency == "NGN"
 
     audit.assert_called_once()
 
@@ -2046,6 +2049,7 @@ def test_create_payroll_rejects_invalid_period(
         match="cannot be before",
     ):
         staff_service.create_payroll_record(
+            currency="NGN",
             clinic_id=clinic.id,
             staff_id=staff.id,
             pay_period_start=date(2026, 9, 30),
@@ -2095,6 +2099,7 @@ def test_create_payroll_rejects_negative_values(
         "staff_id": staff.id,
         "pay_period_start": date(2026, 9, 1),
         "pay_period_end": date(2026, 9, 30),
+        "currency": "NGN",
         "base_salary": Decimal("100000"),
         "bonuses": Decimal("0"),
         "deductions": Decimal("0"),
@@ -2125,6 +2130,7 @@ def test_create_payroll_rejects_negative_net_pay(
         match="Net pay cannot be negative",
     ):
         staff_service.create_payroll_record(
+            currency="NGN",
             clinic_id=clinic.id,
             staff_id=staff.id,
             pay_period_start=date(2026, 9, 1),
@@ -2150,6 +2156,7 @@ def test_create_payroll_rejects_duplicate_period(
         match="already exists",
     ):
         staff_service.create_payroll_record(
+            currency="NGN",
             clinic_id=clinic.id,
             staff_id=staff.id,
             pay_period_start=date(2026, 9, 1),
@@ -2178,6 +2185,7 @@ def test_generate_payroll_for_active_staff(
     )
 
     results = staff_service.generate_payroll_for_period(
+        currency="NGN",
         clinic_id=clinic.id,
         pay_period_start=date(2026, 9, 1),
         pay_period_end=date(2026, 9, 30),
@@ -2205,6 +2213,7 @@ def test_generate_payroll_skips_staff_without_salary(
     )
 
     results = staff_service.generate_payroll_for_period(
+        currency="NGN",
         clinic_id=clinic.id,
         pay_period_start=date(2026, 9, 1),
         pay_period_end=date(2026, 9, 30),
@@ -2225,6 +2234,7 @@ def test_generate_payroll_skips_inactive_staff(
     )
 
     results = staff_service.generate_payroll_for_period(
+        currency="NGN",
         clinic_id=clinic.id,
         pay_period_start=date(2026, 9, 1),
         pay_period_end=date(2026, 9, 30),
@@ -2244,6 +2254,7 @@ def test_generate_payroll_rejects_invalid_period(
         match="cannot be before",
     ):
         staff_service.generate_payroll_for_period(
+            currency="NGN",
             clinic_id=clinic.id,
             pay_period_start=date(2026, 9, 30),
             pay_period_end=date(2026, 9, 1),
@@ -2266,6 +2277,7 @@ def test_generate_payroll_rejects_negative_salary(
         match="Base salary cannot be negative",
     ):
         staff_service.generate_payroll_for_period(
+            currency="NGN",
             clinic_id=clinic.id,
             pay_period_start=date(2026, 9, 1),
             pay_period_end=date(2026, 9, 30),
@@ -2288,6 +2300,7 @@ def test_generate_payroll_skips_existing_records(
     existing = _make_payroll(staff.id)
 
     results = staff_service.generate_payroll_for_period(
+        currency="NGN",
         clinic_id=clinic.id,
         pay_period_start=existing.pay_period_start,
         pay_period_end=existing.pay_period_end,
@@ -2319,6 +2332,7 @@ def test_generate_payroll_only_generates_for_requested_clinic(
     )
 
     results = staff_service.generate_payroll_for_period(
+        currency="NGN",
         clinic_id=clinic.id,
         pay_period_start=date(2026, 9, 1),
         pay_period_end=date(2026, 9, 30),
@@ -2479,6 +2493,7 @@ def test_active_clinic_required_for_payroll_creation(
 
     with pytest.raises(ConflictError):
         staff_service.create_payroll_record(
+            currency="NGN",
             clinic_id=suspended_clinic.id,
             staff_id=staff.id,
             pay_period_start=date(2026, 9, 1),

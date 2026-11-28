@@ -18,6 +18,7 @@ policy=importlib.import_module('rad6local.print_policy')
 render=importlib.import_module('rad6local.print_renderer')
 
 DATA={
+'payroll':dict(staff_id=11,pay_period_start='2026-01-01',pay_period_end='2026-01-31',currency='USD',base_salary='$100.00',bonuses='$5.00',deductions='$2.00',net_pay='$103.00',payment_status='Not marked paid'),
 'invoice':dict(invoice_number='INV-TEST-01',patient_id=11,status='ISSUED',currency='NGN',total_amount='100.00',amount_paid='0.00'),
 'appointment':dict(patient_id=11,assigned_staff_id=3,status='SCHEDULED',scheduled_start='2030-01-01 10:00',scheduled_end='2030-01-01 10:30'),
 'lab_order':dict(patient_id=11,status='PENDING',created_at='2030-01-01',sample_collected_at='NOT COLLECTED'),

@@ -161,6 +161,7 @@ def make_leave_object(**overrides):
 
 def make_payroll_object(**overrides):
     values = dict(
+        currency="NGN",
         id=1,
         staff_id=1,
         pay_period_start=date(2026, 9, 1),
@@ -295,6 +296,7 @@ def test_payroll_create_is_admin_or_accountant(
             "staff_id": 1,
             "pay_period_start": "2026-09-01",
             "pay_period_end": "2026-09-30",
+            "currency": "NGN",
             "base_salary": "100000",
         },
     )
@@ -312,6 +314,7 @@ def test_payroll_generate_is_admin_or_accountant(
         json={
             "pay_period_start": "2026-09-01",
             "pay_period_end": "2026-09-30",
+            "currency": "NGN",
             "salary_lookup": {
                 "1": "100000",
             },
@@ -2170,6 +2173,7 @@ def test_create_payroll_success(
             "staff_id": admin_staff.id,
             "pay_period_start": "2026-09-01",
             "pay_period_end": "2026-09-30",
+            "currency": "NGN",
             "base_salary": "100000",
             "bonuses": "5000",
             "deductions": "1000",
@@ -2185,6 +2189,7 @@ def test_create_payroll_success(
     assert kwargs["clinic_id"] == admin_staff.clinic_id
     assert kwargs["staff_id"] == admin_staff.id
     assert kwargs["base_salary"] == Decimal("100000")
+    assert kwargs["currency"] == "NGN"
     assert kwargs["bonuses"] == Decimal("5000")
     assert kwargs["deductions"] == Decimal("1000")
 
@@ -2201,6 +2206,7 @@ def test_create_payroll_rejects_invalid_period(
             "staff_id": admin_staff.id,
             "pay_period_start": "2026-09-30",
             "pay_period_end": "2026-09-01",
+            "currency": "NGN",
             "base_salary": "100000",
         },
     )
@@ -2220,6 +2226,7 @@ def test_create_payroll_rejects_negative_salary(
             "staff_id": admin_staff.id,
             "pay_period_start": "2026-09-01",
             "pay_period_end": "2026-09-30",
+            "currency": "NGN",
             "base_salary": "-1",
         },
     )
@@ -2239,6 +2246,7 @@ def test_create_payroll_rejects_excessive_deductions(
             "staff_id": admin_staff.id,
             "pay_period_start": "2026-09-01",
             "pay_period_end": "2026-09-30",
+            "currency": "NGN",
             "base_salary": "100000",
             "deductions": "100001",
         },
@@ -2274,6 +2282,7 @@ def test_generate_payroll_success(
         json={
             "pay_period_start": "2026-09-01",
             "pay_period_end": "2026-09-30",
+            "currency": "NGN",
             "salary_lookup": {
                 str(accountant_staff.id): "100000",
             },
@@ -2303,6 +2312,7 @@ def test_generate_payroll_rejects_invalid_period(
         json={
             "pay_period_start": "2026-09-30",
             "pay_period_end": "2026-09-01",
+            "currency": "NGN",
             "salary_lookup": {},
         },
     )
@@ -2320,6 +2330,7 @@ def test_generate_payroll_rejects_negative_salary(
         json={
             "pay_period_start": "2026-09-01",
             "pay_period_end": "2026-09-30",
+            "currency": "NGN",
             "salary_lookup": {
                 "1": "-100",
             },
@@ -2743,6 +2754,7 @@ def test_payroll_domain_error_is_returned(
             "staff_id": 1,
             "pay_period_start": "2026-09-01",
             "pay_period_end": "2026-09-30",
+            "currency": "NGN",
             "base_salary": "100000",
         },
     )
@@ -2980,6 +2992,7 @@ def test_payroll_create_allows_payroll_roles(
             "staff_id": staff_obj.id,
             "pay_period_start": "2026-09-01",
             "pay_period_end": "2026-09-30",
+            "currency": "NGN",
             "base_salary": "100000",
         },
     )

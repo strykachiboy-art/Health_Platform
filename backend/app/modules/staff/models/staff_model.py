@@ -254,6 +254,7 @@ class PayrollRecord(db.Model):
     __tablename__ = "payroll_records"
 
     __table_args__ = (
+        db.CheckConstraint("currency IS NULL OR currency IN ('NGN','USD','GBP','EUR','GHS','XOF')", name="ck_payroll_currency_supported"),
         db.UniqueConstraint(
             "staff_id",
             "pay_period_start",
@@ -303,6 +304,8 @@ class PayrollRecord(db.Model):
         db.Date,
         nullable=False,
     )
+
+    currency = db.Column(db.String(3), nullable=True)
 
     base_salary = db.Column(
         db.Numeric(12, 2),

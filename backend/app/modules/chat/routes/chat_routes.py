@@ -1437,3 +1437,51 @@ register_patient_communication_routes(chat_bp, _current_user_id, _current_clinic
 # C3/V staged shared media signaling (no production activation).
 from app.modules.chat.routes.media_gateway_routes import register_media_gateway_routes
 register_media_gateway_routes(chat_bp, _current_user_id, _current_clinic_id)
+
+from io import BytesIO
+from flask import send_file, current_app
+from app.modules.chat.services.chat_media_service import create_media_message, read_media_attachment
+
+# CHAT-F protected media: one canonical uploader and authenticated reader.
+from flask_jwt_extended import get_jwt
+from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
+from app.modules.chat.services import capture_security as capture
+from app.modules.chat.routes.capture_routes import register_capture_routes
+
+@chat_bp.post("/conversations/<int:conversation_id>/media")
+@login_required
+def upload_chat_media(conversation_id: int):
+    cid, uid = _current_clinic_id(), _current_user_id()
+    try:
+        message, created = capture.upload(request, cid, uid, conversation_id, get_jwt())
+        response = jsonify({"success": True, "data": _serialize_message(message)})
+        response.headers["Cache-Control"] = "private, no-store, max-age=0"
+        return response, (201 if created else 200)
+    except (DomainError, BadRequest, RequestEntityTooLarge) as exc:
+        capture.denied("MEDIA_UPLOAD_DENIED_OR_FAILED", cid, uid)
+        return _domain_error(exc if isinstance(exc, DomainError) else ValidationError("Invalid media request"))
+    except Exception:
+        capture.denied("MEDIA_UPLOAD_FAILED", cid, uid)
+        raise
+
+@chat_bp.get("/messages/<int:message_id>/attachments/<int:attachment_id>")
+@login_required
+def download_chat_media(message_id: int, attachment_id: int):
+    cid, uid = _current_clinic_id(), _current_user_id()
+    try:
+        data, attachment = read_media_attachment(clinic_id=cid, user_id=uid, message_id=message_id, attachment_id=attachment_id)
+        response = send_file(BytesIO(data), mimetype=attachment.mime_type, as_attachment=not attachment.mime_type.startswith("image/"),
+                             download_name=attachment.file_name or "attachment", max_age=0)
+        response.headers["Cache-Control"] = "private, no-store, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Content-Security-Policy"] = "sandbox"
+        return response
+    except DomainError as exc:
+        capture.denied("MEDIA_ACCESS_DENIED",cid,uid)
+        return _domain_error(exc)
+    except Exception:
+        capture.denied("MEDIA_ACCESS_FAILED",cid,uid)
+        raise
+
+register_capture_routes(chat_bp, _current_user_id, _current_clinic_id, _domain_error)

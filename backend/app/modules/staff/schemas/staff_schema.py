@@ -9,6 +9,7 @@ from pydantic import (
     ConfigDict,
     Field,
     model_validator,
+    field_validator,
 )
 
 from app.core.enums.staff_enums import (
@@ -17,6 +18,8 @@ from app.core.enums.staff_enums import (
     StaffStatus,
 )
 
+
+from app.modules.staff.payroll_currency import normalize_payroll_currency, validate_payroll_amounts
 
 DEFAULT_PAGE = 1
 DEFAULT_PER_PAGE = 50
@@ -231,6 +234,13 @@ class LeaveListQuerySchema(PaginationSchema):
 
 
 class PayrollCreateSchema(BaseModel):
+    currency: str
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def currency_code(cls, value):
+        return normalize_payroll_currency(value)
+
     staff_id: int = Field(
         ...,
         gt=0,
@@ -273,6 +283,7 @@ class PayrollCreateSchema(BaseModel):
             - self.deductions
         )
 
+        validate_payroll_amounts(self.currency, self.base_salary, self.bonuses, self.deductions, net_pay)
         if net_pay < Decimal("0"):
             raise ValueError(
                 "Deductions cannot exceed total earnings"
@@ -287,6 +298,13 @@ class PayrollCreateSchema(BaseModel):
 
 
 class PayrollGenerateSchema(BaseModel):
+    currency: str
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def currency_code(cls, value):
+        return normalize_payroll_currency(value)
+
     pay_period_start: date
 
     pay_period_end: date
@@ -303,6 +321,7 @@ class PayrollGenerateSchema(BaseModel):
                 "Pay period end cannot be before pay period start"
             )
 
+        validate_payroll_amounts(self.currency, *self.salary_lookup.values())
         for staff_id, salary in self.salary_lookup.items():
             if isinstance(staff_id, bool) or staff_id <= 0:
                 raise ValueError(
@@ -356,12 +375,37 @@ class LeaveListResponseSchema(
     )
 
 
+class PayrollReadSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+    staff_id: int
+    pay_period_start: date
+    pay_period_end: date
+    base_salary: Decimal
+    bonuses: Decimal
+    deductions: Decimal
+    currency: str | None = None
+
+
 class PayrollListResponseSchema(
     PaginationResponseSchema,
 ):
-    items: list[PayrollCreateSchema]
+    items: list[PayrollReadSchema]
 
     model_config = ConfigDict(
         from_attributes=True,
         extra="forbid",
     )
+
+class PayrollCurrencyAnnotationSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    currency: str
+    reason: str = Field(min_length=8, max_length=250)
+
+    @model_validator(mode="after")
+    def checked(self):
+        from app.modules.staff.payroll_currency import normalize_payroll_currency
+        self.currency = normalize_payroll_currency(self.currency)
+        self.reason = self.reason.strip()
+        if len(self.reason) < 8 or any(ord(c)<32 for c in self.reason):
+            raise ValueError("Documented currency evidence is required")
+        return self
