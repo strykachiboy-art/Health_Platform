@@ -1417,3 +1417,7 @@ def delete_chat_message(
 # P24G final: existing chat blueprint, no parallel registration system.
 from app.modules.chat.routes.chat_engagement_routes import register_chat_engagement_routes
 register_chat_engagement_routes(chat_bp, _current_user_id, _current_clinic_id)
+
+# CHAT-C/V staged control plane.
+from app.modules.chat.routes.live_session_routes import register_live_session_routes
+register_live_session_routes(chat_bp, _current_user_id, _current_clinic_id)

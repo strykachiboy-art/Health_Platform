@@ -289,7 +289,11 @@ from app.modules.blood_bank.models_extra import BloodSupplier, BloodReleaseEvide
 
 from app.modules.blood_bank.models_acceptance import BloodLabArtifact, BloodLabVerification, BloodInvestigationEvent, BloodSafetyInbox, BloodPatientRelease
 
+from app.modules.chat.models.live_session_model import LiveSession, LiveSessionParticipant
+
 __all__ = [
+    "LiveSession",
+    "LiveSessionParticipant",
     "BloodLabArtifact",
     "BloodLabVerification",
     "BloodInvestigationEvent",
