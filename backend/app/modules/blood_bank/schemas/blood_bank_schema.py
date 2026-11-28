@@ -65,7 +65,8 @@ class BloodDonorCreateSchema(_RequestModel):
     date_of_birth: date | None = None
     blood_type: BloodType = BloodType.UNKNOWN
     cooldown_days: int = Field(default=56, ge=1, le=365)
-    consent_to_contact: bool = True
+    consent_to_contact: bool = False
+    consent_reference: str | None = Field(default=None, max_length=255)
     notes: str | None = Field(default=None, max_length=5000)
 
 
@@ -74,6 +75,7 @@ class BloodDonorDeferralUpdateSchema(_RequestModel):
     deferral_reason: str | None = Field(default=None, max_length=5000)
     deferred_until: datetime | None = None
     consent_to_contact: bool | None = None
+    consent_reference: str | None = Field(default=None, max_length=255)
 
 
 class BloodDonorResponseSchema(_ResponseModel):
@@ -92,6 +94,7 @@ class BloodDonorResponseSchema(_ResponseModel):
     cooldown_days: int = Field(..., ge=1)
     total_donations: int = Field(..., ge=0)
     consent_to_contact: bool
+    consent_reference: str | None = None
     notes: str | None = None
     registered_by_staff_id: int = Field(..., gt=0)
     version: int = Field(..., ge=1)
@@ -105,6 +108,8 @@ class BloodDonorListResponseSchema(_ResponseModel):
 
 
 class BloodDonationComponentSpecSchema(_RequestModel):
+    product_identifier: str = Field(..., min_length=1, max_length=80)
+    division_identifier: str = Field(..., min_length=1, max_length=40)
     unit_barcode: str = Field(..., min_length=1, max_length=128)
     product_type: str = Field(..., min_length=1, max_length=40)
     volume_ml: int = Field(..., gt=0, le=2000)
@@ -125,7 +130,7 @@ class BloodDonationCreateSchema(_RequestModel):
     systolic_bp: int | None = Field(default=None, ge=40, le=300)
     diastolic_bp: int | None = Field(default=None, ge=20, le=200)
     pulse_bpm: int | None = Field(default=None, ge=25, le=250)
-    intake_passed: bool = True
+    intake_passed: bool = False
     intake_notes: str | None = Field(default=None, max_length=5000)
     replacement_for_order_id: int | None = Field(default=None, gt=0)
     replacement_for_admission_id: int | None = Field(default=None, gt=0)
@@ -135,6 +140,7 @@ class BloodDonationCreateSchema(_RequestModel):
 
 
 class BloodDonationScreenSchema(_RequestModel):
+    blood_group_reference: str | None = Field(default=None, max_length=255)
     tti_screening_status: TtiScreeningStatus
     tti_results: dict[str, Any] = Field(..., min_length=1)
     confirmed_blood_type: BloodType | None = None
@@ -168,6 +174,9 @@ class BloodDonationResponseSchema(_ResponseModel):
 
 
 class ExternalBloodUnitReceiveSchema(_RequestModel):
+    external_supplier_id: int = Field(..., gt=0)
+    product_identifier: str = Field(..., min_length=1, max_length=80)
+    division_identifier: str = Field(..., min_length=1, max_length=40)
     unit_barcode: str = Field(..., min_length=1, max_length=128)
     din: str = Field(..., min_length=1, max_length=64)
     external_supplier_name: str = Field(..., min_length=1, max_length=200)
@@ -177,7 +186,7 @@ class ExternalBloodUnitReceiveSchema(_RequestModel):
     volume_ml: int = Field(..., gt=0, le=2000)
     collected_at: datetime
     expires_at: datetime
-    tti_screening_cleared: bool = True
+    tti_screening_cleared: bool = False
     notes: str | None = Field(default=None, max_length=5000)
 
     @field_validator("product_type")
@@ -196,6 +205,10 @@ class BloodUnitDiscardSchema(_RequestModel):
 
 
 class BloodUnitResponseSchema(_ResponseModel):
+    product_identifier: str
+    division_identifier: str
+    external_supplier_id: int | None = None
+    recall_blocked: bool
     id: int = Field(..., gt=0)
     clinic_id: int = Field(..., gt=0)
     unit_barcode: str
@@ -336,6 +349,10 @@ class BloodTransfusionBarcodeEventResponseSchema(_ResponseModel):
     expected_patient_blood_type: str | None = None
     scanned_unit_blood_type: str | None = None
     source_order_version: int | None = None
+    source_unit_version: int | None = None
+    requested_order_id: int | None = None
+    policy_reference: str
+    issued_unit_evidence_id: int | None = None
     verification_policy_version: int = Field(..., ge=1)
     operation_identity: str
     created_at: datetime

@@ -1,391 +1,174 @@
-"""Production FHIR R4 HIE provider.
+"""Staged concrete read-only provider ported from 4eca347.
 
-This module registers a concrete adapter named ``fhir-r4`` that satisfies the
-:class:`~app.modules.hie.providers.base.HIEProvider` protocol.  It is wired
-exclusively on top of the already-audited :class:`.HIEHTTPTransport` and the
-:mod:`.fhir_contract` validators, so every security invariant that exists for
-outbound HIE requests (allowlisted hosts, pinned TLS, redirect rejection,
-response-size cap) is preserved without modification.
-
-Design constraints
-------------------
-* **Read-only outbound contract** – the transport supports GET/HEAD only.
-  ``submit_*`` methods are not supported by this provider; they raise
-  :class:`~app.modules.hie.providers.exceptions.HIEFailClosedError` so the
-  caller records a ``FAIL_CLOSED`` submission and surfaces a clear error.
-* **No state, no DB access** – this module contains zero SQLAlchemy imports.
-  All persistence is handled by the service layer, which owns the
-  ``HIESubmission`` lifecycle.
-* **Provider name** – ``"fhir-r4"`` (lowercase, hyphenated).  Pass this string
-  when creating an ``HIEIntegration`` record.
-* **Registration** – call :func:`register_fhir_r4_provider` once at app
-  startup (see ``app/__init__.py``).  Calling it again is idempotent.
+Uses the existing pinned HTTPS transport. No implicit credential provisioning,
+no patient matching by first row, and no silent partial-page results.
 """
-
-from __future__ import annotations
-
 import json
-from typing import Any, Optional
+import re
+from urllib.parse import urlsplit
 
-from app.modules.hie.providers.exceptions import (
-    HIEFailClosedError,
-    HIEProviderHTTPError,
-    HIERetryableError,
-)
-from app.modules.hie.providers.fhir_contract import (
-    FHIR_READ_ONLY_RESOURCE_TYPES,
-    FHIRContractError,
-    validate_capability_statement,
-    validate_fhir_resource,
-    validate_search_bundle,
-)
-from app.modules.hie.providers.transport import (
-    HIEHTTPTransport,
-    HIERedirectRejectedError,
-    HIETransportError,
-)
-from app.modules.hie.providers.registry import register_provider
+from .endpoint_policy import validate_hie_endpoint_url
+from .exceptions import HIEFailClosedError, HIEProviderHTTPError, HIERetryableError
+from .fhir_contract import (FHIR_READ_ONLY_RESOURCE_TYPES, FHIRContractError,
+                           validate_capability_statement, advertised_read_only_interactions,
+                           validate_search_bundle)
+from .registry import register_provider
+from .transport import HIEHTTPTransport, HIERedirectRejectedError, HIETransportError
 
-# ---------------------------------------------------------------------------
-# Constants
-# ---------------------------------------------------------------------------
-
-PROVIDER_NAME = "fhir-r4"
-
-# Resource type → FHIR R4 search path segment.
-# Extend this table when the contract in fhir_contract.py is widened.
-_RESOURCE_SEARCH_PATHS: dict[str, str] = {
-    "Patient": "Patient",
-    "Encounter": "Encounter",
-    "Condition": "Condition",
-    "AllergyIntolerance": "AllergyIntolerance",
-    "MedicationRequest": "MedicationRequest",
-    "Observation": "Observation",
-    "DiagnosticReport": "DiagnosticReport",
-}
-
-# Common authorization header key (Bearer token value is caller-supplied).
-_AUTH_HEADER = "Authorization"
-
-_MAX_PAGE_COUNT = 10  # guard against runaway pagination on a single query
+PROVIDER_NAME = 'fhir-r4'
+_ID = re.compile(r'^[A-Za-z0-9\-.]{1,64}$')
 
 
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
+def _fail(message):
+    raise HIEFailClosedError(message)
 
 
-def _parse_json_body(body: bytes) -> Any:
-    """Decode a UTF-8 JSON body; raise HIEFailClosedError on malformed input."""
+def _identifier(value):
+    if not isinstance(value, str) or len(value) > 300 or value.count('|') != 1 or any(ord(c) < 32 or ord(c) == 127 for c in value):
+        _fail('Issuer-qualified patient identifier required')
+    system, identifier = value.split('|')
     try:
-        return json.loads(body.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise HIEFailClosedError(
-            "FHIR R4 provider received a non-JSON response body"
-        ) from exc
-
-
-def _bearer_headers(bearer_token: Optional[str]) -> dict[str, str] | None:
-    if not bearer_token or not bearer_token.strip():
-        return None
-    return {_AUTH_HEADER: f"Bearer {bearer_token.strip()}"}
-
-
-def _transport_error_to_provider(exc: Exception) -> None:
-    """Re-raise a transport-layer exception as an appropriate provider error."""
-    if isinstance(exc, HIERedirectRejectedError):
-        raise HIEFailClosedError(
-            "FHIR R4 endpoint returned an HTTP redirect"
-        ) from exc
-    if isinstance(exc, HIETransportError):
-        raise HIERetryableError(
-            "FHIR R4 transport error – transient connectivity issue"
-        ) from exc
-    raise HIEFailClosedError(
-        f"Unexpected FHIR R4 transport failure: {type(exc).__name__}"
-    ) from exc
-
-
-# ---------------------------------------------------------------------------
-# Provider
-# ---------------------------------------------------------------------------
+        parts = urlsplit(system)
+    except ValueError:
+        _fail('Invalid patient identifier issuer')
+    if (parts.scheme not in ('http', 'https', 'urn')
+            or (parts.scheme in ('http', 'https') and not parts.hostname)
+            or (parts.scheme == 'urn' and not parts.path)
+            or not identifier or any(c in system + identifier for c in ',\\$')
+            or identifier != identifier.strip() or any(c.isspace() for c in system)):
+        _fail('Issuer-qualified patient identifier required')
+    return system, identifier
 
 
 class FHIRR4Provider:
-    """Concrete FHIR R4 HIE adapter.
-
-    Parameters
-    ----------
-    endpoint_url:
-        The base FHIR R4 server URL that must already pass the endpoint and
-        destination policies (e.g. ``https://fhir.partnerhealth.org/fhir/r4``).
-        Supplied by the registry factory from the ``HIEIntegration.endpoint_url``
-        column value.
-    transport:
-        Optional pre-configured transport instance; constructed automatically
-        when ``None``.  Useful only in tests.
-    bearer_token:
-        Optional bearer token appended to every outbound request.  Production
-        deployments should supply this via the integration's configuration
-        rather than a hard-coded value.
-    """
-
-    def __init__(
-        self,
-        endpoint_url: str,
-        *,
-        transport: HIEHTTPTransport | None = None,
-        bearer_token: Optional[str] = None,
-    ) -> None:
-        if not isinstance(endpoint_url, str) or not endpoint_url.strip():
-            raise HIEFailClosedError(
-                "FHIR R4 provider requires a non-empty endpoint URL"
-            )
-        self._endpoint_url = endpoint_url.strip()
-        self._transport = transport
+    def __init__(self, endpoint_url, *, allowed_hosts, transport=None, bearer_token=None):
+        if isinstance(allowed_hosts, str):
+            allowed_hosts = tuple(x.strip() for x in allowed_hosts.split(',') if x.strip())
+        try:
+            hosts = tuple(allowed_hosts)
+            self._endpoint_url = validate_hie_endpoint_url(endpoint_url, allowed_hosts=hosts).rstrip('/')
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise HIEFailClosedError('Endpoint outside trusted HIE policy') from exc
+        self._transport = transport if transport is not None else HIEHTTPTransport(allowed_hosts=hosts)
         self._bearer_token = bearer_token
 
-    # ------------------------------------------------------------------
-    # Read operations (supported)
-    # ------------------------------------------------------------------
-
-    def query_patient(
-        self,
-        patient_identifier: str,
-    ) -> dict[str, Any]:
-        """Search for a Patient resource by identifier.
-
-        Uses ``GET {base}/Patient?identifier={patient_identifier}``.
-
-        Returns a normalised provider response dict:
-
-        .. code-block:: python
-
-            {
-                "status_code": 200,
-                "external_reference": "<FHIR patient id or None>",
-                "records": [<validated Patient resource>, ...],
-            }
-        """
-        if not isinstance(patient_identifier, str) or not patient_identifier.strip():
-            raise HIEFailClosedError(
-                "FHIR R4 query_patient requires a non-empty patient identifier"
-            )
-
-        transport = self._get_transport()
-        headers = _bearer_headers(self._bearer_token)
-
+    def _request(self, path, params=None):
+        if not isinstance(self._bearer_token, str) or not self._bearer_token.strip() or any(c.isspace() for c in self._bearer_token):
+            _fail('Approved partner credential required')
         try:
-            response = transport.request(
-                endpoint_url=self._endpoint_url,
-                path="Patient",
-                params={"identifier": patient_identifier.strip()},
-                headers=headers,
-            )
-        except Exception as exc:
-            _transport_error_to_provider(exc)
-
-        self._raise_for_http_error(response.status_code)
-
-        payload = _parse_json_body(response.body)
-
+            response = self._transport.request(endpoint_url=self._endpoint_url, path=path,
+                params=params, headers={'Authorization': 'Bearer ' + self._bearer_token})
+        except HIERedirectRejectedError as exc:
+            raise HIEFailClosedError('FHIR redirect rejected') from exc
+        except HIETransportError as exc:
+            raise HIERetryableError('FHIR transport failure') from exc
+        except (ValueError, TypeError) as exc:
+            raise HIEFailClosedError('FHIR transport policy rejected request') from exc
+        status = response.status_code
+        if status in (408, 425, 429) or status >= 500:
+            raise HIERetryableError('FHIR server returned retryable response')
+        if not 200 <= status < 300:
+            raise HIEProviderHTTPError(status)
         try:
-            bundle = validate_search_bundle(payload, "Patient")
+            return json.loads(response.body.decode('utf-8'))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise HIEFailClosedError('Invalid FHIR JSON') from exc
+
+    def _discover(self, kinds):
+        try:
+            capability = self._request('metadata')
+            validate_capability_statement(capability)
+            for kind in kinds:
+                if 'search-type' not in advertised_read_only_interactions(capability, kind):
+                    _fail('FHIR server does not advertise required search')
         except FHIRContractError as exc:
-            raise HIEFailClosedError(
-                f"FHIR R4 Patient search response failed contract check: {exc}"
-            ) from exc
+            raise HIEFailClosedError('FHIR capability contract rejected') from exc
 
-        entries = bundle.get("entry", [])
-        records = [entry["resource"] for entry in entries]
-
-        external_reference: Optional[str] = None
-        if records:
-            external_reference = str(records[0].get("id", ""))
-
-        return {
-            "status_code": response.status_code,
-            "external_reference": external_reference or None,
-            "records": records,
-        }
-
-    def query_clinical_data(
-        self,
-        patient_identifier: str,
-        filters: Optional[dict[str, Any]] = None,
-    ) -> dict[str, Any]:
-        """Retrieve clinical resources for a patient from the FHIR server.
-
-        ``filters`` may contain:
-
-        * ``resource_type`` (``str``) – one of the in-scope FHIR resource
-          types.  Defaults to ``"Patient"`` when absent or unrecognised.
-        * ``params`` (``dict[str, str]``) – additional FHIR search parameters
-          passed verbatim to the transport query string (after the
-          ``patient`` or ``subject`` reference is injected).
-
-        Returns the same normalised structure as :meth:`query_patient`.
-        """
-        if not isinstance(patient_identifier, str) or not patient_identifier.strip():
-            raise HIEFailClosedError(
-                "FHIR R4 query_clinical_data requires a non-empty patient identifier"
-            )
-
-        filters = filters or {}
-
-        resource_type = str(filters.get("resource_type", "")).strip()
-        if resource_type not in FHIR_READ_ONLY_RESOURCE_TYPES:
-            resource_type = "Patient"
-
-        path = _RESOURCE_SEARCH_PATHS[resource_type]
-
-        # Build search parameters: patient reference or identifier search.
-        query_params: dict[str, str] = {"identifier": patient_identifier.strip()}
-
-        # For non-Patient resources the standard FHIR search parameter is
-        # "patient" (or "subject" for Observation/DiagnosticReport).
-        if resource_type != "Patient":
-            if resource_type in {"Observation", "DiagnosticReport"}:
-                query_params = {"subject": patient_identifier.strip()}
-            else:
-                query_params = {"patient": patient_identifier.strip()}
-
-        # Merge caller-supplied extra params (never override system params).
-        extra_params = filters.get("params", {})
-        if isinstance(extra_params, dict):
-            for key, value in extra_params.items():
-                if isinstance(key, str) and key.strip() and key not in query_params:
-                    query_params[key] = str(value)
-
-        transport = self._get_transport()
-        headers = _bearer_headers(self._bearer_token)
-
+    def _search(self, kind, params):
         try:
-            response = transport.request(
-                endpoint_url=self._endpoint_url,
-                path=path,
-                params=query_params,
-                headers=headers,
-            )
-        except Exception as exc:
-            _transport_error_to_provider(exc)
-
-        self._raise_for_http_error(response.status_code)
-
-        payload = _parse_json_body(response.body)
-
-        try:
-            bundle = validate_search_bundle(payload, resource_type)
+            bundle = validate_search_bundle(self._request(kind, params), kind)
         except FHIRContractError as exc:
-            raise HIEFailClosedError(
-                f"FHIR R4 {resource_type} search response failed contract check: {exc}"
-            ) from exc
+            raise HIEFailClosedError('FHIR search contract rejected') from exc
+        links = bundle.get('link', [])
+        if not isinstance(links, list) or any(not isinstance(x, dict) for x in links):
+            _fail('Malformed FHIR pagination metadata')
+        # Do not follow unapproved opaque next URLs or return a partial chart as complete.
+        if any(x.get('relation') == 'next' for x in links):
+            _fail('FHIR search continuation requires approved pagination contract')
+        entries = bundle.get('entry', [])
+        if len(entries) > 100 or ('total' in bundle and bundle['total'] != len(entries)):
+            _fail('Incomplete or oversized FHIR search result')
+        rows = [x['resource'] for x in entries]
+        ids = [x.get('id') for x in rows]
+        if any(not isinstance(i, str) or not _ID.fullmatch(i) for i in ids) or len(set(ids)) != len(ids):
+            _fail('Invalid or duplicate FHIR resource identity')
+        return rows
 
-        entries = bundle.get("entry", [])
-        records = [entry["resource"] for entry in entries]
+    def _match(self, patient_identifier):
+        system, identifier = _identifier(patient_identifier)
+        rows = self._search('Patient', {'identifier': system + '|' + identifier, '_count': '2'})
+        if len(rows) > 1:
+            _fail('Ambiguous external patient match')
+        if rows:
+            identifiers = rows[0].get('identifier', [])
+            if not isinstance(identifiers, list) or not any(isinstance(x, dict) and x.get('system') == system and x.get('value') == identifier for x in identifiers):
+                _fail('External patient identity mismatch')
+        return rows
 
-        external_reference: Optional[str] = None
-        if records:
-            external_reference = str(records[0].get("id", ""))
+    def query_patient(self, patient_identifier):
+        _identifier(patient_identifier)
+        self._discover(('Patient',))
+        rows = self._match(patient_identifier)
+        return {'status_code': 200, 'external_reference': rows[0]['id'] if rows else None, 'records': rows}
 
-        return {
-            "status_code": response.status_code,
-            "external_reference": external_reference or None,
-            "records": records,
-        }
+    def query_clinical_data(self, patient_identifier, filters=None):
+        _identifier(patient_identifier)
+        filters = {} if filters is None else filters
+        if not isinstance(filters, dict) or set(filters) - {'resource_type', 'params'}:
+            _fail('Unsupported FHIR search filter')
+        kind = filters.get('resource_type', 'Patient')
+        if not isinstance(kind, str) or kind not in FHIR_READ_ONLY_RESOURCE_TYPES:
+            _fail('Unsupported FHIR resource')
+        params = filters.get('params', {})
+        if not isinstance(params, dict) or set(params) - {'_count'}:
+            _fail('Unsupported FHIR search parameters')
+        count = params.get('_count', '100')
+        if isinstance(count, bool) or not str(count).isdigit() or not 1 <= int(count) <= 100:
+            _fail('Invalid FHIR page size')
+        if kind == 'Patient':
+            return self.query_patient(patient_identifier)
+        self._discover(('Patient', kind))
+        patients = self._match(patient_identifier)
+        if not patients:
+            return {'status_code': 200, 'external_reference': None, 'records': []}
+        pid = patients[0]['id']
+        reference = 'Patient/' + pid
+        rows = self._search(kind, {'patient': reference, '_count': str(count)})
+        field = 'patient' if kind == 'AllergyIntolerance' else 'subject'
+        for row in rows:
+            ref = row.get(field)
+            if not isinstance(ref, dict) or ref.get('reference') not in (reference, self._endpoint_url + '/' + reference):
+                _fail('FHIR clinical resource patient mismatch')
+        return {'status_code': 200, 'external_reference': pid, 'records': rows}
 
-    # ------------------------------------------------------------------
-    # Write operations (not supported by this read-only provider)
-    # ------------------------------------------------------------------
+    def submit_patient(self, payload):
+        _fail('FHIR provider is read-only')
 
-    def submit_patient(self, payload: dict[str, Any]) -> dict[str, Any]:
-        raise HIEFailClosedError(
-            "FHIR R4 provider does not support patient submission "
-            "(read-only outbound contract)"
-        )
+    def submit_clinical_data(self, payload):
+        _fail('FHIR provider is read-only')
 
-    def submit_clinical_data(self, payload: dict[str, Any]) -> dict[str, Any]:
-        raise HIEFailClosedError(
-            "FHIR R4 provider does not support clinical data submission "
-            "(read-only outbound contract)"
-        )
-
-    def submit_clinical_document(self, payload: dict[str, Any]) -> dict[str, Any]:
-        raise HIEFailClosedError(
-            "FHIR R4 provider does not support document submission "
-            "(read-only outbound contract)"
-        )
-
-    # ------------------------------------------------------------------
-    # Internal
-    # ------------------------------------------------------------------
-
-    def _get_transport(self) -> HIEHTTPTransport:
-        """Return the transport, constructing it lazily on first use."""
-        if self._transport is not None:
-            return self._transport
-
-        # Extract the allowed host from the validated endpoint URL at
-        # construction time so it stays in sync with the endpoint.
-        from urllib.parse import urlsplit
-
-        parts = urlsplit(self._endpoint_url)
-        hostname = parts.hostname
-        if not hostname:
-            raise HIEFailClosedError(
-                "FHIR R4 provider endpoint URL is missing a hostname"
-            )
-
-        self._transport = HIEHTTPTransport(
-            allowed_hosts=[hostname],
-            connect_timeout=5.0,
-            read_timeout=15.0,
-        )
-        return self._transport
-
-    @staticmethod
-    def _raise_for_http_error(status_code: int) -> None:
-        """Map HTTP status codes to provider exceptions."""
-        if 200 <= status_code <= 299:
-            return
-        if status_code in {408, 425, 429} or status_code >= 500:
-            raise HIERetryableError(
-                f"FHIR R4 server returned retryable HTTP {status_code}"
-            )
-        raise HIEProviderHTTPError(
-            status_code,
-            f"FHIR R4 server returned HTTP {status_code}",
-        )
+    def submit_clinical_document(self, payload):
+        _fail('FHIR provider is read-only')
 
 
-# ---------------------------------------------------------------------------
-# Registration
-# ---------------------------------------------------------------------------
+def _fhir_r4_factory(endpoint):
+    from flask import current_app, has_app_context
+    from app.config import Config
+    hosts = current_app.config.get('HIE_ALLOWED_ENDPOINT_HOSTS', ()) if has_app_context() else Config.HIE_ALLOWED_ENDPOINT_HOSTS
+    # The existing service has no approved credential resolver. Never source a
+    # token from user filters or integration metadata; the factory stays held.
+    return FHIRR4Provider(endpoint, allowed_hosts=hosts)
 
 
-def _fhir_r4_factory(endpoint: Optional[str]) -> FHIRR4Provider:
-    """Factory function passed to :func:`register_provider`."""
-    if not endpoint or not endpoint.strip():
-        raise HIEFailClosedError(
-            f'HIE provider "{PROVIDER_NAME}" requires an endpoint URL. '
-            "Set HIEIntegration.endpoint_url to the FHIR R4 base URL "
-            "(e.g. https://fhir.example.org/fhir/r4)."
-        )
-    return FHIRR4Provider(endpoint_url=endpoint)
-
-
-def register_fhir_r4_provider() -> None:
-    """Register the FHIR R4 provider in the global HIE provider registry.
-
-    Safe to call multiple times – subsequent calls are no-ops because
-    :func:`~app.modules.hie.providers.registry.register_provider` overwrites
-    the previous factory with an identical one.
-
-    Call this once inside ``create_app()`` after extensions are initialised::
-
-        from app.modules.hie.providers.fhir_r4_provider import (
-            register_fhir_r4_provider,
-        )
-        register_fhir_r4_provider()
-    """
+def register_fhir_r4_provider():
     register_provider(PROVIDER_NAME, _fhir_r4_factory)

@@ -5,8 +5,10 @@ import 'package:go_router/go_router.dart';
 
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_remote_data_source.dart';
+import 'package:clinic_system_pro/features/auth/data/google_desktop_identity.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
+import 'package:clinic_system_pro/features/auth/data/models/auth_mfa_challenge.dart';
 
 /// Mobile Google login and local session-status screen.
 ///
@@ -19,6 +21,9 @@ class GoogleLoginScreen extends StatefulWidget {
     required this.acquireGoogleIdToken,
     required this.authRemoteDataSource,
     required this.sessionCoordinator,
+    this.enableNativeGoogleSignIn = true,
+    this.enableDesktopGoogleSignIn = false,
+    this.acquireDesktopGoogleIdToken,
     this.sessionNavigationGuard,
     this.onSessionEnding,
     this.onSessionChanged,
@@ -27,6 +32,13 @@ class GoogleLoginScreen extends StatefulWidget {
   final Future<String?> Function() acquireGoogleIdToken;
   final AuthRemoteDataSource authRemoteDataSource;
   final AuthSessionCoordinator sessionCoordinator;
+
+  /// Native Google SDK is restricted to Android/iOS. Desktop uses backend password auth.
+  final bool enableNativeGoogleSignIn;
+
+  /// Browser-based Google login is available only when explicitly wired.
+  final bool enableDesktopGoogleSignIn;
+  final Future<DesktopGoogleIdentity?> Function()? acquireDesktopGoogleIdToken;
   final SessionNavigationGuard? sessionNavigationGuard;
   final FutureOr<void> Function()? onSessionEnding;
   final VoidCallback? onSessionChanged;
@@ -41,6 +53,12 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
   bool _busy = false;
   String? _errorMessage;
   String? _statusMessage;
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  bool _showEmailPassword = false;
+  AuthMfaChallenge? _pendingMfa;
+  int? _pendingMfaRevision;
+  final _mfaFactorController = TextEditingController();
 
   @override
   void initState() {
@@ -54,6 +72,10 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
     widget.sessionNavigationGuard?.removeListener(
       _handleNavigationStatusChanged,
     );
+    _emailController.dispose();
+    _passwordController.dispose();
+    _mfaFactorController.dispose();
+    _pendingMfa = null;
     super.dispose();
   }
 
@@ -62,6 +84,8 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
     final status = widget.sessionNavigationGuard?.status;
     if (status == SessionNavigationStatus.invalidated) {
       setState(() {
+        _pendingMfa = null;
+        _mfaFactorController.clear();
         _sessionState = const AuthSessionState.recoveryRequired();
         _restoring = false;
         _errorMessage = 'Your session is no longer valid. Clear local session data before signing in.';
@@ -69,6 +93,8 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
       });
     } else if (status == SessionNavigationStatus.signedOut) {
       setState(() {
+        _pendingMfa = null;
+        _mfaFactorController.clear();
         _sessionState = const AuthSessionState.signedOut();
         _restoring = false;
         _errorMessage = null;
@@ -148,7 +174,12 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
   }
 
   Future<void> _signIn() async {
-    if (_busy || _restoring) return;
+    if ((!widget.enableNativeGoogleSignIn &&
+            !widget.enableDesktopGoogleSignIn) ||
+        _busy ||
+        _restoring) {
+      return;
+    }
 
     final navigationGuard = widget.sessionNavigationGuard;
     if (navigationGuard?.requiresLocalRecovery ?? false) return;
@@ -160,22 +191,51 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
       _statusMessage = null;
     });
 
+    String wd01AuthStage = 'google_browser_callback_or_token';
     try {
-      final idToken = await widget.acquireGoogleIdToken();
-
-      if (idToken == null) {
-        if (!mounted) return;
-        setState(() {
-          _busy = false;
-          _statusMessage = 'Sign-in cancelled.';
-        });
-        return;
+      final AuthTokenResponse tokens;
+      if (widget.enableDesktopGoogleSignIn) {
+        final identity = await widget.acquireDesktopGoogleIdToken?.call();
+        if (identity == null) {
+          if (!mounted) return;
+          setState(() {
+            _busy = false;
+            _statusMessage = 'Sign-in cancelled.';
+          });
+          return;
+        }
+        wd01AuthStage = 'flask_desktop_auth_exchange';
+        if (identity.authorizationCode != null) {
+          tokens = await widget.authRemoteDataSource
+              .loginWithDesktopGoogleAuthorizationCode(
+                code: identity.authorizationCode!,
+                codeVerifier: identity.codeVerifier!,
+                redirectUri: identity.redirectUri!,
+                nonce: identity.nonce,
+              );
+        } else {
+          tokens = await widget.authRemoteDataSource
+              .loginWithDesktopGoogleIdToken(
+                idToken: identity.idToken,
+                nonce: identity.nonce,
+              );
+        }
+      } else {
+        final idToken = await widget.acquireGoogleIdToken();
+        if (idToken == null) {
+          if (!mounted) return;
+          setState(() {
+            _busy = false;
+            _statusMessage = 'Sign-in cancelled.';
+          });
+          return;
+        }
+        tokens = await widget.authRemoteDataSource.loginWithGoogleIdToken(
+          idToken: idToken,
+        );
       }
 
-      final tokens = await widget.authRemoteDataSource.loginWithGoogleIdToken(
-        idToken: idToken,
-      );
-
+      wd01AuthStage = 'secure_session_persistence';
       final authenticated = await widget.sessionCoordinator
           .persistAuthenticatedSession(tokens);
 
@@ -208,7 +268,53 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
         _busy = false;
         _statusMessage = 'Signed in securely.';
       });
-    } catch (_) {
+    } on AuthMfaChallenge catch (challenge) {
+      if (!mounted) return;
+      setState(() {
+        _pendingMfa = challenge;
+        _pendingMfaRevision = navigationRevision;
+        _busy = false;
+        _errorMessage = null;
+        _statusMessage = 'Verify your authenticator to continue.';
+      });
+    } catch (error) {
+      // Only static, allowlisted diagnostics. Never render raw exceptions,
+      // browser callback URLs, Google tokens, or backend response bodies.
+      final wd01Diagnostic = switch (error.toString()) {
+        'Bad state: Google token exchange failed.' =>
+          'google_token_exchange_rejected',
+        'Bad state: WD01 Google token error: google_token_invalid_client' =>
+          'google_token_invalid_client',
+        'Bad state: WD01 Google token error: google_token_invalid_grant' =>
+          'google_token_invalid_grant',
+        'Bad state: WD01 Google token error: google_token_invalid_request' =>
+          'google_token_invalid_request',
+        'Bad state: WD01 Google token error: google_token_unauthorized_client' =>
+          'google_token_unauthorized_client',
+        'Bad state: WD01 Google token error: google_token_redirect_uri_mismatch' =>
+          'google_token_redirect_uri_mismatch',
+        'Bad state: WD01 Google token error: google_token_unsupported_grant_type' =>
+          'google_token_unsupported_grant_type',
+        'Bad state: WD01 Google token error: google_token_access_denied' =>
+          'google_token_access_denied',
+        'Bad state: WD01 Google token error: google_token_temporarily_unavailable' =>
+          'google_token_temporarily_unavailable',
+        'Bad state: WD01 Google token error: google_token_invalid_scope' =>
+          'google_token_invalid_scope',
+        'Bad state: WD01 Google token error: google_token_error_unclassified' =>
+          'google_token_error_unclassified',
+        'Bad state: Google returned no valid ID token.' =>
+          'google_id_token_missing',
+        'Bad state: Unexpected Google token response.' =>
+          'google_token_response_invalid',
+        'Bad state: Google returned no valid authorization code.' =>
+          'google_auth_code_missing',
+        'Bad state: Google authorization was not completed.' =>
+          'google_authorization_error',
+        'Bad state: Google sign-in timed out. Try again.' =>
+          'google_oauth_timeout',
+        _ => wd01AuthStage,
+      };
       final restored = await _restoreOrRequireRecovery();
       _applyNavigationState(restored);
       if (!mounted) return;
@@ -217,11 +323,180 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
         _sessionState = restored;
         _busy = false;
         _errorMessage =
-            'Google sign-in could not be completed. '
-            'Check your connection or configuration and try again.';
+            const bool.fromEnvironment('WD01_AUTH_DIAGNOSTICS') &&
+                widget.enableDesktopGoogleSignIn
+            ? 'WD01 sign-in diagnostic: $wd01Diagnostic.'
+            : 'Google sign-in could not be completed. '
+                  'Check your connection or configuration and try again.';
       });
     }
   }
+
+  /// Password sign-in reuses the same session coordinator, revision gate and
+  /// post-authentication navigation as Google sign-in. No parallel token store.
+  Future<void> _signInWithEmail() async {
+    if (_busy || _restoring) return;
+    final guard = widget.sessionNavigationGuard;
+    if (guard?.requiresLocalRecovery ?? false) return;
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    if (!email.contains('@') || email.length > 254 || password.isEmpty) {
+      setState(() {
+        _errorMessage = 'Enter your email and password.';
+      });
+      return;
+    }
+    final revision = guard?.revision;
+    setState(() {
+      _busy = true;
+      _errorMessage = null;
+      _statusMessage = null;
+    });
+    try {
+      final tokens = await widget.authRemoteDataSource.login(
+        email: email,
+        password: password,
+      );
+      final authenticated = await widget.sessionCoordinator
+          .persistAuthenticatedSession(tokens);
+      if (guard != null && guard.revision != revision) {
+        final currentState = guard.status == SessionNavigationStatus.signedOut
+            ? const AuthSessionState.signedOut()
+            : const AuthSessionState.recoveryRequired();
+        if (!mounted) return;
+        setState(() {
+          _sessionState = currentState;
+          _busy = false;
+          _errorMessage =
+              currentState.disposition ==
+                  AuthSessionDisposition.recoveryRequired
+              ? 'Session state changed during sign-in. Clear local session data before continuing.'
+              : null;
+          _statusMessage = null;
+        });
+        return;
+      }
+      guard?.markSessionAvailable();
+      widget.onSessionChanged?.call();
+      if (!mounted) return;
+      setState(() {
+        _sessionState = authenticated;
+        _busy = false;
+        _statusMessage = 'Signed in securely.';
+      });
+    } on AuthMfaChallenge catch (challenge) {
+      if (!mounted) return;
+      setState(() {
+        _pendingMfa = challenge;
+        _pendingMfaRevision = revision;
+        _busy = false;
+        _errorMessage = null;
+        _statusMessage = 'Verify your authenticator to continue.';
+      });
+    } catch (_) {
+      final restored = await _restoreOrRequireRecovery();
+      _applyNavigationState(restored);
+      if (!mounted) return;
+      setState(() {
+        _sessionState = restored;
+        _busy = false;
+        _errorMessage = 'Email sign-in could not be completed. Check your credentials or connection.';
+      });
+    } finally {
+      if (mounted) _passwordController.clear();
+    }
+  }
+
+  Future<void> _completeMfa() async {
+    final pending = _pendingMfa;
+    if (pending == null || _busy || _restoring) return;
+    final factor = _mfaFactorController.text.trim().toUpperCase();
+    if (!RegExp(r'^(?:[0-9]{6}|[A-Z2-7]{32})$').hasMatch(factor)) {
+      setState(() => _errorMessage = 'Enter a valid authenticator or recovery code.');
+      return;
+    }
+    final guard = widget.sessionNavigationGuard;
+    final revision = _pendingMfaRevision;
+    setState(() {
+      _busy = true;
+      _errorMessage = null;
+    });
+    try {
+      if (guard != null && guard.revision != revision) {
+        throw StateError('Session changed during MFA.');
+      }
+      final tokens = await widget.authRemoteDataSource.completeMfa(
+        challengeToken: pending.challengeToken,
+        factor: factor,
+      );
+      if (guard != null && guard.revision != revision) {
+        throw StateError('Session changed during MFA.');
+      }
+      final authenticated = await widget.sessionCoordinator
+          .persistAuthenticatedSession(tokens);
+      if (guard != null && guard.revision != revision) {
+        _applyNavigationState(const AuthSessionState.recoveryRequired());
+        return;
+      }
+      guard?.markSessionAvailable();
+      widget.onSessionChanged?.call();
+      if (!mounted) return;
+      setState(() {
+        _pendingMfa = null;
+        _pendingMfaRevision = null;
+        _sessionState = authenticated;
+        _statusMessage = 'Signed in securely.';
+        _busy = false;
+      });
+    } catch (_) {
+      // Backend consumes the challenge even for invalid factors; no automatic
+      // retry or secret-bearing diagnostics are allowed.
+      if (!mounted) return;
+      setState(() {
+        _pendingMfa = null;
+        _pendingMfaRevision = null;
+        _errorMessage = 'MFA verification was not confirmed. Sign in again.';
+        _busy = false;
+      });
+    } finally {
+      _mfaFactorController.clear();
+    }
+  }
+
+  Widget _buildMfaChallenge() => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const Text('Additional authentication required',
+          key: ValueKey('g05-mfa-challenge-title')),
+      const SizedBox(height: 16),
+      TextField(
+        key: const ValueKey('g05-mfa-factor'),
+        controller: _mfaFactorController,
+        enabled: !_busy,
+        obscureText: true,
+        autocorrect: false,
+        enableSuggestions: false,
+        decoration: const InputDecoration(
+            labelText: 'Authenticator or recovery code'),
+      ),
+      const SizedBox(height: 12),
+      FilledButton(
+        key: const ValueKey('g05-mfa-submit'),
+        onPressed: _busy ? null : _completeMfa,
+        child: Text(_busy ? 'Verifying...' : 'Verify'),
+      ),
+      TextButton(
+        key: const ValueKey('g05-mfa-cancel'),
+        onPressed: _busy ? null : () => setState(() {
+          _pendingMfa = null;
+          _pendingMfaRevision = null;
+          _mfaFactorController.clear();
+          _statusMessage = 'MFA challenge cancelled. Sign in again.';
+        }),
+        child: const Text('Cancel and sign in again'),
+      ),
+    ],
+  );
 
   Future<void> _signOut() async {
     if (_busy || _restoring) return;
@@ -354,6 +629,8 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
   }
 
   Widget _buildSignedOut() {
+    if (_pendingMfa != null) return _buildMfaChallenge();
+    final showEmail = !widget.enableNativeGoogleSignIn || _showEmailPassword;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -362,21 +639,78 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 20),
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton.icon(
-            key: const ValueKey('google-sign-in-button'),
-            onPressed: _busy ? null : _signIn,
-            icon: _busy
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.login),
-            label: Text(_busy ? 'Signing in...' : 'Continue with Google'),
+        if (widget.enableNativeGoogleSignIn)
+          OutlinedButton(
+            key: const ValueKey('auth-r01-email-toggle'),
+            onPressed: _busy
+                ? null
+                : () {
+                    setState(() => _showEmailPassword = !_showEmailPassword);
+                  },
+            child: Text(
+              _showEmailPassword
+                  ? 'Hide email sign-in'
+                  : 'Sign in with email and password',
+            ),
           ),
-        ),
+        if (showEmail) ...[
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('auth-r01-login-email'),
+            controller: _emailController,
+            enabled: !_busy,
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.email],
+            autocorrect: false,
+            decoration: const InputDecoration(labelText: 'Email address'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('auth-r01-login-password'),
+            controller: _passwordController,
+            enabled: !_busy,
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: const InputDecoration(labelText: 'Password'),
+            onSubmitted: (_) => _signInWithEmail(),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            key: const ValueKey('auth-r01-email-sign-in'),
+            onPressed: _busy ? null : _signInWithEmail,
+            child: Text(_busy ? 'Signing in...' : 'Sign in with password'),
+          ),
+          TextButton(
+            key: const ValueKey('auth-r01-forgot-link'),
+            onPressed: _busy
+                ? null
+                : () => context.push<void>('/forgot-password'),
+            child: const Text('Forgot password?'),
+          ),
+          if (widget.enableNativeGoogleSignIn ||
+              widget.enableDesktopGoogleSignIn) ...[
+            const SizedBox(height: 12),
+            const Text('Or continue with Google', textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+          ],
+        ],
+        if (widget.enableNativeGoogleSignIn || widget.enableDesktopGoogleSignIn)
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              key: const ValueKey('google-sign-in-button'),
+              onPressed: _busy ? null : _signIn,
+              icon: _busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.login),
+              label: Text(_busy ? 'Signing in...' : 'Continue with Google'),
+            ),
+          ),
       ],
     );
   }

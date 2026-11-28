@@ -32,6 +32,37 @@ class Config:
 
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
+    # Staged: enable only AFTER approved clinic-hours constraint migration.
+    CLINIC_EXTENDED_OPERATING_HOURS_ENABLED = (
+        os.environ.get("CLINIC_EXTENDED_OPERATING_HOURS_ENABLED", "false").lower() == "true"
+    )
+
+    # Staged longitudinal problem list; requires both migration histories and
+    # explicit tenant-bound clinical sessions. Never enabled by deployment here.
+    PATIENT_PROBLEM_LIST_ENABLED = (
+        os.environ.get("PATIENT_PROBLEM_LIST_ENABLED", "false").lower() == "true"
+    )
+
+    # Staged, read-only patient journey. The route also requires TestingConfig.
+    PATIENT_CLINICAL_TIMELINE_ENABLED = (
+        os.environ.get("PATIENT_CLINICAL_TIMELINE_ENABLED", "false").lower() == "true"
+    )
+
+    # Staged search requires testing mode and an explicit enable flag.
+    UNIFIED_CLINICAL_SEARCH_ENABLED = (
+        os.environ.get("UNIFIED_CLINICAL_SEARCH_ENABLED", "false").lower() == "true"
+    )
+
+    # Patient result release is a separate, disabled-by-default feature.
+    PATIENT_LAB_RELEASE_ENABLED = (
+        os.environ.get("PATIENT_LAB_RELEASE_ENABLED", "false").lower() == "true"
+    )
+
+    # Separate staged booking enforcement; never enabled by the display flag alone.
+    CLINIC_BOOKING_HOURS_ENFORCEMENT_ENABLED = (
+        os.environ.get("CLINIC_BOOKING_HOURS_ENFORCEMENT_ENABLED", "false").lower() == "true"
+    )
+
     JWT_SECRET_KEY = os.environ.get(
         "JWT_SECRET_KEY",
         "dev-jwt-secret-change-me",
@@ -215,6 +246,20 @@ class Config:
         "5 per minute"
     )
 
+    # Privileged login MFA is deliberately disabled until the schema is
+    # deployed, real enrollments exist, and operational recovery is approved.
+    # Only backend deployment configuration can enable this policy.
+    AUTH_SUPER_ADMIN_LOGIN_MFA_POLICY = os.environ.get(
+        "AUTH_SUPER_ADMIN_LOGIN_MFA_POLICY", "disabled"
+    )
+    AUTH_SUPER_ADMIN_LOGIN_MFA_CHALLENGE_TTL_SECONDS = 300
+    # Staged enrollment needs explicit deployment approval and schema readiness.
+    AUTH_SUPER_ADMIN_MFA_ENROLLMENT_ENABLED = (
+        os.environ.get("AUTH_SUPER_ADMIN_MFA_ENROLLMENT_ENABLED", "false").lower()
+        == "true"
+    )
+    AUTH_SUPER_ADMIN_LOGIN_MFA_COMPLETE_RATE_LIMIT = "5 per minute"
+
     AUTH_GOOGLE_RATE_LIMIT = (
         "10 per minute"
     )
@@ -296,6 +341,12 @@ class Config:
         "disabled",
     )
 
+    # Deliberately no default, derivation, or fallback to the JWT/Flask key.
+    # Required by the actual provider only when operator-enabled.
+    SUPER_ADMIN_MFA_RECOVERY_PEPPER = os.environ.get(
+        "SUPER_ADMIN_MFA_RECOVERY_PEPPER"
+    )
+
     AUTH_SUPER_ADMIN_PASSWORD_RESET_MFA_MAX_FAILURES = int(
         os.environ.get(
             "AUTH_SUPER_ADMIN_PASSWORD_RESET_MFA_MAX_FAILURES",
@@ -370,6 +421,11 @@ class Config:
     # HIE Endpoint Policy
     # ------------------------------------------------------------------
     # Comma-separated operator-approved DNS hostnames. Empty fails closed.
+    # No approved partner adapter exists at this checkpoint. This hold is not
+    # an environment switch. The synthetic testing profile alone can exercise
+    # the preserved legacy provider contract.
+    HIE_PARTNER_RELEASE_HOLD = True
+
     HIE_ALLOWED_ENDPOINT_HOSTS = os.environ.get(
         "HIE_ALLOWED_ENDPOINT_HOSTS",
         "",
@@ -457,6 +513,11 @@ class ProductionConfig(Config):
 class TestingConfig(Config):
     TESTING = True
 
+    # Existing deterministic provider tests exercise the original contract.
+    # New readiness tests explicitly set the hold to True. Never a production
+    # activation path: the runtime hold also checks Flask's testing profile.
+    HIE_PARTNER_RELEASE_HOLD = False
+
     # Synthetic destinations for deterministic outbound-policy tests only.
     SMTP_ALLOWED_HOSTS = ("smtp.example.com",)
     SMTP_ALLOWED_PORTS = (465, 587)
@@ -500,6 +561,7 @@ class TestingConfig(Config):
     AUTH_SUPER_ADMIN_PASSWORD_RESET_MFA_POLICY = (
         "disabled"
     )
+    AUTH_SUPER_ADMIN_LOGIN_MFA_POLICY = "disabled"
 
     PASSWORD_RESET_PUBLIC_URL = (
         "https://app.example.com/reset-password"

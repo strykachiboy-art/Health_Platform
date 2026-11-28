@@ -18,11 +18,15 @@ class BloodProductOrdersScreen extends StatefulWidget {
     required this.unifiedSource,
     this.admissionDataSource,
     this.patientId,
+    this.onOpenBloodBank,
+    this.onOpenInventoryOrder,
   });
 
   final ClinicalOrdersRemoteDataSource unifiedSource;
   final PatientAdmissionRemoteDataSource? admissionDataSource;
   final int? patientId;
+  final VoidCallback? onOpenBloodBank;
+  final ValueChanged<BloodProductOrder>? onOpenInventoryOrder;
 
   @override
   State<BloodProductOrdersScreen> createState() =>
@@ -373,6 +377,52 @@ class _BloodProductOrdersScreenState extends State<BloodProductOrdersScreen> {
     unawaited(_write(() => _source.cancel(order: order, reason: reason)));
   }
 
+  Widget _emergencyStatus(BloodProductOrder order) {
+    final trace = order.emergencyTrace;
+    if (trace == null) {
+      return const Text(
+        'Emergency issue trace is unavailable on this response. '
+        'No release or clearance can be inferred.',
+      );
+    }
+    final statusByUnit = <int, String>{
+      for (final item in trace.labFollowups) item.issuedUnitId: item.status,
+    };
+    return Column(
+      key: ValueKey('p23de-s03c-emergency-panel-${order.id}'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Emergency issue follow-up — server evidence only.'),
+        const Text(
+          'Not a compatibility clearance or transfusion administration record.',
+        ),
+        Text('Requested by staff #${trace.requestedByStaffId}'),
+        Text(
+          'Independent physician review: '
+          '${trace.reviewOutcome ?? 'pending'}',
+        ),
+        Text(
+          'Laboratory follow-up: ${trace.pendingCount} pending, '
+          '${trace.recordedCount} evidence recorded, '
+          '${trace.escalatedCount} discrepancy escalated.',
+        ),
+        for (final unit in trace.issuedUnits)
+          Text(
+            'Unit ${unit.identifier}: '
+            '${statusByUnit[unit.id] == 'pending'
+                ? 'Pending laboratory follow-up'
+                : statusByUnit[unit.id] == 'evidence_recorded'
+                ? 'Laboratory evidence recorded (not clearance)'
+                : 'Laboratory discrepancy escalated'}',
+          ),
+        const Text(
+          'Mobile emergency request, emergency issue, and evidence signing '
+          'remain unavailable pending clinical authorization.',
+        ),
+      ],
+    );
+  }
+
   Widget _orderActions(BloodProductOrder order) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -383,12 +433,15 @@ class _BloodProductOrdersScreenState extends State<BloodProductOrdersScreen> {
           'Requested ${order.unitsRequested} units · '
           'Issued ${order.unitsIssued} · ${order.compatibilityStatus}',
         ),
-        if (order.compatibilityStatus == 'emergency_release')
-          const Text(
-            'Emergency release recorded by backend. '
-            'This screen does not initiate emergency release.',
-          ),
-        if (_lab && order.canVerify) ...[
+        if (order.compatibilityStatus == 'emergency_release' ||
+            order.emergencyTrace != null)
+          _emergencyStatus(order),
+        if (order.inventoryRequired) ...[
+          const Text('Physical inventory order. Use Blood Bank for live actions; no count-only issue.'),
+          if (widget.onOpenInventoryOrder != null)
+            OutlinedButton(onPressed: () => widget.onOpenInventoryOrder!(order), child: const Text('Open Blood Bank order')),
+        ],
+        if (_lab && !order.inventoryRequired && order.canVerify) ...[
           TextField(
             key: ValueKey('p23d-d-crossmatch-${order.id}'),
             controller: _crossmatch,
@@ -418,6 +471,7 @@ class _BloodProductOrdersScreenState extends State<BloodProductOrdersScreen> {
           ),
         ],
         if (_lab &&
+            !order.inventoryRequired &&
             order.canFulfill &&
             order.compatibilityStatus == 'compatible') ...[
           TextField(
@@ -452,7 +506,7 @@ class _BloodProductOrdersScreenState extends State<BloodProductOrdersScreen> {
             child: const Text('Record issue once'),
           ),
         ],
-        if (_doctor && _admission?.id == order.admissionId && order.isOpen) ...[
+        if (_doctor && !order.inventoryRequired && _admission?.id == order.admissionId && order.isOpen) ...[
           TextField(
             key: ValueKey('p23d-d-cancel-note-${order.id}'),
             controller: _actionNote,
@@ -473,7 +527,10 @@ class _BloodProductOrdersScreenState extends State<BloodProductOrdersScreen> {
   Widget build(BuildContext context) {
     final choices = BloodProductOrder.productTypes.toList()..sort();
     return Scaffold(
-      appBar: AppBar(title: const Text('Blood-product orders')),
+      appBar: AppBar(title: const Text('Blood-product orders'), actions: [
+        if (widget.onOpenBloodBank != null)
+          IconButton(tooltip: 'Open Blood Bank', onPressed: widget.onOpenBloodBank, icon: const Icon(Icons.bloodtype_outlined)),
+      ]),
       body: _loading
           ? const Center(
               child: CircularProgressIndicator(key: ValueKey('p23d-d-loading')),

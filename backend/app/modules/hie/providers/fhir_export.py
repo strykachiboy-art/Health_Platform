@@ -1,525 +1,262 @@
-"""Pure-function FHIR R4 export mapper.
+"""Staged local FHIR R4 export projections, ported from 4eca347.
 
-Converts internal SQLAlchemy model instances into FHIR R4-compliant JSON
-dicts (suitable for serialisation with ``json.dumps``).
-
-Design constraints
-------------------
-* **No DB access** – every function accepts fully-loaded Python objects.
-  The route layer is responsible for fetching and scoping records.
-* **No side-effects** – all functions are deterministic and stateless.
-* **No sensitive logging** – PHI stays inside the returned structures; none is
-  written to logs here.
-* **Additive only** – callers should treat the returned dicts as a minimum
-  viable FHIR representation.  Additional FHIR elements can be appended
-  without altering existing keys.
-
-Supported resource types (matching FHIR_READ_ONLY_RESOURCE_TYPES in
-fhir_contract.py):
-    * Patient
-    * Encounter         (from admission records)
-    * MedicationRequest (from prescription records)
-    * AllergyIntolerance
-    * Condition         (from chronic conditions text field)
-    * Observation       (from vitals records)
-    * DiagnosticReport  (from lab result / diagnostic records)
-
-The exported Bundle type is ``"collection"`` for multi-resource exports and
-``"searchset"`` is intentionally NOT used for locally-generated data (it is
-reserved for inbound FHIR server responses).
+No database access, network, implicit diagnoses or fabricated measurements.
+The caller must establish scope, clinical authority and export approval.
 """
+from datetime import date, datetime, timezone
+import math
+import re
+from urllib.parse import urlsplit
 
-from __future__ import annotations
-
-from datetime import date, datetime
-from typing import Any, Optional
-
-
-# ---------------------------------------------------------------------------
-# FHIR identifiers & coding helpers
-# ---------------------------------------------------------------------------
-
-_FHIR_VERSION = "4.0.1"
-_SYSTEM_PATIENT_ID = "urn:clinic-system:patient"
-_SYSTEM_ENCOUNTER_ID = "urn:clinic-system:encounter"
-_SYSTEM_PRESCRIPTION_ID = "urn:clinic-system:prescription"
-_SYSTEM_VITALS_ID = "urn:clinic-system:vitals"
-_SYSTEM_LAB_ID = "urn:clinic-system:lab"
+FHIR_ID = re.compile(r'^[A-Za-z0-9\-.]{1,64}$')
+LOINC = 'http://loinc.org'
+UCUM = 'http://unitsofmeasure.org'
 
 
-def _isoformat(dt: datetime | date | None) -> Optional[str]:
-    """Return ISO 8601 string or None."""
-    if dt is None:
+def _value(value):
+    return getattr(value, 'value', value)
+
+
+def _required_text(value):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError('Required source text missing')
+    return value.strip()
+
+
+def _id(value):
+    value = str(value) if type(value) is int else value
+    if not isinstance(value, str) or not FHIR_ID.fullmatch(value):
+        raise ValueError('Invalid source identifier')
+    return value
+
+
+def _isoformat(value):
+    if value is None:
         return None
-    if isinstance(dt, datetime):
-        return dt.isoformat()
-    return dt.isoformat()  # date
+    if isinstance(value, datetime):
+        # Existing source model timestamps are written in UTC; SQLite and
+        # legacy ward DateTime fields can omit the timezone on read.
+        return (value.replace(tzinfo=timezone.utc) if value.tzinfo is None
+                else value.astimezone(timezone.utc)).isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    raise ValueError('Invalid source timestamp')
 
 
-def _patient_reference(patient_id: int) -> dict[str, str]:
-    return {"reference": f"Patient/{patient_id}"}
+def _patient_reference(patient_id):
+    return {'reference': 'Patient/' + _id(patient_id)}
 
 
-def _gender_map(gender_value: Optional[str]) -> str:
-    """Map internal Gender enum value to FHIR administrative-gender code."""
-    if gender_value is None:
-        return "unknown"
-    mapping = {
-        "male": "male",
-        "female": "female",
-        "other": "other",
-    }
-    return mapping.get(str(gender_value).lower(), "unknown")
+def _coding(system, code, display=None):
+    result = {'system': system, 'code': code}
+    if display:
+        result['display'] = display
+    return {'coding': [result]}
 
 
-# ---------------------------------------------------------------------------
-# Individual resource mappers
-# ---------------------------------------------------------------------------
+def _resource(kind, record_id, patient_id=None, subject='subject'):
+    result = {'resourceType': kind, 'id': _id(record_id)}
+    if patient_id is not None:
+        result[subject] = _patient_reference(patient_id)
+    return result
 
 
-def patient_to_fhir(patient: Any) -> dict[str, Any]:
-    """Map a :class:`~app.modules.patient.models.patient_model.Patient` to FHIR R4 Patient.
-
-    Only non-sensitive demographic fields are included.  AI risk scores, raw
-    triage JSON, and internal barcodes are intentionally omitted.
-    """
-    identifiers: list[dict[str, Any]] = [
-        {
-            "system": _SYSTEM_PATIENT_ID,
-            "value": str(patient.id),
-        }
-    ]
-    if getattr(patient, "patient_number", None):
-        identifiers.append(
-            {
-                "system": "urn:clinic-system:patient-number",
-                "value": str(patient.patient_number),
-            }
-        )
-    if getattr(patient, "emirates_id", None):
-        identifiers.append(
-            {
-                "system": "urn:ae:emirates-id",
-                "value": str(patient.emirates_id),
-            }
-        )
-    if getattr(patient, "umrn", None):
-        identifiers.append(
-            {
-                "system": "urn:clinic-system:umrn",
-                "value": str(patient.umrn),
-            }
-        )
-
-    name: list[dict[str, Any]] = [
-        {
-            "use": "official",
-            "family": patient.last_name,
-            "given": [patient.first_name],
-        }
-    ]
-
-    telecom: list[dict[str, Any]] = []
-    if getattr(patient, "phone", None):
-        telecom.append({"system": "phone", "value": patient.phone, "use": "mobile"})
-    if getattr(patient, "email", None):
-        telecom.append({"system": "email", "value": patient.email})
-
-    resource: dict[str, Any] = {
-        "resourceType": "Patient",
-        "id": str(patient.id),
-        "identifier": identifiers,
-        "name": name,
-        "gender": _gender_map(
-            patient.gender.value
-            if hasattr(patient.gender, "value")
-            else patient.gender
-        ),
-        "active": bool(getattr(patient, "is_active", True)),
-    }
-
-    dob = _isoformat(getattr(patient, "date_of_birth", None))
-    if dob:
-        resource["birthDate"] = dob
-
-    if telecom:
-        resource["telecom"] = telecom
-
-    address_text = getattr(patient, "address", None)
-    if address_text:
-        resource["address"] = [{"text": address_text}]
-
+def patient_to_fhir(patient, *, issuer):
+    resource = _resource('Patient', patient.id)
+    # Issuer is supplied by the trusted deployment, already tenant/clinic scoped.
+    resource.update(identifier=[{'system': issuer + '/identifier/patient', 'value': _id(patient.id)}],
+                    active=bool(patient.is_active), name=[{'family': _required_text(patient.last_name),
+                    'given': [_required_text(patient.first_name)]}])
+    gender = _value(patient.gender)
+    resource['gender'] = gender if gender in ('male', 'female', 'other', 'unknown') else 'unknown'
+    if patient.date_of_birth is not None:
+        resource['birthDate'] = patient.date_of_birth.isoformat()
+    if patient.patient_number:
+        resource['identifier'].append({'system': issuer + '/identifier/patient-number',
+                                       'value': _required_text(patient.patient_number)})
+    # Minimum-necessary export: no phone, email, address, national IDs, or legacy notes.
     return resource
 
 
-def admission_to_fhir_encounter(admission: Any) -> dict[str, Any]:
-    """Map a patient admission record to a FHIR R4 Encounter resource.
-
-    Expects the admission object to have at minimum:
-    ``id``, ``patient_id``, ``admitted_at``, ``discharged_at`` (nullable),
-    ``admission_type`` (nullable), ``status`` (nullable).
-    """
-    patient_id = getattr(admission, "patient_id", None)
-
-    status = "in-progress"
-    discharged_at = getattr(admission, "discharged_at", None)
-    if discharged_at is not None:
-        status = "finished"
-
-    resource: dict[str, Any] = {
-        "resourceType": "Encounter",
-        "id": str(admission.id),
-        "identifier": [
-            {
-                "system": _SYSTEM_ENCOUNTER_ID,
-                "value": str(admission.id),
-            }
-        ],
-        "status": status,
-        "class": {
-            "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            "code": "IMP",
-            "display": "inpatient encounter",
-        },
-    }
-
-    if patient_id:
-        resource["subject"] = _patient_reference(patient_id)
-
-    period: dict[str, str] = {}
-    admitted_at = _isoformat(getattr(admission, "admitted_at", None))
-    if admitted_at:
-        period["start"] = admitted_at
-    discharged_str = _isoformat(discharged_at)
-    if discharged_str:
-        period["end"] = discharged_str
-    if period:
-        resource["period"] = period
-
-    admission_type = getattr(admission, "admission_type", None)
-    if admission_type:
-        resource["type"] = [
-            {
-                "text": str(
-                    admission_type.value
-                    if hasattr(admission_type, "value")
-                    else admission_type
-                )
-            }
-        ]
-
+def admission_to_fhir_encounter(admission):
+    resource = _resource('Encounter', admission.id, admission.patient_id)
+    status = _value(admission.status)
+    if status in ('discharged', 'transferred') and admission.discharged_at is not None:
+        mapped = 'finished'
+    elif status == 'admitted' and admission.discharged_at is None:
+        mapped = 'in-progress'
+    else:
+        # Transferred without an end timestamp is ambiguous; do not infer discharge.
+        mapped = 'unknown'
+    resource.update(status=mapped, **{'class': {'system': 'http://terminology.hl7.org/CodeSystem/v3-ActCode',
+                                                'code': 'IMP'}})
+    start, end = _isoformat(admission.admitted_at), _isoformat(admission.discharged_at)
+    if start is None:
+        raise ValueError('Admission start missing')
+    if end and datetime.fromisoformat(end) < datetime.fromisoformat(start):
+        raise ValueError('Admission timestamps inconsistent')
+    resource['period'] = {'start': start}
+    if end:
+        resource['period']['end'] = end
     return resource
 
 
-def prescription_to_fhir_medication_request(prescription: Any) -> dict[str, Any]:
-    """Map an internal prescription record to a FHIR R4 MedicationRequest.
-
-    Expects: ``id``, ``patient_id``, ``medication_name``, ``dosage``
-    (nullable), ``frequency`` (nullable), ``prescribed_at`` (nullable),
-    ``status`` (nullable).
-    """
-    patient_id = getattr(prescription, "patient_id", None)
-
-    # Map internal status to FHIR MedicationRequest status.
-    internal_status = str(
-        getattr(prescription, "status", "") or ""
-    ).lower()
-    fhir_status_map = {
-        "active": "active",
-        "completed": "completed",
-        "cancelled": "cancelled",
-        "stopped": "stopped",
-        "on-hold": "on-hold",
-    }
-    fhir_status = fhir_status_map.get(internal_status, "unknown")
-
-    resource: dict[str, Any] = {
-        "resourceType": "MedicationRequest",
-        "id": str(prescription.id),
-        "identifier": [
-            {
-                "system": _SYSTEM_PRESCRIPTION_ID,
-                "value": str(prescription.id),
-            }
-        ],
-        "status": fhir_status,
-        "intent": "order",
-        "medicationCodeableConcept": {
-            "text": str(
-                getattr(prescription, "medication_name", None)
-                or getattr(prescription, "drug_name", None)
-                or "Unknown medication"
-            )
-        },
-    }
-
-    if patient_id:
-        resource["subject"] = _patient_reference(patient_id)
-
-    authored_on = _isoformat(
-        getattr(prescription, "prescribed_at", None)
-        or getattr(prescription, "created_at", None)
-    )
-    if authored_on:
-        resource["authoredOn"] = authored_on
-
-    dosage_text = str(getattr(prescription, "dosage", None) or "")
-    frequency_text = str(getattr(prescription, "frequency", None) or "")
-    dosage_instruction: dict[str, Any] = {}
-    if dosage_text:
-        dosage_instruction["text"] = dosage_text
-    if frequency_text:
-        dosage_instruction.setdefault("timing", {})["code"] = {
-            "text": frequency_text
-        }
-    if dosage_instruction:
-        resource["dosageInstruction"] = [dosage_instruction]
-
+def prescription_to_fhir_medication_request(item):
+    parent = item.prescription
+    if item.drug is None:
+        raise ValueError('Medication identity missing')
+    resource = _resource('MedicationRequest', item.id, parent.patient_id)
+    # Expiry is not evidence of completion or cancellation.
+    status = {'active': 'active', 'completed': 'completed', 'cancelled': 'cancelled',
+              'expired': 'unknown'}.get(_value(parent.status), 'unknown')
+    resource.update(status=status, intent='order',
+                    medicationCodeableConcept={'text': _required_text(item.drug.name)})
+    if parent.issued_at is not None:
+        resource['authoredOn'] = _isoformat(parent.issued_at)
+    # Preserve original authored dosing text; do not derive a new schedule.
+    fields = [getattr(item, field, None) for field in ('dosage', 'frequency', 'duration', 'instructions')]
+    text = '; '.join(_required_text(x) for x in fields if x is not None and str(x).strip())
+    dosage = {'text': text} if text else {}
+    if getattr(item, 'route_display', None):
+        dosage['route'] = {'text': _required_text(item.route_display)}
+    if getattr(item, 'dose_value', None) is not None and getattr(item, 'dose_unit', None):
+        dosage['doseAndRate'] = [{'doseQuantity': {'value': _number(item.dose_value),
+                                                 'unit': _required_text(item.dose_unit)}}]
+    if dosage:
+        resource['dosageInstruction'] = [dosage]
     return resource
 
 
-def allergy_to_fhir(allergy: Any) -> dict[str, Any]:
-    """Map a structured allergy record to a FHIR R4 AllergyIntolerance.
+def allergy_to_fhir(allergy):
+    resource = _resource('AllergyIntolerance', allergy.id, allergy.patient_id, 'patient')
+    clinical = _value(allergy.clinical_status)
+    verification = _value(allergy.verification_status)
+    if clinical not in ('active', 'inactive', 'resolved') or verification not in ('unconfirmed', 'confirmed', 'refuted'):
+        raise ValueError('Unknown allergy status')
+    resource.update(clinicalStatus=_coding('http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical', clinical),
+                    verificationStatus=_coding('http://terminology.hl7.org/CodeSystem/allergyintolerance-verification', verification),
+                    code={'text': _required_text(allergy.allergen_name)})
+    # Source code has no coding-system field; never guess SNOMED or RxNorm.
+    if allergy.allergen_code:
+        resource['code']['coding'] = [{'code': _required_text(allergy.allergen_code)}]
+    category = {'drug': 'medication', 'food': 'food', 'environmental': 'environment',
+                'biologic': 'biologic'}.get(_value(allergy.allergen_type))
+    if category:
+        resource['category'] = [category]
+    if allergy.reaction and allergy.reaction.strip():
+        reaction = {'manifestation': [{'text': allergy.reaction.strip()}]}
+        severity = _value(allergy.severity)
+        if severity in ('mild', 'moderate', 'severe', 'life_threatening'):
+            reaction['severity'] = 'severe' if severity == 'life_threatening' else severity
+        resource['reaction'] = [reaction]
+    if allergy.recorded_at is not None:
+        resource['recordedDate'] = _isoformat(allergy.recorded_at)
+    if getattr(allergy, 'onset_at', None) is not None:
+        resource['onsetDateTime'] = _isoformat(allergy.onset_at)
+    return resource
 
-    Expects: ``id``, ``patient_id``, ``allergen``, ``allergy_type``
-    (nullable), ``severity`` (nullable), ``clinical_status`` (nullable),
-    ``verification_status`` (nullable), ``recorded_at`` (nullable).
-    """
-    patient_id = getattr(allergy, "patient_id", None)
 
-    # Clinical status coding
-    clinical_status_value = str(
-        getattr(allergy, "clinical_status", None) or "active"
-    )
-    if hasattr(allergy.clinical_status, "value") if hasattr(allergy, "clinical_status") else False:
-        clinical_status_value = allergy.clinical_status.value
+def _number(value):
+    if isinstance(value, bool):
+        raise ValueError('Invalid measurement')
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError('Invalid measurement')
+    return number
 
-    clinical_status = {
-        "coding": [
-            {
-                "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
-                "code": clinical_status_value.lower(),
-            }
-        ]
-    }
 
-    # Verification status coding
-    verification_value = str(
-        getattr(allergy, "verification_status", None) or "confirmed"
-    )
-    if hasattr(allergy, "verification_status") and hasattr(
-        allergy.verification_status, "value"
+def _quantity(value, unit, code):
+    return {'value': _number(value), 'unit': unit, 'system': UCUM, 'code': code}
+
+
+def _observation(vitals, code, display):
+    resource = _resource('Observation', f'{vitals.id}-{code}', vitals.patient_id)
+    resource.update(status='final', category=[_coding('http://terminology.hl7.org/CodeSystem/observation-category', 'vital-signs')],
+                    code=_coding(LOINC, code, display), effectiveDateTime=_isoformat(vitals.recorded_at))
+    if resource['effectiveDateTime'] is None:
+        raise ValueError('Observation timestamp missing')
+    return resource
+
+
+def vitals_to_fhir_observation(vitals):
+    resources = []
+    for field, code, display, unit, ucum in (
+        ('temperature_c', '8310-5', 'Body temperature', '°C', 'Cel'),
+        ('heart_rate_bpm', '8867-4', 'Heart rate', 'beats/min', '/min'),
+        ('respiratory_rate', '9279-1', 'Respiratory rate', 'breaths/min', '/min'),
+        ('oxygen_saturation', '2708-6', 'Oxygen saturation', '%', '%'),
+        ('weight_kg', '29463-7', 'Body weight', 'kg', 'kg'),
+        ('height_cm', '8302-2', 'Body height', 'cm', 'cm'),
     ):
-        verification_value = allergy.verification_status.value
-
-    verification_status = {
-        "coding": [
-            {
-                "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification",
-                "code": verification_value.lower(),
-            }
-        ]
-    }
-
-    resource: dict[str, Any] = {
-        "resourceType": "AllergyIntolerance",
-        "id": str(allergy.id),
-        "clinicalStatus": clinical_status,
-        "verificationStatus": verification_status,
-        "code": {
-            "text": str(
-                getattr(allergy, "allergen", None) or "Unknown allergen"
-            )
-        },
-    }
-
-    if patient_id:
-        resource["patient"] = _patient_reference(patient_id)
-
-    allergy_type = getattr(allergy, "allergy_type", None)
-    if allergy_type:
-        type_value = (
-            allergy_type.value
-            if hasattr(allergy_type, "value")
-            else str(allergy_type)
-        ).lower()
-        if type_value in {"allergy", "intolerance"}:
-            resource["type"] = type_value
-
-    severity = getattr(allergy, "severity", None)
-    if severity:
-        severity_value = (
-            severity.value if hasattr(severity, "value") else str(severity)
-        ).lower()
-        severity_map = {"mild": "mild", "moderate": "moderate", "severe": "severe"}
-        fhir_severity = severity_map.get(severity_value)
-        if fhir_severity:
-            resource["reaction"] = [{"severity": fhir_severity}]
-
-    recorded_at = _isoformat(
-        getattr(allergy, "recorded_at", None)
-        or getattr(allergy, "created_at", None)
-    )
-    if recorded_at:
-        resource["recordedDate"] = recorded_at
-
-    return resource
+        value = getattr(vitals, field)
+        if value is not None:
+            obs = _observation(vitals, code, display)
+            obs['valueQuantity'] = _quantity(value, unit, ucum)
+            resources.append(obs)
+    bp = (vitals.blood_pressure_systolic, vitals.blood_pressure_diastolic)
+    if any(value is not None for value in bp):
+        obs = _observation(vitals, '85354-9', 'Blood pressure panel')
+        obs['component'] = []
+        for value, code, display in zip(bp, ('8480-6', '8462-4'), ('Systolic blood pressure', 'Diastolic blood pressure')):
+            component = {'code': _coding(LOINC, code, display)}
+            if value is None:
+                component['dataAbsentReason'] = _coding('http://terminology.hl7.org/CodeSystem/data-absent-reason', 'unknown')
+            else:
+                component['valueQuantity'] = _quantity(value, 'mmHg', 'mm[Hg]')
+            obs['component'].append(component)
+        resources.append(obs)
+    return resources
 
 
-def vitals_to_fhir_observation(vitals: Any) -> list[dict[str, Any]]:
-    """Map a vitals record to a list of FHIR R4 Observation resources.
-
-    One Observation is created per non-None vital sign value.  Returns an
-    empty list when the record carries no measurable values.
-
-    Expects: ``id``, ``patient_id``, ``recorded_at`` (nullable),
-    ``temperature`` (nullable), ``heart_rate`` (nullable),
-    ``blood_pressure_systolic`` (nullable),
-    ``blood_pressure_diastolic`` (nullable),
-    ``respiratory_rate`` (nullable), ``oxygen_saturation`` (nullable).
-    """
-    patient_id = getattr(vitals, "patient_id", None)
-    recorded_at = _isoformat(
-        getattr(vitals, "recorded_at", None)
-        or getattr(vitals, "created_at", None)
-    )
-
-    observations: list[dict[str, Any]] = []
-
-    vital_map = [
-        (
-            "temperature",
-            "8310-5",
-            "Body temperature",
-            "°C",
-            "http://unitsofmeasure.org",
-            "Cel",
-        ),
-        (
-            "heart_rate",
-            "8867-4",
-            "Heart rate",
-            "/min",
-            "http://unitsofmeasure.org",
-            "/min",
-        ),
-        (
-            "blood_pressure_systolic",
-            "8480-6",
-            "Systolic blood pressure",
-            "mmHg",
-            "http://unitsofmeasure.org",
-            "mm[Hg]",
-        ),
-        (
-            "blood_pressure_diastolic",
-            "8462-4",
-            "Diastolic blood pressure",
-            "mmHg",
-            "http://unitsofmeasure.org",
-            "mm[Hg]",
-        ),
-        (
-            "respiratory_rate",
-            "9279-1",
-            "Respiratory rate",
-            "/min",
-            "http://unitsofmeasure.org",
-            "/min",
-        ),
-        (
-            "oxygen_saturation",
-            "2708-6",
-            "Oxygen saturation",
-            "%",
-            "http://unitsofmeasure.org",
-            "%",
-        ),
-    ]
-
-    for idx, (field, loinc_code, display, unit_text, unit_system, unit_code) in enumerate(
-        vital_map
-    ):
-        value = getattr(vitals, field, None)
-        if value is None:
-            continue
-
-        obs_id = f"{vitals.id}-{loinc_code}"
-
-        obs: dict[str, Any] = {
-            "resourceType": "Observation",
-            "id": obs_id,
-            "identifier": [
-                {"system": _SYSTEM_VITALS_ID, "value": obs_id}
-            ],
-            "status": "final",
-            "category": [
-                {
-                    "coding": [
-                        {
-                            "system": "http://terminology.hl7.org/CodeSystem/observation-category",
-                            "code": "vital-signs",
-                            "display": "Vital Signs",
-                        }
-                    ]
-                }
-            ],
-            "code": {
-                "coding": [
-                    {
-                        "system": "http://loinc.org",
-                        "code": loinc_code,
-                        "display": display,
-                    }
-                ],
-                "text": display,
-            },
-            "valueQuantity": {
-                "value": float(value),
-                "unit": unit_text,
-                "system": unit_system,
-                "code": unit_code,
-            },
-        }
-
-        if patient_id:
-            obs["subject"] = _patient_reference(patient_id)
-        if recorded_at:
-            obs["effectiveDateTime"] = recorded_at
-
-        observations.append(obs)
-
-    return observations
+def released_lab_to_fhir(report):
+    """Only a validated current release snapshot may reach this mapper."""
+    if report['release_status'] != 'released' or not report['results']:
+        raise ValueError('Current released laboratory report required')
+    order_id, patient_id = report['order_id'], report['patient_id']
+    version = report.get('record_version', 1)
+    diagnostic = _resource('DiagnosticReport', f'lab-{order_id}', patient_id)
+    diagnostic.update(status='corrected' if version > 1 else 'final',
+                      meta={'versionId': str(version)}, code={'text': 'Laboratory report'},
+                      category=[_coding('http://terminology.hl7.org/CodeSystem/v2-0074', 'LAB')],
+                      issued=report['released_at'], result=[])
+    resources = [diagnostic]
+    for i, row in enumerate(report['results'], 1):
+        obs = _resource('Observation', f'lab-{order_id}-{i}', patient_id)
+        obs.update(status='corrected' if version > 1 else 'final', meta={'versionId': str(version)},
+                   category=[_coding('http://terminology.hl7.org/CodeSystem/observation-category', 'laboratory')],
+                   code={'text': _required_text(row['test_name'])}, issued=report['released_at'],
+                   valueString=_required_text(row['result_value']))
+        if row['loinc_code']:
+            obs['code']['coding'] = [{'system': LOINC, 'code': row['loinc_code']}]
+        if row['unit']:
+            # Preserve the source unit without inventing a UCUM conversion.
+            obs['valueString'] += ' ' + row['unit']
+        if row['reference_range']:
+            obs['referenceRange'] = [{'text': row['reference_range']}]
+        obs['interpretation'] = [_coding('http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation',
+                                       {'normal': 'N', 'abnormal': 'A', 'critical': 'AA'}[row['flag']])]
+        diagnostic['result'].append({'reference': 'Observation/' + obs['id']})
+        resources.append(obs)
+    return resources
 
 
-# ---------------------------------------------------------------------------
-# Bundle builder
-# ---------------------------------------------------------------------------
-
-
-def build_fhir_collection_bundle(
-    resources: list[dict[str, Any]],
-    *,
-    bundle_id: Optional[str] = None,
-    timestamp: Optional[str] = None,
-) -> dict[str, Any]:
-    """Wrap a list of FHIR R4 resources in a ``collection`` Bundle.
-
-    ``collection`` is used for locally-generated exports (not search results).
-    """
-    entries = [{"resource": r} for r in resources if r]
-
-    bundle: dict[str, Any] = {
-        "resourceType": "Bundle",
-        "type": "collection",
-        "total": len(entries),
-        "entry": entries,
-        "meta": {"profile": [f"http://hl7.org/fhir/StructureDefinition/Bundle"]},
-    }
-
+def build_fhir_collection_bundle(resources, *, issuer, bundle_id=None, timestamp=None):
+    parts = urlsplit(issuer)
+    if parts.scheme != 'https' or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
+        raise ValueError('Invalid trusted issuer')
+    if len(resources) > 1000:
+        raise ValueError('Export exceeds staged resource limit')
+    entries, seen = [], set()
+    for resource in resources:
+        path = resource['resourceType'] + '/' + _id(resource['id'])
+        if path in seen:
+            raise ValueError('Duplicate resource identity')
+        seen.add(path)
+        entries.append({'fullUrl': issuer.rstrip('/') + '/' + path, 'resource': resource})
+    result = {'resourceType': 'Bundle', 'type': 'collection', 'entry': entries}
     if bundle_id:
-        bundle["id"] = str(bundle_id)
+        result['id'] = _id(bundle_id)
     if timestamp:
-        bundle["timestamp"] = timestamp
-
-    return bundle
+        result['timestamp'] = timestamp
+    # R4 bdl-1: total is forbidden on collection bundles.
+    return result

@@ -1,4 +1,4 @@
-from flask import Blueprint, g, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request
 from flask_jwt_extended import get_jwt_identity
 from pydantic import ValidationError as PydanticValidationError
 
@@ -11,6 +11,7 @@ from app.core.exceptions import (
     ValidationError,
 )
 from app.core.auth.user.models.user_model import User
+from app.modules.clinic.models.clinic_model import Clinic
 from app.core.utils.decorators import role_required
 
 from app.modules.clinic.schemas.clinic_schema import (
@@ -22,6 +23,11 @@ from app.modules.clinic.schemas.clinic_schema import (
     ClinicUpdateSchema,
 )
 
+from app.modules.clinic.services.clinic_operating_modes import operating_status
+from app.modules.clinic.services.tenant_boundary import (
+    TenantAccessDenied, require_tenant_clinic_access, list_authorized_clinics_for_user,
+    require_tenant_clinic_management,
+)
 from app.modules.clinic.services.clinic_service import (
     add_ai_credits,
     change_status,
@@ -65,6 +71,13 @@ CLINIC_VIEW_ROLES = (
     Role.AMBULANCE_COORDINATOR,
 )
 
+# Root-clinic registry reads are system-visible to SUPER_ADMIN;
+# branch listing keeps its existing role boundary.
+CLINIC_ROOT_VIEW_ROLES = (
+    Role.SUPER_ADMIN,
+    *CLINIC_VIEW_ROLES,
+)
+
 CLINIC_MANAGEMENT_ROLES = (
     Role.ADMIN,
 )
@@ -79,7 +92,7 @@ def _serialize_clinic(clinic):
     Serialize a clinic without exposing sensitive internal fields.
     """
 
-    return {
+    record = {
         "id": clinic.id,
         "name": clinic.name,
         "clinic_type": clinic.clinic_type.value,
@@ -115,20 +128,16 @@ def _serialize_clinic(clinic):
             else None
         ),
     }
+    if current_app.config.get("CLINIC_EXTENDED_OPERATING_HOURS_ENABLED", False) is True:
+        record.update(operating_status(
+            clinic.opening_time, clinic.closing_time, clinic.timezone,
+        ))
+    return record
 
 
 # ============================================================================
 # AUTHORIZATION HELPERS
 # ============================================================================
-
-def _is_admin():
-    role = getattr(g, "current_user_role", None)
-
-    if isinstance(role, Role):
-        return role == Role.ADMIN
-
-    return role == Role.ADMIN.value
-
 
 def _get_current_user():
     identity = get_jwt_identity()
@@ -155,76 +164,39 @@ def _get_current_user():
     return user
 
 
-def _get_authorized_clinic(clinic_id: int):
-    """
-    Enforce clinic tenant isolation.
-
-    ADMIN users may access any clinic.
-    Non-admin users may access only their own clinic.
-    """
-
-    if clinic_id <= 0:
-        return (
-            jsonify(
-                {
-                    "error": "Invalid clinic ID",
-                }
-            ),
-            400,
-        )
-
+def _get_authorized_clinic(clinic_id: int, *, parent=False):
+    """Platform registry authority is not a tenant clinical membership."""
+    if type(clinic_id) is not int or clinic_id <= 0:
+        return jsonify({'error': 'Invalid clinic ID'}), 400
     user = _get_current_user()
-
-    if _is_admin():
+    clinic = db.session.get(Clinic, clinic_id)
+    if clinic is None:
+        return jsonify({'error': f'{"Parent clinic" if parent else "Clinic"} {clinic_id} not found'}), 404
+    # The two root registry routes retain their existing platform role gate.
+    # Admin-only mutation routes independently exclude Super Admin.
+    if user.role is Role.SUPER_ADMIN:
         return None
-
-    user_clinic_id = getattr(user, "clinic_id", None)
-
-    if user_clinic_id is None:
-        return (
-            jsonify(
-                {
-                    "error": "User is not assigned to a clinic",
-                }
-            ),
-            403,
-        )
-
-    if user_clinic_id != clinic_id:
-        return (
-            jsonify(
-                {
-                    "error": "You do not have access to this clinic",
-                }
-            ),
-            403,
-        )
-
+    from flask_jwt_extended import get_jwt
+    claims = get_jwt()
+    if user.role is not Role.ADMIN and claims.get('clinic_context_id') != clinic_id:
+        return jsonify({'error': 'You do not have access to this clinic'}), 403
+    try:
+        if user.role is Role.ADMIN:
+            require_tenant_clinic_management(user_id=user.id,
+                organization_id=claims.get('tenant_id'), clinic_id=clinic_id)
+        else:
+            require_tenant_clinic_access(user_id=user.id,
+                organization_id=claims.get('tenant_id'), clinic_id=clinic_id)
+    except TenantAccessDenied:
+        return jsonify({'error': 'Tenant clinic access denied'}), 403
     return None
 
 
 def _get_authorized_user_clinic():
-    """
-    Return the authenticated user's clinic ID.
-
-    ADMIN users may not have a clinic_id because they operate
-    at the system level.
-    """
-
-    user = _get_current_user()
-
-    clinic_id = getattr(user, "clinic_id", None)
-
+    """Use the server-validated selected clinic, never the ambient assignment."""
+    clinic_id = g.current_clinic_id
     if clinic_id is None:
-        return (
-            jsonify(
-                {
-                    "error": "User is not assigned to a clinic",
-                }
-            ),
-            403,
-        )
-
+        return jsonify({'error': 'Clinic context is required'}), 403
     return clinic_id
 
 
@@ -314,7 +286,7 @@ def _parse_status(raw_status=None):
 # ============================================================================
 
 @clinic_bp.post("")
-@role_required(*CLINIC_MANAGEMENT_ROLES)
+@role_required(Role.SUPER_ADMIN)
 def create_clinic_route():
     payload, error = _validate_json(
         ClinicCreateSchema
@@ -322,6 +294,13 @@ def create_clinic_route():
 
     if error:
         return error
+
+    # Existing Super Admin-only root creation. A new root gets a server-owned
+    # organization atomically; no clinic grants or paid-plan claims are minted.
+    if payload.parent_clinic_id is not None:
+        denied = _get_authorized_clinic(payload.parent_clinic_id, parent=True)
+        if denied is not None:
+            return denied
 
     try:
         clinic = create_clinic(
@@ -337,6 +316,8 @@ def create_clinic_route():
             timezone=payload.timezone,
             opening_time=payload.opening_time,
             closing_time=payload.closing_time,
+            operating_mode=payload.operating_mode,
+            platform_provisioner_id=_get_current_user().id,
         )
 
         return jsonify(
@@ -369,7 +350,7 @@ def create_clinic_route():
 
 
 @clinic_bp.get("")
-@role_required(*CLINIC_VIEW_ROLES)
+@role_required(*CLINIC_ROOT_VIEW_ROLES)
 def list_clinics_route():
     parsed_status = _parse_status()
 
@@ -377,10 +358,16 @@ def list_clinics_route():
         return parsed_status
 
     try:
-        if _is_admin():
-            clinics = list_clinics(
+        if _get_current_user().role is Role.SUPER_ADMIN:
+            clinics = list_clinics(status=parsed_status)
+        elif _get_current_user().role is Role.ADMIN:
+            clinics = list_authorized_clinics_for_user(
+                user_id=_get_current_user().id,
                 status=parsed_status,
             )
+            from flask_jwt_extended import get_jwt
+            selected_org = get_jwt().get('tenant_id')
+            clinics = [c for c in clinics if str(c.organization_id) == selected_org]
 
         else:
             clinic_id = _get_authorized_user_clinic()
@@ -388,6 +375,9 @@ def list_clinics_route():
             if isinstance(clinic_id, tuple):
                 return clinic_id
 
+            denied = _get_authorized_clinic(clinic_id)
+            if denied is not None:
+                return denied
             clinic = get_clinic(clinic_id)
 
             if (
@@ -430,7 +420,7 @@ def list_clinics_route():
 
 
 @clinic_bp.get("/<int:clinic_id>")
-@role_required(*CLINIC_VIEW_ROLES)
+@role_required(*CLINIC_ROOT_VIEW_ROLES)
 def get_clinic_route(clinic_id: int):
     authorization_error = _get_authorized_clinic(
         clinic_id
@@ -478,9 +468,12 @@ def list_clinic_branches_route(clinic_id: int):
         return authorization_error
 
     try:
-        branches = list_branches(
-            clinic_id=clinic_id,
-        )
+        branches = list_branches(clinic_id=clinic_id)
+        from flask_jwt_extended import get_jwt
+        selected_org = get_jwt().get('tenant_id')
+        allowed = {c.id for c in list_authorized_clinics_for_user(user_id=_get_current_user().id)
+                   if str(c.organization_id) == selected_org}
+        branches = [b for b in branches if b.id in allowed]
 
         return jsonify(
             {
@@ -516,6 +509,10 @@ def create_clinic_branch_route(clinic_id: int):
     if error:
         return error
 
+    denied = _get_authorized_clinic(clinic_id, parent=True)
+    if denied is not None:
+        return denied
+
     try:
         branch = create_branch(
             parent_clinic_id=clinic_id,
@@ -529,6 +526,7 @@ def create_clinic_branch_route(clinic_id: int):
             timezone=payload.timezone,
             opening_time=payload.opening_time,
             closing_time=payload.closing_time,
+            operating_mode=payload.operating_mode,
         )
 
         return jsonify(
@@ -581,6 +579,13 @@ def update_clinic_branch_configuration_route(
             exclude_unset=True,
         )
 
+        denied = _get_authorized_clinic(clinic_id)
+        if denied is not None:
+            return denied
+        if fields.get('parent_clinic_id') is not None:
+            denied = _get_authorized_clinic(fields['parent_clinic_id'], parent=True)
+            if denied is not None:
+                return denied
         clinic = update_branch_configuration(
             clinic_id=clinic_id,
             **fields,
@@ -637,6 +642,9 @@ def update_clinic_route(clinic_id: int):
             exclude_unset=True,
         )
 
+        denied = _get_authorized_clinic(clinic_id)
+        if denied is not None:
+            return denied
         clinic = update_clinic(
             clinic_id=clinic_id,
             **fields,
@@ -686,6 +694,9 @@ def update_clinic_status_route(clinic_id: int):
         return error
 
     try:
+        denied = _get_authorized_clinic(clinic_id)
+        if denied is not None:
+            return denied
         clinic = change_status(
             clinic_id=clinic_id,
             new_status=payload.status,
@@ -735,6 +746,9 @@ def update_clinic_ai_credits_route(clinic_id: int):
         return error
 
     try:
+        denied = _get_authorized_clinic(clinic_id)
+        if denied is not None:
+            return denied
         clinic = add_ai_credits(
             clinic_id=clinic_id,
             amount=payload.amount,
@@ -783,6 +797,9 @@ def regenerate_clinic_api_token_route(
     clinic_id: int,
 ):
     try:
+        denied = _get_authorized_clinic(clinic_id)
+        if denied is not None:
+            return denied
         token = regenerate_api_token(
             clinic_id=clinic_id,
         )
@@ -818,3 +835,186 @@ def regenerate_clinic_api_token_route(
                 "error": str(exc),
             }
         ), 422
+
+# L05 Run 1: separate staged branding management, no clinical or print grant.
+from flask import Response
+from flask_jwt_extended import get_jwt
+from app.core.utils.decorators import login_required
+from app.modules.clinic.services import branding_service as _branding
+
+
+def _branding_response(data, *, image=False):
+    if image:
+        if data is None:
+            raise NotFoundError('Branding logo unavailable')
+        response = Response(data, mimetype='image/png')
+    else:
+        response = jsonify({'data': data})
+    response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
+def _branding_request(scope, image=False):
+    _branding._enabled()
+    if request.args or request.headers.get('Idempotency-Key') is not None:
+        raise ValidationError('Unsupported branding parameters')
+    oid = get_jwt().get('tenant_id')
+    cid = g.current_clinic_id if scope == 'clinic' else None
+    if not oid or (scope == 'clinic' and cid is None):
+        raise NotFoundError('Branding unavailable')
+    kwargs = dict(user_id=g.current_user_id, organization_id=oid, clinic_id=cid)
+    if request.method == 'GET':
+        return _branding_response(_branding.read_branding(**kwargs, logo=image), image=image)
+    if request.method == 'PUT':
+        if request.content_length is None or request.content_length > _branding.MAX_UPLOAD + 65536:
+            raise ValidationError('Invalid logo upload size')
+        if set(request.files) != {'logo'} or len(request.files.getlist('logo')) != 1 or set(request.form) != {'expected_version'} or len(request.form.getlist('expected_version')) != 1:
+            raise ValidationError('Logo and expected_version required')
+        upload = request.files['logo']
+        version = request.form['expected_version']
+        if not version.isascii() or not version.isdecimal() or len(version)>10 or str(int(version))!=version:
+            raise ValidationError('Invalid branding version')
+        return _branding_response(_branding.change_logo(**kwargs, expected_version=int(version), raw=upload.stream.read(_branding.MAX_UPLOAD+1), mime=upload.mimetype))
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or set(body) != {'expected_version'}:
+        raise ValidationError('Expected version required')
+    return _branding_response(_branding.change_logo(**kwargs, expected_version=body['expected_version']))
+
+
+@clinic_bp.route('/branding/organization', methods=['GET', 'PUT', 'DELETE'])
+@login_required
+def organization_branding_route():
+    return _branding_request('organization')
+
+
+@clinic_bp.get('/branding/organization/logo')
+@login_required
+def organization_branding_logo_route():
+    return _branding_request('organization', image=True)
+
+
+@clinic_bp.route('/branding/clinic', methods=['GET', 'PUT', 'DELETE'])
+@role_required(Role.ADMIN)
+def clinic_branding_route():
+    return _branding_request('clinic')
+
+
+@clinic_bp.get('/branding/clinic/logo')
+@role_required(Role.ADMIN)
+def clinic_branding_logo_route():
+    return _branding_request('clinic', image=True)
+
+
+@clinic_bp.route('/organizations/<uuid:organization_id>/branding-entitlement', methods=['GET', 'PUT'])
+@role_required(Role.SUPER_ADMIN)
+def branding_entitlement_route(organization_id):
+    _branding._enabled()
+    if request.args or request.headers.get('Idempotency-Key') is not None:
+        raise ValidationError('Unsupported branding parameters')
+    if request.method == 'GET':
+        return _branding_response(_branding.read_override_entitlement(user_id=g.current_user_id, organization_id=organization_id))
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or set(body) != {'expected_version', 'clinic_override_allowed'} or type(body['clinic_override_allowed']) is not bool:
+        raise ValidationError('Invalid entitlement request')
+    result = _branding.set_override_entitlement(user_id=g.current_user_id, organization_id=organization_id, expected_version=body['expected_version'], allowed=body['clinic_override_allowed'])
+    return _branding_response(result)
+
+
+
+
+def _branding_colors(scope):
+    _branding._enabled()
+    if request.args or request.headers.get('Idempotency-Key') is not None:
+        raise ValidationError('Unsupported branding parameters')
+    oid = get_jwt().get('tenant_id')
+    cid = g.current_clinic_id if scope == 'clinic' else None
+    if not oid or (scope == 'clinic' and cid is None):
+        raise NotFoundError('Branding unavailable')
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or set(body) != {'expected_version','primary_color','secondary_color'}:
+        raise ValidationError('Expected version and both colors required')
+    return _branding_response(_branding.change_colors(user_id=g.current_user_id, organization_id=oid, clinic_id=cid, **body))
+
+
+@clinic_bp.put('/branding/organization/colors')
+@login_required
+def organization_branding_colors_route():
+    return _branding_colors('organization')
+
+
+@clinic_bp.put('/branding/clinic/colors')
+@role_required(Role.ADMIN)
+def clinic_branding_colors_route():
+    return _branding_colors('clinic')
+
+
+@clinic_bp.after_request
+def _branding_cache_headers(response):
+    if request.endpoint in {'clinic.organization_branding_route', 'clinic.organization_branding_logo_route',
+                            'clinic.clinic_branding_route', 'clinic.clinic_branding_logo_route', 'clinic.branding_entitlement_route', 'clinic.organization_branding_colors_route', 'clinic.clinic_branding_colors_route'}:
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
+# L05 Run 2D: scoped discovery, independent of branding mutations.
+def _branding_discovery_parameters(*, paginated=False):
+    _branding._enabled()
+    if (request.headers.get('Idempotency-Key') is not None
+            or request.content_length not in (None, 0)
+            or request.headers.get('Transfer-Encoding') is not None):
+        raise ValidationError('Unsupported branding discovery parameters')
+    if not paginated:
+        if request.args:
+            raise ValidationError('Unsupported branding discovery parameters')
+        return None
+    if set(request.args) - {'after'} or len(request.args.getlist('after')) > 1:
+        raise ValidationError('Unsupported branding discovery parameters')
+    return request.args.get('after')
+
+
+def _unscoped_platform_branding():
+    if any(key in get_jwt() for key in ('tenant_id', 'clinic_context_id', 'platform_clinic_id')):
+        raise NotFoundError('Branding unavailable')
+
+
+@clinic_bp.get('/branding/organizations')
+@role_required(Role.SUPER_ADMIN)
+def branding_organizations_route():
+    after = _branding_discovery_parameters(paginated=True)
+    _unscoped_platform_branding()
+    return _branding_response(_branding.list_branding_organizations(
+        user_id=g.current_user_id, after=after))
+
+
+@clinic_bp.get('/branding/organizations/<uuid:organization_id>')
+@role_required(Role.SUPER_ADMIN)
+def branding_organization_detail_route(organization_id):
+    _branding_discovery_parameters()
+    _unscoped_platform_branding()
+    return _branding_response(_branding.read_branding_organization(
+        user_id=g.current_user_id, organization_id=organization_id))
+
+
+@clinic_bp.get('/branding/capabilities')
+@login_required
+def branding_capabilities_route():
+    _branding_discovery_parameters()
+    from app.modules.clinic.services.session_authority import context_from_claims
+    organization_id, clinic_id = context_from_claims(g.current_user_id, get_jwt())
+    if clinic_id != g.current_clinic_id:
+        raise NotFoundError('Branding unavailable')
+    return _branding_response(_branding.read_branding_capabilities(
+        user_id=g.current_user_id, organization_id=organization_id, clinic_id=clinic_id))
+
+
+@clinic_bp.after_request
+def _branding_discovery_cache_headers(response):
+    # Apply to authorization failures as well as successful responses.
+    if request.endpoint in {'clinic.branding_organizations_route',
+                            'clinic.branding_organization_detail_route',
+                            'clinic.branding_capabilities_route'}:
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response

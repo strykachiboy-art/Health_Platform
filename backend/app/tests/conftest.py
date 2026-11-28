@@ -107,8 +107,96 @@ def client(app):
 # ============================================================================
 
 
+# GAP-B: only these older regression MODULES need SaaS grant-aware synthetic
+# users. This never applies to the GAP-B/GAP-B adversarial tests or production.
+_GAPB_LEGACY_AUTH_MODULES = (
+    '/modules/patient/test_patient_route.py',
+    '/modules/chat/tasks/test_chat_outbox_task.py',
+    '/core/security/test_chat_realtime_authorization.py',
+    '/modules/printing/test_gap03_print_route_security.py',
+    '/modules/radiology/test_rad1_ris_foundation.py',
+    '/core/offline_operations/test_disposition_route.py',
+    # PROBLEM-B: preserve legacy clinical workflow assertions using explicit
+    # synthetic grants and the actual issuer, never production fallbacks.
+    '/modules/patient/test_patient_portal_route.py',
+    '/modules/patient/test_patient_portal_services_route.py',
+    '/modules/lab/test_patient_lab_release.py',
+    '/modules/hie/test_hie_staged_readiness.py',
+    '/modules/radiology/test_radc_b03_reports.py',
+    '/modules/clinic/test_clinic_hours_02.py',
+    '/modules/ward/test_discharge_workflow_upgrade.py',
+    '/modules/clinic/test_clinic_route.py',
+    '/core/auth/user/test_clinic_context_routes.py',
+    '/core/auth/user/test_clinic_context_service.py',
+)
+
+
+# GAP05-B: exact legacy read-contract cases need real tenant/clinic grants.
+# Do not opt entire modules or adversarial tests into the grant fixture.
+_GAP05_BOUND_READ_CASES = {
+    '/modules/appointment/test_appointment_route.py': frozenset({
+        'test_get_patient_appointments_accepts_pagination',
+        'test_get_patient_appointments_not_found',
+        'test_get_patient_appointments_rejects_invalid_pagination',
+        'test_get_patient_appointments_success',
+        'test_get_staff_appointments_domain_error',
+        'test_get_staff_appointments_rejects_invalid_date',
+        'test_get_staff_appointments_rejects_invalid_pagination',
+        'test_get_staff_appointments_rejects_unknown_query_field',
+        'test_get_staff_appointments_success',
+        'test_get_staff_appointments_with_date_filter',
+    }),
+    '/modules/clinical_orders/test_unified_order_read_model.py': frozenset({
+        'test_unified_route_allows_clinical_view_roles',
+        'test_unified_route_supports_type_and_status_filters',
+    }),
+    '/modules/lab/test_lab_route.py': frozenset({
+        'test_get_lab_order_maps_not_found',
+        'test_get_lab_order_success',
+        'test_list_orders_for_patient_forwards_pagination',
+        'test_list_orders_for_patient_rejects_invalid_pagination',
+        'test_list_orders_for_patient_rejects_unknown_query',
+        'test_list_orders_for_patient_requires_patient_id',
+        'test_list_orders_for_patient_success',
+    }),
+    '/modules/nursing/test_nursing_route_contract.py': frozenset({
+        'test_list_routes_serialize_total_and_items',
+    }),
+}
+
+
+# BB01 R01: four pre-SaaS route contracts require real synthetic
+# organization/clinic memberships and the actual token issuer.
+# No adversarial or other service tests opt in.
+_BB01_BOUND_ROUTE_CASES = {
+    '/modules/clinical_orders/test_blood_product_orders.py': frozenset({
+        'test_route_doctor_orders_lab_verifies_and_fulfills_nurse_views',
+    }),
+    '/modules/clinical_orders/test_emergency_blood_request_security.py': frozenset({
+        'test_route_emergency_create_and_verify_role_split',
+    }),
+    '/modules/clinical_orders/test_emergency_blood_unit_traceability.py': frozenset({
+        'test_route_role_split_and_readback_includes_identified_issued_units',
+    }),
+    '/modules/clinical_orders/test_emergency_blood_lab_followup.py': frozenset({
+        'test_route_role_split_and_followup_readback',
+    }),
+}
+
+
+def _gapb_legacy_auth_target(request):
+    path = str(request.node.path).replace('\\', '/')
+    if any(path.endswith(tail) for tail in _GAPB_LEGACY_AUTH_MODULES):
+        return True
+    name = request.node.name.split('[', 1)[0]
+    return any(
+        path.endswith(tail) and name in names
+        for tail, names in (*_GAP05_BOUND_READ_CASES.items(), *_BB01_BOUND_ROUTE_CASES.items())
+    )
+
+
 @pytest.fixture()
-def auth_headers_for(app):
+def auth_headers_for(app, request):
     def _make(user, role=None, clinic_context_id=None):
         claim_role = (
             role
@@ -119,10 +207,32 @@ def auth_headers_for(app):
         if hasattr(claim_role, "value"):
             claim_role = claim_role.value
 
+        if (
+            _gapb_legacy_auth_target(request)
+            and user.role.value != "super_admin"
+            and user.clinic_id is not None
+            and claim_role == user.role.value
+            and (clinic_context_id is None or clinic_context_id == user.clinic_id)
+        ):
+            # This path uses the real GAP-B issuer and verifies explicit
+            # server-side grants, never a hand-crafted trusted JWT claim.
+            from app.core.auth.user.services.user_service import issue_auth_tokens
+            with app.test_request_context():
+                pair = issue_auth_tokens(user, clinic_context_id=user.clinic_id)
+            return {"Authorization": "Bearer " + pair["access_token"]}
+
         claims = {
             "role": claim_role,
             "token_version": user.token_version,
         }
+        if _gapb_legacy_auth_target(request) and user.clinic_id is not None and user.role.value != "super_admin":
+            # Foreign or forged clinic-context claims remain invalid at JWT
+            # verification, rather than silently receiving a clinic grant.
+            from app.modules.clinic.models.clinic_model import Clinic
+            from app.extensions import db as _gapb_db
+            actual_clinic = _gapb_db.session.get(Clinic, user.clinic_id)
+            if actual_clinic is not None:
+                claims["tenant_id"] = str(actual_clinic.organization_id)
 
         if clinic_context_id is not None:
             claims["clinic_context_id"] = clinic_context_id
@@ -163,8 +273,22 @@ def make_clinic(db):
 
     counter = {"n": 0}
 
+    synthetic_owner = {"id": None}
+
     def _make(**overrides):
         counter["n"] += 1
+
+        if "organization_id" not in overrides:
+            if synthetic_owner["id"] is None:
+                from uuid import uuid4
+                from app.modules.clinic.models.organization_model import HospitalOrganization
+                owner = HospitalOrganization(
+                    id=uuid4(), name="Legacy fixture owned test organization",
+                )
+                db.session.add(owner)
+                db.session.flush()
+                synthetic_owner["id"] = owner.id
+            overrides["organization_id"] = synthetic_owner["id"]
 
         overrides.setdefault(
             "name",
@@ -212,7 +336,7 @@ def suspended_clinic(make_clinic):
 
 
 @pytest.fixture()
-def make_user(db):
+def make_user(db, request):
     from app.core.auth.user.models.user_model import User
     from app.core.enums.role_enums import Role
 
@@ -247,6 +371,39 @@ def make_user(db):
 
         db.session.add(user)
         db.session.flush()
+
+        if (
+            _gapb_legacy_auth_target(request)
+            and clinic is not None and user.is_active
+            and user.role.value != "super_admin"
+            and clinic.organization_id is not None
+        ):
+            # Provision BOTH genuine GAP-B FK-linked grants. Never provision
+            # implicit access for production, other test modules, or users
+            # without an assigned clinic.
+            from app.modules.clinic.models.organization_model import (
+                TenantMembership, ClinicMembership,
+            )
+            tenant = db.session.execute(db.select(TenantMembership).where(
+                TenantMembership.user_id == user.id,
+                TenantMembership.organization_id == clinic.organization_id,
+            )).scalar_one_or_none()
+            if tenant is None:
+                db.session.add(TenantMembership(
+                    user_id=user.id, organization_id=clinic.organization_id,
+                    role='member', is_active=True, status='active',
+                ))
+                db.session.flush()  # Composite parent MUST exist first.
+            grant = db.session.execute(db.select(ClinicMembership).where(
+                ClinicMembership.user_id == user.id,
+                ClinicMembership.clinic_id == clinic.id,
+            )).scalar_one_or_none()
+            if grant is None:
+                db.session.add(ClinicMembership(
+                    user_id=user.id, organization_id=clinic.organization_id,
+                    clinic_id=clinic.id, role=user.role.value, is_active=True,
+                ))
+                db.session.flush()
 
         return user
 
@@ -1948,7 +2105,7 @@ def no_audit(monkeypatch):
 
 
 @pytest.fixture()
-def chat_socket_client_for(app):
+def chat_socket_client_for(app, request):
     def _make(
         user=None,
         *,
@@ -1963,6 +2120,14 @@ def chat_socket_client_for(app):
                 }
 
             elif user is not None:
+                if _gapb_legacy_auth_target(request) and user.clinic_id is not None:
+                    from app.core.auth.user.services.user_service import issue_auth_tokens
+                    with app.test_request_context():
+                        pair = issue_auth_tokens(user, clinic_context_id=user.clinic_id)
+                    auth = {"access_token": pair["access_token"]}
+                    return socketio.test_client(
+                        app, namespace=namespace, auth=auth,
+                    )
                 claim_role = user.role
 
                 if hasattr(claim_role, "value"):

@@ -10,6 +10,9 @@ from app.core.offline_operations.models.offline_operation_disposition_model impo
 # Clinic
 from app.modules.clinic.models.clinic_model import Clinic
 
+from app.modules.clinic.models.organization_model import HospitalOrganization, TenantMembership, ClinicMembership
+from app.modules.clinic.models.branding_model import OrganizationBranding, ClinicBranding
+
 # Patient
 from app.modules.patient.models.patient_model import (
     Patient,
@@ -17,6 +20,8 @@ from app.modules.patient.models.patient_model import (
     PatientInsurance,
     PatientVitals,
 )
+
+from app.modules.patient.problems.model import PatientProblem
 
 # Staff
 from app.modules.staff.models.staff_model import (
@@ -52,6 +57,8 @@ from app.modules.lab.models.lab_model import (
     LabTest,
     LabOrder,
     LabOrderItem,
+    LabReportPublication,
+    LabReportCorrectionRejection,
 )
 
 # Pharmacy
@@ -92,6 +99,7 @@ from app.modules.nursing.models.nursing_model import (
     NursingNote,
     NursingHandoff,
 )
+from app.modules.nursing.models.admission_care_assignment_model import AdmissionCareAssignment
 
 # Clinical Orders
 from app.modules.clinical_orders.models.imaging_order_model import (
@@ -109,6 +117,57 @@ from app.modules.clinical_orders.models.diet_order_model import (
 from app.modules.clinical_orders.models.nursing_order_model import (
     NursingOrder,
     NursingOrderExecution,
+)
+
+# Radiology RIS - inert domain records (no final signing or PACS)
+from app.modules.radiology.models.ris_model import (
+    RadiologyExam, RadiologyScheduledStep, RadiologyReport,
+    RadiologyReportVersion, RadiologyStudyAssociation,
+    RadiologyDicomIdentity, RadiologyWorklistPublication, RadiologyInterpretationGrant,
+    RadiologyWorklistDelivery, RadiologyStagedAcquisition, RadiologyStagedCTStudy,
+    RadiologyStagedReport, RadiologyStagedReportRelease,
+)
+
+# Surgery
+from app.modules.surgery.models.surgical_case_model import SurgicalCase
+from app.modules.surgery.models.theatre_model import (
+    OperatingTheatre,
+    TheatreBooking,
+)
+from app.modules.surgery.models.surgical_authorization_model import (
+    SurgicalProfessionalPrivilege,
+    SurgicalConsentEvidence,
+)
+
+from app.modules.surgery.models.surgical_checklist_model import SurgicalSafetyChecklistAttestation
+
+from app.modules.surgery.models.anesthesia_model import (
+    AnesthesiaPreoperativeAssessment,
+    AnesthesiaBaselineObservation,
+)
+
+from app.modules.surgery.models.intraoperative_evidence_model import (
+    SurgicalEvidenceJournal,
+    SurgicalEvidenceEvent,
+    SurgicalInstrumentCount,
+)
+
+from app.modules.surgery.models.surgical_material_trace_model import (
+    SurgicalMaterialTrace,
+)
+
+from app.modules.surgery.models.pacu_preparation_model import (
+    SurgicalPacuPreparation,
+    SurgicalPacuObservation,
+)
+
+from app.modules.surgery.models.operative_report_model import (
+    SurgicalOperativeReport,
+    SurgicalOperativeSignature,
+)
+
+from app.modules.surgery.models.surgical_clinical_reference_model import (
+    SurgicalClinicalReference,
 )
 
 # Medication Reconciliation
@@ -164,6 +223,12 @@ from app.modules.settings.models.integration_config import IntegrationConfig
 # Google Auth
 from app.core.auth.user.models.user_auth_identity_model import UserAuthIdentity
 
+# SA-SEC-01: inert MFA schema; no provider registration or migration
+from app.core.auth.user.models.super_admin_mfa_model import (
+    SuperAdminMfaEnrollment,
+    SuperAdminMfaRecoveryCode,
+)
+
 # User Device
 from app.core.auth.user.models.user_device_model import UserDevice
 
@@ -175,6 +240,8 @@ from app.modules.asset_control.models.asset_maintenance_model import AssetMainte
 
 # Chat
 from app.modules.chat.models.conversation_model import Conversation
+from app.modules.chat.models.admission_case_conversation_model import AdmissionCaseConversation
+from app.modules.chat.models.admission_case_chat_sync_request_model import AdmissionCaseChatSyncRequest
 from app.modules.chat.models.conversation_participant_model import (
     ConversationParticipant,
 )
@@ -216,7 +283,34 @@ from app.modules.feedback.models.feedback_reaction_model import FeedbackReaction
 # Department
 from app.modules.department.models.department_model import Department
 
+from app.modules.clinical_orders.models.blood_product_issued_unit_model import BloodProductIssuedUnit
+from app.modules.clinical_orders.models.blood_product_lab_followup_model import BloodProductLabFollowup
+from app.modules.blood_bank.models.blood_bank_model import BloodDonor, BloodDonation, BloodUnit, BloodStockThreshold, BloodTransfusionBarcodeEvent, BloodTransfusion
+from app.modules.blood_bank.models_extra import BloodSupplier, BloodReleaseEvidence, BloodCompatibilityEvidence, BloodReactionEvidence, BloodRecallEvidence, BloodReturnEvidence
+
+from app.modules.blood_bank.models_acceptance import BloodLabArtifact, BloodLabVerification, BloodInvestigationEvent, BloodSafetyInbox, BloodPatientRelease
+
 __all__ = [
+    "BloodLabArtifact",
+    "BloodLabVerification",
+    "BloodInvestigationEvent",
+    "BloodSafetyInbox",
+    "BloodPatientRelease",
+    'BloodDonor',
+    'BloodDonation',
+    'BloodUnit',
+    'BloodStockThreshold',
+    'BloodTransfusionBarcodeEvent',
+    'BloodTransfusion',
+    'BloodSupplier',
+    'BloodReleaseEvidence',
+    'BloodCompatibilityEvidence',
+    'BloodReactionEvidence',
+    'BloodRecallEvidence',
+    'BloodReturnEvidence',
+    'BloodProductIssuedUnit',
+    'BloodProductLabFollowup',
+
     # Core
     "User",
     "AuditLog",
@@ -226,9 +320,15 @@ __all__ = [
 
     # Clinic
     "Clinic",
+    "HospitalOrganization",
+    "TenantMembership",
+    "ClinicMembership",
+    "OrganizationBranding",
+    "ClinicBranding",
 
     # Patient
     "Patient",
+    "PatientProblem",
     "PatientFamilyMember",
     "PatientInsurance",
     "PatientVitals",
@@ -256,6 +356,8 @@ __all__ = [
     "LabTest",
     "LabOrder",
     "LabOrderItem",
+    "LabReportPublication",
+    "LabReportCorrectionRejection",
 
     # Pharmacy
     "Drug",
@@ -285,6 +387,7 @@ __all__ = [
     "NursingCareTask",
     "NursingNote",
     "NursingHandoff",
+    "AdmissionCareAssignment",
 
     # Clinical Orders
     "ImagingOrder",
@@ -294,6 +397,25 @@ __all__ = [
     "NursingOrder",
     "NursingOrderExecution",
 
+    # Surgery
+    "SurgicalCase",
+    "OperatingTheatre",
+    "TheatreBooking",
+    "SurgicalProfessionalPrivilege",
+    "SurgicalConsentEvidence",
+
+    "SurgicalSafetyChecklistAttestation",
+    "AnesthesiaPreoperativeAssessment",
+    "AnesthesiaBaselineObservation",
+    "SurgicalEvidenceJournal",
+    "SurgicalEvidenceEvent",
+    "SurgicalInstrumentCount",
+    "SurgicalMaterialTrace",
+    "SurgicalPacuPreparation",
+    "SurgicalPacuObservation",
+    "SurgicalOperativeReport",
+    "SurgicalOperativeSignature",
+    "SurgicalClinicalReference",
     # Medication Reconciliation
     "MedicationReconciliation",
     "MedicationReconciliationItem",
@@ -332,6 +454,8 @@ __all__ = [
 
     # Authentication
     "UserAuthIdentity",
+    "SuperAdminMfaEnrollment",
+    "SuperAdminMfaRecoveryCode",
 
     # User Devices
     "UserDevice",
@@ -353,6 +477,8 @@ __all__ = [
 
     # Chat
     "Conversation",
+    "AdmissionCaseConversation",
+    "AdmissionCaseChatSyncRequest",
     "ConversationParticipant",
     "Message",
     "MessageAttachment",
@@ -372,3 +498,6 @@ __all__ = [
     # Department
     "Department",
 ]
+
+from app.modules.printing.services.verification import PrintIssuance
+__all__.append("PrintIssuance")

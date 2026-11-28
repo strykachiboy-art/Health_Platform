@@ -1,3 +1,5 @@
+import 'auth_mfa_challenge.dart';
+
 /// Validated token payload returned by the backend authentication API.
 ///
 /// This model represents a response only. It does not persist tokens,
@@ -9,6 +11,7 @@ class AuthTokenResponse {
     required this.userId,
     required this.role,
     required this.clinicContextId,
+    this.tenantId,
   });
 
   final String accessToken;
@@ -16,6 +19,9 @@ class AuthTokenResponse {
   final int userId;
   final String role;
   final int? clinicContextId;
+
+  /// Server-approved hospital/organization UUID; never a local authorization grant.
+  final String? tenantId;
 
   /// Parses the complete `{success, data}` backend response envelope.
   factory AuthTokenResponse.fromEnvelope(Map<String, dynamic> envelope) {
@@ -33,6 +39,26 @@ class AuthTokenResponse {
       );
     }
 
+    if (payload['mfa_required'] == true) {
+      final token = payload['challenge_token'];
+      final ttl = payload['challenge_expires_in'];
+      if (payload.containsKey('access_token') ||
+          payload.containsKey('refresh_token') ||
+          token is! String ||
+          token.length < 40 ||
+          token.length > 256 ||
+          !RegExp(r'^[A-Za-z0-9_-]{40,256}$').hasMatch(token) ||
+          ttl is! int ||
+          ttl < 60 ||
+          ttl > 600 ||
+          payload['method'] != 'authenticator_or_recovery_code') {
+        throw const FormatException('Invalid privileged MFA challenge.');
+      }
+      throw AuthMfaChallenge(
+        challengeToken: token,
+        expiresInSeconds: ttl,
+      );
+    }
     return AuthTokenResponse.fromJson(payload);
   }
 
@@ -56,12 +82,23 @@ class AuthTokenResponse {
       );
     }
 
+    final Object? rawTenantId = json['tenant_id'];
+    if (rawTenantId != null &&
+        (rawTenantId is! String ||
+            !RegExp(r'^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$')
+                .hasMatch(rawTenantId))) {
+      throw const FormatException(
+        'Authentication response tenant_id must be a UUID or null.',
+      );
+    }
+
     return AuthTokenResponse(
       accessToken: accessToken,
       refreshToken: refreshToken,
       userId: userIdValue,
       role: role,
       clinicContextId: clinicContextValue as int?,
+      tenantId: rawTenantId as String?,
     );
   }
 

@@ -43,7 +43,7 @@ class BloodDonor(db.Model):
         ),
         db.CheckConstraint(
             "deferral_status IN "
-            "('eligible', 'temporary_deferral', 'permanent_deferral')",
+            "('eligible', 'temporary_deferral', 'permanent_deferral', 'review_required')",
             name="ck_blood_donors_deferral_status",
         ),
         db.CheckConstraint(
@@ -106,7 +106,8 @@ class BloodDonor(db.Model):
     )
     cooldown_days = db.Column(db.Integer, nullable=False, default=56)
     total_donations = db.Column(db.Integer, nullable=False, default=0)
-    consent_to_contact = db.Column(db.Boolean, nullable=False, default=True)
+    consent_to_contact = db.Column(db.Boolean, nullable=False, default=False)
+    consent_reference = db.Column(db.String(255), nullable=True)
     notes = db.Column(db.Text, nullable=True)
     registered_by_staff_id = db.Column(
         db.Integer,
@@ -211,7 +212,7 @@ class BloodDonation(db.Model):
     systolic_bp = db.Column(db.Integer, nullable=True)
     diastolic_bp = db.Column(db.Integer, nullable=True)
     pulse_bpm = db.Column(db.Integer, nullable=True)
-    intake_passed = db.Column(db.Boolean, nullable=False, default=True)
+    intake_passed = db.Column(db.Boolean, nullable=False, default=False)
     intake_notes = db.Column(db.Text, nullable=True)
     tti_screening_status = db.Column(
         db.String(24),
@@ -220,6 +221,7 @@ class BloodDonation(db.Model):
         index=True,
     )
     tti_results = db.Column(db.JSON, nullable=True)
+    blood_group_reference = db.Column(db.String(255), nullable=True)
     screened_by_staff_id = db.Column(
         db.Integer,
         db.ForeignKey("staff.id"),
@@ -310,7 +312,7 @@ class BloodUnit(db.Model):
         db.CheckConstraint(
             "status IN "
             "('quarantined', 'available', 'reserved', 'issued', "
-            "'transfused', 'discarded', 'expired')",
+            "'transfused', 'discarded', 'expired', 'administration_started', 'administration_stopped', 'returned_quarantine', 'recalled')",
             name="ck_blood_units_status",
         ),
         db.CheckConstraint(
@@ -327,7 +329,7 @@ class BloodUnit(db.Model):
             name="ck_blood_units_external_supplier",
         ),
         db.CheckConstraint(
-            "status NOT IN ('available', 'reserved', 'issued', 'transfused') "
+            "status NOT IN ('available', 'reserved', 'issued', 'transfused', 'administration_started', 'administration_stopped') "
             "OR tti_screening_status = 'cleared'",
             name="ck_blood_units_cleared_for_use_gate",
         ),
@@ -336,7 +338,7 @@ class BloodUnit(db.Model):
             name="ck_blood_units_reserved_order_link",
         ),
         db.CheckConstraint(
-            "status NOT IN ('issued', 'transfused') "
+            "status NOT IN ('issued', 'transfused', 'administration_started', 'administration_stopped', 'returned_quarantine') "
             "OR issued_to_order_id IS NOT NULL",
             name="ck_blood_units_issued_order_link",
         ),
@@ -353,8 +355,9 @@ class BloodUnit(db.Model):
         db.UniqueConstraint(
             "clinic_id",
             "din",
-            "product_type",
-            name="uq_blood_units_clinic_din_product",
+            "product_identifier",
+            "division_identifier",
+            name="uq_blood_units_clinic_component_identity",
         ),
         db.Index(
             "ix_blood_units_clinic_inventory_lookup",
@@ -380,6 +383,10 @@ class BloodUnit(db.Model):
     )
     unit_barcode = db.Column(db.String(128), nullable=False)
     din = db.Column(db.String(64), nullable=False)
+    product_identifier = db.Column(db.String(80), nullable=False)
+    division_identifier = db.Column(db.String(40), nullable=False)
+    recall_blocked = db.Column(db.Boolean, nullable=False, default=False)
+    external_supplier_id = db.Column(db.Integer, db.ForeignKey("blood_suppliers.id"), nullable=True, index=True)
     source_type = db.Column(db.String(32), nullable=False, index=True)
     donation_id = db.Column(
         db.Integer,
@@ -565,7 +572,8 @@ class BloodTransfusionBarcodeEvent(db.Model):
             "AND blood_unit_id IS NOT NULL "
             "AND scanned_patient_id IS NOT NULL "
             "AND scanned_unit_id IS NOT NULL "
-            "AND source_order_version IS NOT NULL)",
+            "AND source_order_version IS NOT NULL AND source_unit_version IS NOT NULL "
+            "AND issued_unit_evidence_id IS NOT NULL)",
             name="ck_blood_barcode_event_verified_context",
         ),
         db.CheckConstraint(
@@ -686,6 +694,10 @@ class BloodTransfusionBarcodeEvent(db.Model):
     expected_patient_blood_type = db.Column(db.String(16), nullable=True)
     scanned_unit_blood_type = db.Column(db.String(16), nullable=True)
     source_order_version = db.Column(db.Integer, nullable=True)
+    source_unit_version = db.Column(db.Integer, nullable=True)
+    requested_order_id = db.Column(db.Integer, nullable=True)
+    policy_reference = db.Column(db.String(80), nullable=False)
+    issued_unit_evidence_id = db.Column(db.Integer, db.ForeignKey("blood_product_issued_units.id"), nullable=True)
     verification_policy_version = db.Column(
         db.Integer,
         nullable=False,
@@ -749,6 +761,7 @@ class BloodTransfusion(db.Model):
             "blood_unit_id",
             name="uq_blood_transfusions_clinic_unit",
         ),
+        db.UniqueConstraint("barcode_verification_event_id", name="uq_blood_transfusion_barcode_consumption"),
         db.Index(
             "ix_blood_transfusions_clinic_patient_started",
             "clinic_id",

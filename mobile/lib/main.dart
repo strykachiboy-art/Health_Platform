@@ -1,18 +1,39 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform, kIsWeb;
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:clinic_system_pro/firebase_options.dart';
+import 'package:clinic_system_pro/features/devices/data/device_token_provider.dart';
+import 'package:clinic_system_pro/features/devices/data/firebase_installation_token_provider.dart';
+import 'package:clinic_system_pro/features/notifications/data/fcm_notification_receiver.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:clinic_system_pro/core/config/backend_config.dart';
 import 'package:clinic_system_pro/core/networking/api_client.dart';
+import 'package:clinic_system_pro/core/networking/device_connectivity_banner.dart';
+import 'package:clinic_system_pro/core/networking/device_connectivity_cubit.dart';
 import 'package:clinic_system_pro/core/networking/device_connectivity_source.dart';
 import 'package:clinic_system_pro/core/routing/app_router.dart';
 import 'package:clinic_system_pro/core/session/session_invalidation_coordinator.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/core/storage/app_database.dart';
 import 'package:clinic_system_pro/core/sync/operation_payload_crypto.dart';
+import 'package:clinic_system_pro/core/sync/tenant_operation_scope.dart';
+import 'package:clinic_system_pro/core/sync/run2_workspace.dart';
+import 'package:clinic_system_pro/core/sync/run2_module_transport.dart';
+import 'package:clinic_system_pro/core/sync/run2_policy.dart';
+import 'package:clinic_system_pro/core/sync/run2_transport.dart';
+import 'package:clinic_system_pro/core/sync/run2_blood_bank_fence.dart';
+import 'package:clinic_system_pro/features/pending_work/presentation/run2_workspace_screen.dart';
+import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 import 'package:clinic_system_pro/core/sync/operation_queue_store.dart';
 import 'package:clinic_system_pro/core/sync/operation_replay_worker.dart';
+import 'package:clinic_system_pro/core/sync/operation_discard_service.dart';
+import 'package:clinic_system_pro/features/pending_work/data/pending_work_source.dart';
 import 'package:clinic_system_pro/core/sync/operation_replay_scheduler.dart';
 import 'package:clinic_system_pro/core/sync/appointment_create_queue_producer.dart';
 import 'package:clinic_system_pro/features/appointments/data/appointment_create_queue_state_read_model.dart';
@@ -26,7 +47,9 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 import 'package:clinic_system_pro/features/auth/data/coordinator_authenticated_session_access.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_store.dart';
 import 'package:clinic_system_pro/core/networking/local_debug_tls_client.dart';
+import 'package:clinic_system_pro/core/networking/windows_wd07b_tls_client.dart';
 import 'package:clinic_system_pro/features/auth/data/google_sign_in_provider.dart';
+import 'package:clinic_system_pro/features/auth/data/google_desktop_oauth.dart';
 import 'package:clinic_system_pro/features/auth/presentation/google_login_screen.dart';
 import 'package:clinic_system_pro/features/backend_health/data/backend_health_remote_data_source.dart';
 import 'package:clinic_system_pro/features/clinical_safety/data/clinical_safety_remote_data_source.dart';
@@ -47,13 +70,32 @@ import 'package:clinic_system_pro/features/patients/data/patient_admission_remot
 import 'package:clinic_system_pro/features/patients/data/patient_consultation_remote_data_source.dart';
 import 'package:clinic_system_pro/features/patients/data/patient_prescription_remote_data_source.dart';
 import 'package:clinic_system_pro/features/patients/data/patient_clinical_alert_remote_data_source.dart';
-import 'package:clinic_system_pro/features/hie/data/hie_remote_data_source.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // P24D: Android Firebase bootstrap only. Other targets remain disabled.
+  final firebaseReady =
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  if (firebaseReady) {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    FirebaseMessaging.onBackgroundMessage(clinicFcmBackgroundHandler);
+  }
+  final FirebaseMessaging? messaging = firebaseReady
+      ? FirebaseMessaging.instance
+      : null;
+  final DeviceTokenProvider? tokenProvider = messaging == null
+      ? null
+      : FirebaseInstallationTokenProvider(messaging);
+  final FcmNotificationReceiver? pushReceiver = messaging == null
+      ? null
+      : FcmNotificationReceiver(messaging);
   final backendConfig = BackendConfig.fromEnvironment();
+  final wd07bWindowsClient = await createWd07bWindowsTlsClient(backendConfig);
   final apiClient = ApiClient(
     config: backendConfig,
-    client: createLocalDebugTlsClient(backendConfig),
+    client: wd07bWindowsClient ?? createLocalDebugTlsClient(backendConfig),
   );
   final connectivitySource = ConnectivityPlusDeviceConnectivitySource();
 
@@ -70,11 +112,6 @@ void main() {
     sessionCoordinator: sessionCoordinator,
   );
 
-  final patientDataSource = PatientRemoteDataSource(
-    apiClient: apiClient,
-    loadAccessToken: authenticatedSessionAccess.requireAccessToken,
-  );
-
   final emergencyAccessDataSource = EmergencyAccessRemoteDataSource(
     apiClient: apiClient,
     loadAccessToken: authenticatedSessionAccess.requireAccessToken,
@@ -87,11 +124,19 @@ void main() {
       '/consultations',
       '/clinical-orders',
       '/home',
+      '/devices',
       '/account',
       '/emergency-access',
       '/clinical-safety',
-      '/hie',
     ],
+  );
+  // WD03: bind patient reads to both the authenticated session and its clinic
+  // at request start AND after every awaited HTTP response.
+  final patientDataSource = PatientRemoteDataSource(
+    apiClient: apiClient,
+    loadAccessToken: authenticatedSessionAccess.requireAccessToken,
+    loadSession: sessionCoordinator.restoreSession,
+    sessionNavigationGuard: sessionNavigationGuard,
   );
   final appointmentDataSource = AppointmentRemoteDataSource(
     apiClient: apiClient,
@@ -159,11 +204,6 @@ void main() {
     loadSessionStamp: clinicalSafetySessionScope.snapshot,
     deviceConnectivitySource: connectivitySource,
   );
-  final hieDataSource = HieRemoteDataSource(
-    apiClient: apiClient,
-    loadSession: sessionCoordinator.restoreSession,
-    sessionNavigationGuard: sessionNavigationGuard,
-  );
   final emergencyAccessContext = EmergencyAccessContext(
     sessionNavigationGuard: sessionNavigationGuard,
   );
@@ -178,25 +218,43 @@ void main() {
     payloadCrypto: OperationPayloadCrypto(secureStorage: secureStorage),
   );
 
+  Future<AuthTokenResponse?> loadOfflineSession() async {
+    final revision = sessionNavigationGuard.revision;
+    if (!sessionNavigationGuard.canAccessProtectedRoutes) {
+      return null;
+    }
+    final state = await sessionCoordinator.restoreSession();
+    if (state.disposition != AuthSessionDisposition.ready ||
+        !sessionNavigationGuard.canAccessProtectedRoutes ||
+        revision != sessionNavigationGuard.revision) {
+      return null;
+    }
+    return state.session;
+  }
+
   final replayWorker = OperationReplayWorker.withApiClient(
     queueStore: queueStore,
     apiClient: apiClient,
-    loadSession: () async {
-      final state = await sessionCoordinator.restoreSession();
-      if (state.disposition != AuthSessionDisposition.ready) {
-        return null;
-      }
-      return state.session;
-    },
+    loadSession: loadOfflineSession,
   );
 
-  final replayScheduler = OperationReplayScheduler(
+  late final OperationReplayScheduler replayScheduler;
+  final offlineWorkspace = Run2Workspace(
+    store: queueStore,
+    guard: sessionNavigationGuard,
+    loadSession: loadOfflineSession,
+    transport: ApiRun2Transport(apiClient),
+    moduleTransport: Run2ModuleTransport(apiClient),
+    notifyQueued: () => replayScheduler.notifyOperationQueued(),
+  );
+  final bloodBankFence = Run2BloodBankFence(queueStore);
+  replayScheduler = OperationReplayScheduler(
     connectivitySource: connectivitySource,
-    runReplay: replayWorker.runOnce,
+    runReplay: () => runCombinedOfflineDelivery(replayWorker, offlineWorkspace),
     runMaintenance: () async {
-      await queueStore.purgeTerminalOperationsPastRetention(
-        now: DateTime.now().toUtc(),
-      );
+      final now = DateTime.now().toUtc();
+      await queueStore.purgeTerminalOperationsPastRetention(now: now);
+      await queueStore.purgeRun2ExpiredModuleRecords(now: now);
     },
   );
   final sessionInvalidationCoordinator = SessionInvalidationCoordinator(
@@ -214,20 +272,31 @@ void main() {
     queueStore: queueStore,
     replayScheduler: replayScheduler,
     loadContext: () async {
+      final revision = sessionNavigationGuard.revision;
       try {
-        final state = await sessionCoordinator.restoreSession();
-        if (state.disposition != AuthSessionDisposition.ready) return null;
-
-        final session = state.session;
+        final session = await loadOfflineSession();
         if (session == null || session.userId <= 0) return null;
 
         final clinicContextId = session.clinicContextId;
         if (clinicContextId == null || clinicContextId <= 0) return null;
 
-        return OperationPayloadContext(
-          userId: session.userId.toString(),
-          clinicContextId: clinicContextId.toString(),
-        );
+        final context = TenantOperationScope.appointmentContext(session);
+        if (context == null ||
+            await queueStore.hasUnresolvedLegacyScope(
+              userId: session.userId,
+              clinicId: clinicContextId,
+            )) {
+          return null;
+        }
+        final current = await loadOfflineSession();
+        if (revision != sessionNavigationGuard.revision ||
+            !TenantOperationScope.matchesAppointment(current, context) ||
+            current?.accessToken != session.accessToken ||
+            current?.refreshToken != session.refreshToken ||
+            current?.role != session.role) {
+          return null;
+        }
+        return context;
       } catch (_) {
         return null;
       }
@@ -263,11 +332,20 @@ void main() {
             sessionNavigationGuard.revision != revision) {
           return null;
         }
+        final context = TenantOperationScope.appointmentContext(session);
+        if (context == null ||
+            await queueStore.hasUnresolvedLegacyScope(
+              userId: session.userId,
+              clinicId: session.clinicContextId!,
+            )) {
+          return null;
+        }
+        if (!sessionNavigationGuard.canAccessProtectedRoutes ||
+            sessionNavigationGuard.revision != revision) {
+          return null;
+        }
         return AppointmentCreateQueueReadSession(
-          context: OperationPayloadContext(
-            userId: session.userId.toString(),
-            clinicContextId: session.clinicContextId!.toString(),
-          ),
+          context: context,
           revision: revision,
         );
       } catch (_) {
@@ -275,6 +353,20 @@ void main() {
         return null;
       }
     },
+  );
+  // P25: existing appointment-create queue/worker + server-disposition policy.
+  // One adapter survives route revisits and blocks uncertain duplicate actions.
+  final pendingWorkDiscard = OperationDiscardService.withApiClient(
+    queueStore: queueStore,
+    apiClient: apiClient,
+    loadSession: loadOfflineSession,
+  );
+  final pendingWorkSource = PendingWorkSource(
+    guard: sessionNavigationGuard,
+    loadSession: sessionCoordinator.restoreSession,
+    readPage: appointmentCreateSyncReadModel.loadPage,
+    reconcileAppointment: replayWorker.reconcileAppointmentCreate,
+    discardAppointment: pendingWorkDiscard.discard,
   );
   final clinicContextSwitcher = ClinicContextSwitchCoordinator(
     sessionCoordinator: sessionCoordinator,
@@ -288,7 +380,22 @@ void main() {
     replayScheduler: replayScheduler,
   );
 
+  const googleWindowsClientId = String.fromEnvironment(
+    'GOOGLE_WINDOWS_CLIENT_ID',
+  );
+  final windowsGoogleEnabled =
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.windows &&
+      googleWindowsClientId.isNotEmpty;
   final loginScreen = GoogleLoginScreen(
+    enableDesktopGoogleSignIn: windowsGoogleEnabled,
+    acquireDesktopGoogleIdToken: windowsGoogleEnabled
+        ? () => acquireDesktopGoogleIdentity(clientId: googleWindowsClientId)
+        : null,
+    enableNativeGoogleSignIn:
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS),
     acquireGoogleIdToken: googleSignInProvider.signInForIdToken,
     authRemoteDataSource: authRemoteDataSource,
     sessionCoordinator: sessionCoordinator,
@@ -315,7 +422,6 @@ void main() {
         patientClinicalAlertDataSource: patientClinicalAlertDataSource,
         emergencyAccessDataSource: emergencyAccessDataSource,
         clinicalSafetyDataSource: clinicalSafetyDataSource,
-        hieDataSource: hieDataSource,
         emergencyAccessContext: emergencyAccessContext,
         loginScreen: loginScreen,
         loadHomeSession: sessionCoordinator.restoreSession,
@@ -329,9 +435,39 @@ void main() {
           children: [
             AuthenticatedStatusStrip(
               loadSession: sessionCoordinator.restoreSession,
-              loadSyncCounts: syncStatusSource.load,
+              loadSyncCounts: ({
+                required int userId,
+                required int clinicContextId,
+                required String? tenantId,
+              }) async {
+                final current = await loadOfflineSession();
+                final context = TenantOperationScope.fromSession(current);
+                if (context == null || current == null ||
+                    current.userId != userId ||
+                    current.clinicContextId != clinicContextId ||
+                    current.tenantId != tenantId ||
+                    await queueStore.hasUnresolvedLegacyScope(
+                      userId: userId,
+                      clinicId: clinicContextId,
+                    )) {
+                  throw StateError('Offline status unavailable.');
+                }
+                final baseCounts = await syncStatusSource.loadForContext(context);
+                final roleScope = Run2Policy.context(current);
+                if (roleScope == null) {
+                  return baseCounts;
+                }
+                final presets = await syncStatusSource.loadForContext(
+                  roleScope, operationTypes: Run2Policy.replayTypes,
+                );
+                return ScopedSyncCounts(
+                  pending: baseCounts.pending + presets.pending,
+                  needsReview: baseCounts.needsReview + presets.needsReview,
+                );
+              },
               sessionNavigationGuard: sessionNavigationGuard,
             ),
+            Run2OfflineButton(workspace: offlineWorkspace),
             AuthenticatedClinicalEmergencyIndicators(
               loadSession: sessionCoordinator.restoreSession,
               loadOpenAlertCount: clinicalSafetyDataSource.fetchOpenAlertCount,
@@ -342,10 +478,14 @@ void main() {
           ],
         ),
         sessionNavigationGuard: sessionNavigationGuard,
+        deviceTokenProvider: tokenProvider,
+        pushReceiver: pushReceiver,
         deviceConnectivitySource: connectivitySource,
         operationReplayScheduler: replayScheduler,
         appointmentCreateSyncPageLoader:
             appointmentCreateSyncReadModel.loadPage,
+        pendingWorkSource: pendingWorkSource,
+        bloodBankFence: bloodBankFence,
         localDatabase: localDatabase,
       ),
     ),
@@ -376,12 +516,15 @@ class ClinicSystemProApp extends StatefulWidget {
     this.patientClinicalAlertDataSource,
     this.emergencyAccessDataSource,
     this.clinicalSafetyDataSource,
-    this.hieDataSource,
     this.emergencyAccessContext,
     this.sessionNavigationGuard,
+    this.deviceTokenProvider,
+    this.pushReceiver,
     this.deviceConnectivitySource,
     this.operationReplayScheduler,
     this.appointmentCreateSyncPageLoader,
+    this.pendingWorkSource,
+    this.bloodBankFence,
     this.localDatabase,
   });
 
@@ -406,12 +549,15 @@ class ClinicSystemProApp extends StatefulWidget {
   final PatientClinicalAlertRemoteDataSource? patientClinicalAlertDataSource;
   final EmergencyAccessRemoteDataSource? emergencyAccessDataSource;
   final ClinicalSafetyRemoteDataSource? clinicalSafetyDataSource;
-  final HieRemoteDataSource? hieDataSource;
   final EmergencyAccessContext? emergencyAccessContext;
   final SessionNavigationGuard? sessionNavigationGuard;
+  final DeviceTokenProvider? deviceTokenProvider;
+  final FcmNotificationReceiver? pushReceiver;
   final DeviceConnectivitySource? deviceConnectivitySource;
   final OperationReplayScheduler? operationReplayScheduler;
   final AppointmentCreateSyncPageLoader? appointmentCreateSyncPageLoader;
+  final PendingWorkAccess? pendingWorkSource;
+  final Run2BloodBankFence? bloodBankFence;
   final AppDatabase? localDatabase;
 
   @override
@@ -446,17 +592,31 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
       patientClinicalAlertDataSource: widget.patientClinicalAlertDataSource,
       emergencyAccessDataSource: widget.emergencyAccessDataSource,
       clinicalSafetyDataSource: widget.clinicalSafetyDataSource,
-      hieDataSource: widget.hieDataSource,
       emergencyAccessContext: widget.emergencyAccessContext,
       sessionNavigationGuard: widget.sessionNavigationGuard,
+      deviceTokenProvider: widget.deviceTokenProvider,
+      deviceRegistrationConnectivitySource: widget.deviceConnectivitySource,
       appointmentCreateSyncPageLoader: widget.appointmentCreateSyncPageLoader,
+      pendingWorkSource: widget.pendingWorkSource,
+      bloodBankFence: widget.bloodBankFence,
     );
 
+    widget.pushReceiver?.start(
+      router: _router,
+      guard: widget.sessionNavigationGuard,
+    );
     unawaited(widget.operationReplayScheduler?.start());
   }
 
   @override
   void dispose() {
+    unawaited(widget.pushReceiver?.dispose());
+    if (widget.deviceTokenProvider is FirebaseInstallationTokenProvider) {
+      unawaited(
+        (widget.deviceTokenProvider! as FirebaseInstallationTokenProvider)
+            .dispose(),
+      );
+    }
     _router.dispose();
     unawaited(_disposeReplayResources());
     super.dispose();
@@ -476,10 +636,23 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp.router(
-      debugShowCheckedModeBanner: false,
-      title: 'Clinic System Pro - Clinical Telemetry Dashboard',
-      routerConfig: _router,
+    return BlocProvider<DeviceConnectivityCubit>(
+      create: (_) => DeviceConnectivityCubit(
+        source:
+            widget.deviceConnectivitySource ??
+            ConnectivityPlusDeviceConnectivitySource(),
+      )..start(),
+      child: MaterialApp.router(
+        title: 'Clinic System Pro',
+        theme: ThemeData(
+          colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
+        ),
+        routerConfig: _router,
+        builder: (context, child) => DeviceConnectivityBanner(
+          apiClient: widget.healthDataSource.apiClient,
+          child: child ?? const SizedBox.shrink(),
+        ),
+      ),
     );
   }
 }

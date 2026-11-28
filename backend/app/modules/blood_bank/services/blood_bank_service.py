@@ -251,7 +251,8 @@ def register_blood_donor(
     date_of_birth: date | None = None,
     blood_type: BloodType | str = BloodType.UNKNOWN,
     cooldown_days: int = 56,
-    consent_to_contact: bool = True,
+    consent_to_contact: bool = False,
+    consent_reference: str | None = None,
     notes: str | None = None,
 ) -> BloodDonor:
     actor = _get_staff(
@@ -260,6 +261,16 @@ def register_blood_donor(
         allowed_roles=(Role.NURSE, Role.LAB_TECHNICIAN, Role.ADMIN),
         role_message="Donor registration requires nurse, lab technician, or admin role",
     )
+    from app.modules.blood_bank.services import closed_loop as loop
+    from app.modules.blood_bank import policy as bp
+    pol = loop.policy_for(clinic_id)
+    loop.validate(bp.require_actor,pol,"donor_intake_staff_ids",actor.id)
+    if type(consent_to_contact) is not bool:
+        raise ValidationError("Explicit boolean contact consent required")
+    if consent_to_contact:
+        consent_reference = loop.validate(bp.text, consent_reference, "consent reference",255)
+    else:
+        consent_reference = None
     code = _required_text(donor_code, "donor_code", 64)
     existing = db.session.execute(
         select(BloodDonor).where(
@@ -270,7 +281,7 @@ def register_blood_donor(
     if existing is not None:
         raise ConflictError(f"Donor code '{code}' already exists in clinic")
 
-    if isinstance(cooldown_days, bool) or not isinstance(cooldown_days, int) or cooldown_days <= 0:
+    if isinstance(cooldown_days, bool) or not isinstance(cooldown_days, int) or cooldown_days < loop.validate(bp.positive_int,pol.get("minimum_cooldown_days"),"approved minimum cooldown"):
         raise ValidationError("cooldown_days must be a positive integer")
 
     donor = BloodDonor(
@@ -284,7 +295,8 @@ def register_blood_donor(
         deferral_status=DonorDeferralStatus.ELIGIBLE.value,
         cooldown_days=cooldown_days,
         total_donations=0,
-        consent_to_contact=bool(consent_to_contact),
+        consent_to_contact=consent_to_contact,
+        consent_reference=consent_reference,
         notes=_optional_text(notes, "notes", 5000),
         registered_by_staff_id=actor.id,
         version=1,
@@ -302,6 +314,7 @@ def register_blood_donor(
             "donor_code": donor.donor_code,
             "blood_type": donor.blood_type,
             "deferral_status": donor.deferral_status,
+            "consent_to_contact": donor.consent_to_contact,
         },
     )
     return donor
@@ -352,13 +365,18 @@ def update_blood_donor_deferral(
     deferral_reason: str | None = None,
     deferred_until: datetime | None = None,
     consent_to_contact: bool | None = None,
+    consent_reference: str | None = None,
 ) -> BloodDonor:
     actor = _get_staff(
         actor_staff_id,
         clinic_id,
-        allowed_roles=(Role.NURSE, Role.LAB_TECHNICIAN, Role.DOCTOR, Role.ADMIN),
+        allowed_roles=(Role.NURSE, Role.LAB_TECHNICIAN, Role.DOCTOR),
         role_message="Donor deferral update requires clinical or admin role",
     )
+    from app.modules.blood_bank.services import closed_loop as loop
+    from app.modules.blood_bank import policy as bp
+    pol = loop.policy_for(clinic_id)
+    loop.validate(bp.require_actor,pol,"deferral_staff_ids",actor.id)
     donor = db.session.execute(
         select(BloodDonor)
         .where(
@@ -378,7 +396,7 @@ def update_blood_donor_deferral(
             )
 
     target_status = DonorDeferralStatus(deferral_status).value
-    reason = _optional_text(deferral_reason, "deferral_reason", 5000)
+    reason = _required_text(deferral_reason, "review/deferral evidence reference", 5000)
 
     if target_status == DonorDeferralStatus.TEMPORARY_DEFERRAL.value:
         if deferred_until is None or reason is None:
@@ -399,9 +417,15 @@ def update_blood_donor_deferral(
         donor.deferral_reason = reason
 
     old_status = donor.deferral_status
+    if target_status=='eligible':
+        from app.modules.blood_bank.services import safety_acceptance
+        safety_acceptance.require_donor_review(donor)
     donor.deferral_status = target_status
     if consent_to_contact is not None:
-        donor.consent_to_contact = bool(consent_to_contact)
+        if type(consent_to_contact) is not bool:
+            raise ValidationError("Explicit boolean contact consent required")
+        donor.consent_reference = loop.validate(bp.text,consent_reference,"consent reference",255) if consent_to_contact else None
+        donor.consent_to_contact = consent_to_contact
     donor.version += 1
     db.session.flush()
 
@@ -416,12 +440,15 @@ def update_blood_donor_deferral(
             "deferral_status": donor.deferral_status,
             "deferral_reason": donor.deferral_reason,
             "version": donor.version,
+            "consent_to_contact": donor.consent_to_contact,
         },
     )
     return donor
 
 
 def _donor_is_eligible_now(donor: BloodDonor, now: datetime) -> tuple[bool, str | None]:
+    if donor.deferral_status == DonorDeferralStatus.REVIEW_REQUIRED.value:
+        return False, "Donor screening requires authorized review"
     if donor.deferral_status == DonorDeferralStatus.PERMANENT_DEFERRAL.value:
         return False, "Donor is permanently deferred"
     if donor.deferral_status == DonorDeferralStatus.TEMPORARY_DEFERRAL.value:
@@ -458,7 +485,7 @@ def record_blood_donation(
     systolic_bp: int | None = None,
     diastolic_bp: int | None = None,
     pulse_bpm: int | None = None,
-    intake_passed: bool = True,
+    intake_passed: bool = False,
     intake_notes: str | None = None,
     replacement_for_order_id: int | None = None,
     replacement_for_admission_id: int | None = None,
@@ -484,12 +511,14 @@ def record_blood_donation(
         raise ConflictError(
             "Donor blood_type must be known before recording a donation"
         )
-    if not intake_passed:
-        raise ValidationError("Donation cannot be collected when intake_passed is false")
-    if hemoglobin_g_dl is not None and hemoglobin_g_dl < Decimal("12.0"):
-        raise ValidationError(
-            "Donor hemoglobin is below safe collection threshold (12.0 g/dL)"
-        )
+    from app.modules.blood_bank.services import closed_loop as loop
+    from app.modules.blood_bank import policy as bp
+    pol = loop.policy_for(clinic_id)
+    loop.validate(bp.intake,pol,actor_id=actor.id,cooldown_days=donor.cooldown_days,passed=intake_passed,reference=intake_notes,measurements={"hemoglobin_g_dl":hemoglobin_g_dl,"systolic_bp":systolic_bp,"diastolic_bp":diastolic_bp,"pulse_bpm":pulse_bpm})
+    if collected_at is not None:
+        loop.validate(bp.utc,collected_at)
+        if bp.db_utc(collected_at)>loop.now():
+            raise ValidationError("Collection timestamp cannot be in the future")
 
     collection_time = (
         _as_utc_naive(collected_at) if collected_at is not None else _utcnow()
@@ -498,7 +527,7 @@ def record_blood_donation(
     if not eligible:
         raise ConflictError(reason or "Donor is not eligible to donate")
 
-    number = _required_text(donation_number, "donation_number", 64)
+    number = loop.validate(bp.identity,donation_number,"donation_number",64)
     dup_num = db.session.execute(
         select(BloodDonation.id).where(
             BloodDonation.clinic_id == clinic_id,
@@ -522,6 +551,8 @@ def record_blood_donation(
             )
         if replacement_for_admission_id is None:
             replacement_for_admission_id = order.admission_id
+        elif replacement_for_admission_id != order.admission_id:
+            raise ValidationError("Replacement donation admission must match order")
 
     if replacement_for_admission_id is not None:
         admission = db.session.execute(
@@ -570,7 +601,10 @@ def record_blood_donation(
     created_units: list[BloodUnit] = []
     seen_barcodes: set[str] = set()
     for spec in components:
-        unit_barcode = _required_text(spec["unit_barcode"], "unit_barcode", 128)
+        unit_barcode = loop.validate(bp.identity,spec["unit_barcode"],"unit_barcode")
+        product_identifier=loop.validate(bp.identity,spec.get("product_identifier"),"product_identifier",80)
+        division_identifier=loop.validate(bp.identity,spec.get("division_identifier"),"division_identifier",40)
+        loop.validate(bp.utc,spec["expires_at"])
         if unit_barcode in seen_barcodes:
             raise ValidationError(f"Duplicate unit_barcode '{unit_barcode}' in payload")
         seen_barcodes.add(unit_barcode)
@@ -594,6 +628,8 @@ def record_blood_donation(
             clinic_id=clinic_id,
             unit_barcode=unit_barcode,
             din=number,
+            product_identifier=product_identifier,
+            division_identifier=division_identifier,
             source_type=BloodUnitSourceType.IN_HOUSE_DONATION.value,
             donation_id=donation.id,
             product_type=product_type,
@@ -660,134 +696,54 @@ def screen_blood_donation(
     tti_results: dict,
     confirmed_blood_type: BloodType | str | None = None,
     deferral_reason: str | None = None,
+    blood_group_reference: str | None = None,
 ) -> tuple[BloodDonation, list[BloodUnit]]:
-    actor = _get_staff(
-        actor_staff_id,
-        clinic_id,
-        allowed_roles=(Role.LAB_TECHNICIAN,),
-        role_message="TTI screening requires lab technician role",
-    )
-    donation = db.session.execute(
-        select(BloodDonation)
-        .where(
-            BloodDonation.id == _positive_id(donation_id, "donation_id"),
-            BloodDonation.clinic_id == _positive_id(clinic_id, "clinic_id"),
-        )
-        .with_for_update()
-    ).scalar_one_or_none()
-    if donation is None:
-        raise NotFoundError(f"Blood donation {donation_id} not found")
-
-    if donation.status not in {
-        DonationStatus.COLLECTED.value,
-        DonationStatus.SCREENING_PENDING.value,
-    }:
-        raise ConflictError("Blood donation screening has already been finalized")
-
-    target_tti = TtiScreeningStatus(tti_screening_status).value
-    if target_tti == TtiScreeningStatus.PENDING.value:
-        raise ValidationError("tti_screening_status must resolve to cleared, reactive, or indeterminate")
-
-    if target_tti == TtiScreeningStatus.CLEARED.value:
-        if _tti_results_have_reactive_marker(tti_results) or not _tti_results_all_negative(tti_results):
-            raise ValidationError(
-                "Cleared TTI screening requires all tested markers to be negative/non_reactive"
-            )
-
-    donor = db.session.execute(
-        select(BloodDonor)
-        .where(
-            BloodDonor.id == donation.donor_id,
-            BloodDonor.clinic_id == clinic_id,
-        )
-        .with_for_update()
-    ).scalar_one()
-
-    units = list(
-        db.session.execute(
-            select(BloodUnit)
-            .where(
-                BloodUnit.donation_id == donation.id,
-                BloodUnit.clinic_id == clinic_id,
-            )
-            .with_for_update()
-        ).scalars().all()
-    )
-
-    now = _utcnow()
-    donation.tti_screening_status = target_tti
-    donation.tti_results = dict(tti_results)
-    donation.screened_by_staff_id = actor.id
-    donation.screened_at = now
-    donation.version += 1
-
-    if confirmed_blood_type is not None:
-        confirmed_bt = _normalize_blood_type(confirmed_blood_type, allow_unknown=False)
-        donor.blood_type = confirmed_bt
-        donor.version += 1
+    from app.modules.blood_bank.services import closed_loop as loop
+    from app.modules.blood_bank import policy as bp
+    actor,pol=loop.authority(clinic_id,actor_staff_id,'screening_staff_ids',(Role.LAB_TECHNICIAN,))
+    donation=loop.scoped(BloodDonation,clinic_id,donation_id,lock=True)
+    if donation.status not in {'collected','screening_pending'}:
+        raise ConflictError('Screening is already finalized; recall investigation is required')
+    target=TtiScreeningStatus(tti_screening_status).value
+    panel=loop.validate(bp.screening_panel,pol,tti_results)
+    from app.modules.blood_bank.services import lab_evidence
+    lab_evidence.require_panel(pol,clinic_id,panel,donation_id=donation.id)
+    results={x['result'] for x in panel.values()}
+    if target=='cleared':
+        loop.validate(bp.cleared_panel,pol,panel)
+        if confirmed_blood_type is None:
+            raise ValidationError('Confirmed blood group is required')
+    elif target=='reactive' and 'reactive' not in results:
+        raise ValidationError('Reactive disposition requires reactive screening evidence')
+    elif target=='indeterminate' and ('reactive' in results or 'indeterminate' not in results):
+        raise ValidationError('Indeterminate disposition must match recorded results')
+    elif target=='pending':
+        raise ValidationError('Finalized panel requires an explicit screening disposition')
+    donor=loop.scoped(BloodDonor,clinic_id,donation.donor_id,lock=True)
+    units=db.session.execute(select(BloodUnit).where(BloodUnit.clinic_id==clinic_id,BloodUnit.donation_id==donation.id).order_by(BloodUnit.id).with_for_update()).scalars().all()
+    if any(u.status!='quarantined' for u in units):
+        raise ConflictError('All derived components must remain in quarantine during screening')
+    donation.tti_screening_status=target; donation.tti_results=panel; donation.screened_by_staff_id=actor.id
+    donation.screened_at=loop.now(); donation.version+=1
+    if target=='cleared':
+        donation.status='cleared'
+        confirmed=_normalize_blood_type(confirmed_blood_type,allow_unknown=False)
+        lab_evidence.require_group(pol,clinic_id,blood_group_reference,confirmed,donation_id=donation.id)
+        donation.blood_group_reference=blood_group_reference
+        if any(u.recall_blocked for u in units):
+            raise ConflictError('Investigation hold prevents screening clearance')
+        donor.blood_type=confirmed; donor.version+=1
         for unit in units:
-            unit.blood_type = confirmed_bt
-
-    if target_tti == TtiScreeningStatus.CLEARED.value:
-        donation.status = DonationStatus.CLEARED.value
-        for unit in units:
-            unit.tti_screening_status = TtiScreeningStatus.CLEARED.value
-            if unit.status == BloodUnitStatus.QUARANTINED.value:
-                if _as_utc_naive(unit.expires_at) <= now:
-                    unit.status = BloodUnitStatus.EXPIRED.value
-                else:
-                    unit.status = BloodUnitStatus.AVAILABLE.value
-                    unit.released_by_staff_id = actor.id
-                    unit.released_at = now
-            unit.version += 1
+            unit.blood_type=confirmed; unit.version+=1
+            # Screening does not authorize release. Separate release evidence is mandatory.
     else:
-        # Reactive or indeterminate -> discard derived units and defer donor.
-        donation.status = DonationStatus.REACTIVELY_DISCARDED.value
-        reason = _optional_text(deferral_reason, "deferral_reason", 5000) or (
-            f"Donation {donation.donation_number} failed TTI screening ({target_tti})"
-        )
-        if target_tti == TtiScreeningStatus.REACTIVE.value:
-            donor.deferral_status = DonorDeferralStatus.PERMANENT_DEFERRAL.value
-            donor.deferral_reason = reason
-            donor.deferred_until = None
-        else:
-            donor.deferral_status = DonorDeferralStatus.TEMPORARY_DEFERRAL.value
-            donor.deferral_reason = reason
-            donor.deferred_until = now + timedelta(days=90)
-        donor.version += 1
-
+        donation.status='reactively_discarded'
+        donor.deferral_status='review_required'; donor.deferral_reason=_required_text(deferral_reason,'review reason',5000)
+        donor.deferred_until=None; donor.version+=1
         for unit in units:
-            unit.tti_screening_status = target_tti
-            if unit.status in {
-                BloodUnitStatus.QUARANTINED.value,
-                BloodUnitStatus.AVAILABLE.value,
-                BloodUnitStatus.RESERVED.value,
-            }:
-                unit.status = BloodUnitStatus.DISCARDED.value
-                unit.reserved_for_order_id = None
-                unit.reserved_by_staff_id = None
-                unit.reserved_at = None
-                unit.discarded_by_staff_id = actor.id
-                unit.discarded_at = now
-                unit.discard_reason = reason
-            unit.version += 1
-
-    db.session.flush()
-
-    _audit(
-        actor=actor,
-        action=AuditAction.STATUS_CHANGE,
-        entity_type="BloodDonation",
-        entity_id=donation.id,
-        description=f"Finalized TTI screening ({target_tti})",
-        new_value={
-            "tti_screening_status": donation.tti_screening_status,
-            "status": donation.status,
-            "donor_deferral_status": donor.deferral_status,
-            "units_updated": [u.id for u in units],
-        },
-    )
-    return donation, units
+            unit.tti_screening_status=target; unit.recall_blocked=True; unit.version+=1
+    loop.audit(actor,donation,'Recorded screening disposition; independent release required',{'status':target,'units':[x.id for x in units]})
+    return donation,units
 
 
 # ---------------------------------------------------------------------------
@@ -809,7 +765,10 @@ def receive_external_blood_unit(
     collected_at: datetime,
     expires_at: datetime,
     external_reference: str | None = None,
-    tti_screening_cleared: bool = True,
+    tti_screening_cleared: bool = False,
+    external_supplier_id: int,
+    product_identifier: str,
+    division_identifier: str,
     notes: str | None = None,
 ) -> BloodUnit:
     actor = _get_staff(
@@ -818,8 +777,26 @@ def receive_external_blood_unit(
         allowed_roles=(Role.LAB_TECHNICIAN, Role.ADMIN),
         role_message="Receiving external blood units requires lab technician or admin role",
     )
-    barcode = _required_text(unit_barcode, "unit_barcode", 128)
-    clean_din = _required_text(din, "din", 64)
+    from app.modules.blood_bank.services import closed_loop as loop
+    from app.modules.blood_bank import policy as bp
+    from app.modules.blood_bank.models_extra import BloodSupplier
+    pol=loop.policy_for(clinic_id)
+    loop.validate(bp.require_actor,pol,"receipt_staff_ids",actor.id)
+    if tti_screening_cleared is not False:
+        raise ValidationError("External receipt cannot authorize screening clearance")
+    supplier_row=loop.scoped(BloodSupplier,clinic_id,external_supplier_id,lock=True)
+    if not supplier_row.active or supplier_row.supplier_code not in pol.get("approved_supplier_codes",()):
+        raise ConflictError("Approved active supplier required")
+    if external_supplier_name.strip()!=supplier_row.name:
+        raise ValidationError("Supplier name does not match approved supplier record")
+    external_reference=loop.validate(bp.text,external_reference,"supplier receipt reference",128)
+    barcode=loop.validate(bp.identity,unit_barcode,"unit_barcode")
+    clean_din=loop.validate(bp.identity,din,"din",64)
+    product_identifier=loop.validate(bp.identity,product_identifier,"product_identifier",80)
+    division_identifier=loop.validate(bp.identity,division_identifier,"division_identifier",40)
+    loop.validate(bp.utc,collected_at); loop.validate(bp.utc,expires_at)
+    if bp.db_utc(collected_at)>loop.now():
+        raise ValidationError("Collection timestamp cannot be in the future")
     supplier = _required_text(external_supplier_name, "external_supplier_name", 200)
     norm_product = _normalize_product_type(product_type)
     norm_blood = _normalize_blood_type(blood_type, allow_unknown=False)
@@ -842,7 +819,8 @@ def receive_external_blood_unit(
         select(BloodUnit.id).where(
             BloodUnit.clinic_id == clinic_id,
             BloodUnit.din == clean_din,
-            BloodUnit.product_type == norm_product,
+            BloodUnit.product_identifier == product_identifier,
+            BloodUnit.division_identifier == division_identifier,
         )
     ).scalar_one_or_none()
     if dup_din is not None:
@@ -869,6 +847,9 @@ def receive_external_blood_unit(
         clinic_id=clinic_id,
         unit_barcode=barcode,
         din=clean_din,
+        product_identifier=product_identifier,
+        division_identifier=division_identifier,
+        external_supplier_id=supplier_row.id,
         source_type=BloodUnitSourceType.EXTERNAL_BLOOD_BANK.value,
         external_supplier_name=supplier,
         external_reference=_optional_text(external_reference, "external_reference", 128),
@@ -970,9 +951,13 @@ def discard_blood_unit(
     actor = _get_staff(
         actor_staff_id,
         clinic_id,
-        allowed_roles=(Role.LAB_TECHNICIAN, Role.ADMIN),
+        allowed_roles=(Role.LAB_TECHNICIAN,),
         role_message="Discarding blood units requires lab technician or admin role",
     )
+    from app.modules.blood_bank.services import closed_loop as loop
+    from app.modules.blood_bank import policy as bp
+    pol=loop.policy_for(clinic_id)
+    loop.validate(bp.require_actor,pol,"release_staff_ids",actor.id)
     unit = db.session.execute(
         select(BloodUnit)
         .where(
@@ -987,6 +972,8 @@ def discard_blood_unit(
     if unit.status in {
         BloodUnitStatus.ISSUED.value,
         BloodUnitStatus.TRANSFUSED.value,
+        BloodUnitStatus.ADMINISTRATION_STARTED.value,
+        BloodUnitStatus.ADMINISTRATION_STOPPED.value,
         BloodUnitStatus.DISCARDED.value,
     }:
         raise ConflictError(
@@ -1033,6 +1020,10 @@ def expire_stale_blood_units(
         allowed_roles=(Role.LAB_TECHNICIAN, Role.ADMIN),
         role_message="Expiring stale blood units requires lab technician or admin role",
     )
+    from app.modules.blood_bank.services import closed_loop as loop
+    from app.modules.blood_bank import policy as bp
+    pol=loop.policy_for(clinic_id)
+    loop.validate(bp.require_actor,pol,"release_staff_ids",actor.id)
     now = _utcnow()
     stale = list(
         db.session.execute(
@@ -1090,6 +1081,9 @@ def upsert_blood_stock_threshold(
         allowed_roles=(Role.ADMIN,),
         role_message="Stock threshold configuration requires admin role",
     )
+    from app.modules.blood_bank.services import closed_loop as loop
+    from app.modules.blood_bank import policy as bp
+    loop.policy_for(clinic_id)
     norm_product = _normalize_product_type(product_type)
     norm_blood = _normalize_blood_type(blood_type, allow_unknown=False)
     if critical_units > minimum_units:
@@ -1146,6 +1140,9 @@ def get_blood_stock_summary(
     clinic_id: int,
     product_type: str | None = None,
 ) -> dict:
+    from app.modules.blood_bank.services import closed_loop as loop
+    from app.modules.blood_bank import policy as bp
+    pol=loop.policy_for(clinic_id)
     _positive_id(clinic_id, "clinic_id")
     now = _utcnow()
     soon = now + timedelta(hours=72)
@@ -1205,7 +1202,11 @@ def get_blood_stock_summary(
                 "critical_units": t.critical_units if t else 1,
             }
         exp = _as_utc_naive(u.expires_at)
-        if u.status == BloodUnitStatus.AVAILABLE.value and exp > now:
+        if u.status == BloodUnitStatus.AVAILABLE.value and exp > now and not u.recall_blocked and u.tti_screening_status=="cleared":
+            try:
+                loop.assert_unit_usable(u,pol)
+            except (ConflictError,ValidationError):
+                continue
             buckets[key]["available_units"] += 1
             total_available += 1
             if exp <= soon:
@@ -1242,6 +1243,9 @@ def find_eligible_donors_for_shortage(
     product_type: str | None = None,
     target_blood_type: BloodType | str | None = None,
 ) -> dict:
+    from app.modules.blood_bank.services import closed_loop as loop
+    from app.modules.blood_bank import policy as bp
+    pol=loop.policy_for(clinic_id)
     _positive_id(clinic_id, "clinic_id")
     now = _utcnow()
 
@@ -1264,7 +1268,6 @@ def find_eligible_donors_for_shortage(
         )
         emergency_mode = (
             order.compatibility_status == "emergency_release"
-            or resolved_blood == BloodType.UNKNOWN.value
         )
     else:
         if product_type is None or target_blood_type is None:
@@ -1273,13 +1276,9 @@ def find_eligible_donors_for_shortage(
             )
         resolved_product = _normalize_product_type(product_type)
         resolved_blood = _normalize_blood_type(target_blood_type, allow_unknown=True)
-        emergency_mode = resolved_blood == BloodType.UNKNOWN.value
+        emergency_mode = False
 
-    compatible_types = compatible_donor_blood_types(
-        resolved_blood,
-        resolved_product,
-        emergency_release=emergency_mode,
-    )
+    compatible_types=list(loop.validate(bp.candidate_groups,pol,resolved_product,resolved_blood,emergency=emergency_mode))
 
     available_units = db.session.execute(
         select(BloodUnit).where(
@@ -1291,7 +1290,13 @@ def find_eligible_donors_for_shortage(
             BloodUnit.expires_at > now,
         )
     ).scalars().all()
-    avail_count = len(available_units)
+    avail_count=0
+    for u in available_units:
+        try:
+            loop.assert_unit_usable(u,pol)
+        except (ConflictError,ValidationError):
+            continue
+        avail_count+=1
 
     threshold = db.session.execute(
         select(BloodStockThreshold).where(
@@ -1300,7 +1305,7 @@ def find_eligible_donors_for_shortage(
             BloodStockThreshold.blood_type == resolved_blood,
         )
     ).scalar_one_or_none()
-    needed = order.units_requested if order is not None else (
+    needed = order.units_requested-order.units_issued if order is not None else (
         threshold.minimum_units if threshold is not None else 1
     )
     shortage = avail_count < needed
@@ -1321,7 +1326,7 @@ def find_eligible_donors_for_shortage(
     eligible_matches = []
     for d in donors:
         ok, _ = _donor_is_eligible_now(d, now)
-        if ok:
+        if ok and shortage and d.consent_reference and d.cooldown_days>=loop.validate(bp.positive_int,pol.get("minimum_cooldown_days"),"approved minimum cooldown"):
             # Strict PHI isolation: never include patient identity/order diagnosis.
             eligible_matches.append({
                 "donor_id": d.id,
@@ -1357,79 +1362,7 @@ def reserve_units_for_order(
     recipient_blood_type: str,
     emergency_release: bool,
 ) -> list[BloodUnit]:
-    if not blood_unit_ids:
-        raise ValidationError("blood_unit_ids cannot be empty")
-    unique_ids = list(dict.fromkeys(blood_unit_ids))
-    if len(unique_ids) != len(blood_unit_ids):
-        raise ValidationError("Duplicate blood_unit_ids are not allowed")
-    if len(unique_ids) > order.units_requested:
-        raise ValidationError("Cannot reserve more units than units_requested")
-
-    now = _utcnow()
-    units = list(
-        db.session.execute(
-            select(BloodUnit)
-            .where(
-                BloodUnit.clinic_id == order.clinic_id,
-                BloodUnit.id.in_(unique_ids),
-            )
-            .order_by(BloodUnit.id.asc())
-            .with_for_update()
-        ).scalars().all()
-    )
-    if len(units) != len(unique_ids):
-        raise NotFoundError("One or more blood units were not found in clinic")
-
-    for unit in units:
-        if unit.tti_screening_status != TtiScreeningStatus.CLEARED.value:
-            raise ConflictError(
-                f"Blood unit {unit.unit_barcode} has not passed TTI screening"
-            )
-        if _as_utc_naive(unit.expires_at) <= now:
-            unit.status = BloodUnitStatus.EXPIRED.value
-            unit.version += 1
-            raise ConflictError(f"Blood unit {unit.unit_barcode} is expired")
-        if unit.status != BloodUnitStatus.AVAILABLE.value:
-            raise ConflictError(
-                f"Blood unit {unit.unit_barcode} is not available (status={unit.status})"
-            )
-        if unit.product_type != order.product_type:
-            raise ValidationError(
-                f"Blood unit {unit.unit_barcode} product_type ({unit.product_type}) "
-                f"does not match order ({order.product_type})"
-            )
-        if not is_blood_unit_compatible(
-            unit_blood_type=unit.blood_type,
-            recipient_blood_type=recipient_blood_type,
-            product_type=order.product_type,
-            emergency_release=emergency_release,
-        ):
-            raise ConflictError(
-                f"Blood unit {unit.unit_barcode} ({unit.blood_type}) is incompatible "
-                f"with patient blood type ({recipient_blood_type})"
-            )
-
-    for unit in units:
-        unit.status = BloodUnitStatus.RESERVED.value
-        unit.reserved_for_order_id = order.id
-        unit.reserved_by_staff_id = actor.id
-        unit.reserved_at = now
-        unit.version += 1
-        _audit(
-            actor=actor,
-            action=AuditAction.STATUS_CHANGE,
-            entity_type="BloodUnit",
-            entity_id=unit.id,
-            description="Reserved blood unit for order",
-            old_value={"status": BloodUnitStatus.AVAILABLE.value},
-            new_value={
-                "status": unit.status,
-                "reserved_for_order_id": order.id,
-                "version": unit.version,
-            },
-        )
-    db.session.flush()
-    return units
+    raise ConflictError("Use the integrated order-specific component evidence workflow")
 
 
 def issue_reserved_units_for_order(
@@ -1438,77 +1371,7 @@ def issue_reserved_units_for_order(
     actor: Staff,
     blood_unit_ids: list[int] | None = None,
 ) -> list[BloodUnit]:
-    reserved = list(
-        db.session.execute(
-            select(BloodUnit)
-            .where(
-                BloodUnit.clinic_id == order.clinic_id,
-                BloodUnit.reserved_for_order_id == order.id,
-                BloodUnit.status == BloodUnitStatus.RESERVED.value,
-            )
-            .order_by(BloodUnit.id.asc())
-            .with_for_update()
-        ).scalars().all()
-    )
-    if not reserved and not blood_unit_ids:
-        return []
-
-    if blood_unit_ids is not None:
-        unique_ids = list(dict.fromkeys(blood_unit_ids))
-        if len(unique_ids) != len(blood_unit_ids):
-            raise ValidationError("Duplicate blood_unit_ids are not allowed")
-        reserved_by_id = {u.id: u for u in reserved}
-        missing = [uid for uid in unique_ids if uid not in reserved_by_id]
-        if missing:
-            raise ConflictError(
-                f"Blood units {missing} are not reserved for order {order.id}"
-            )
-        selected = [reserved_by_id[uid] for uid in unique_ids]
-        unselected = [u for u in reserved if u.id not in set(unique_ids)]
-    else:
-        selected = reserved
-        unselected = []
-
-    now = _utcnow()
-    for unit in selected:
-        if unit.tti_screening_status != TtiScreeningStatus.CLEARED.value:
-            raise ConflictError(
-                f"Blood unit {unit.unit_barcode} has not passed TTI screening"
-            )
-        if _as_utc_naive(unit.expires_at) <= now:
-            unit.status = BloodUnitStatus.EXPIRED.value
-            unit.reserved_for_order_id = None
-            unit.version += 1
-            raise ConflictError(f"Blood unit {unit.unit_barcode} is expired")
-        unit.status = BloodUnitStatus.ISSUED.value
-        unit.issued_to_order_id = order.id
-        unit.issued_by_staff_id = actor.id
-        unit.issued_at = now
-        unit.reserved_for_order_id = None
-        unit.version += 1
-        _audit(
-            actor=actor,
-            action=AuditAction.STATUS_CHANGE,
-            entity_type="BloodUnit",
-            entity_id=unit.id,
-            description="Issued blood unit for order",
-            old_value={"status": BloodUnitStatus.RESERVED.value},
-            new_value={
-                "status": unit.status,
-                "issued_to_order_id": order.id,
-                "version": unit.version,
-            },
-        )
-
-    for unit in unselected:
-        unit.status = BloodUnitStatus.AVAILABLE.value
-        unit.reserved_for_order_id = None
-        unit.reserved_by_staff_id = None
-        unit.reserved_at = None
-        unit.version += 1
-
-    db.session.flush()
-    return selected
+    raise ConflictError("Use the integrated order-specific component evidence workflow")
 
 
 def release_reserved_units_for_order(

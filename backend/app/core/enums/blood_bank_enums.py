@@ -11,6 +11,10 @@ class BloodUnitStatus(str, Enum):
     AVAILABLE = "available"
     RESERVED = "reserved"
     ISSUED = "issued"
+    ADMINISTRATION_STARTED = "administration_started"
+    ADMINISTRATION_STOPPED = "administration_stopped"
+    RETURNED_QUARANTINE = "returned_quarantine"
+    RECALLED = "recalled"
     TRANSFUSED = "transfused"
     DISCARDED = "discarded"
     EXPIRED = "expired"
@@ -27,6 +31,7 @@ class DonorDeferralStatus(str, Enum):
     ELIGIBLE = "eligible"
     TEMPORARY_DEFERRAL = "temporary_deferral"
     PERMANENT_DEFERRAL = "permanent_deferral"
+    REVIEW_REQUIRED = "review_required"
 
 
 class DonationStatus(str, Enum):

@@ -7,6 +7,12 @@ import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/dashboard/data/dashboard_remote_data_source.dart';
 import 'package:clinic_system_pro/features/dashboard/presentation/dashboard_overview_panel.dart';
+import 'package:clinic_system_pro/features/home/presentation/windows_workstation_shortcuts.dart';
+import 'package:clinic_system_pro/features/home/presentation/wd04_clinical_workflow_hub.dart';
+import 'package:clinic_system_pro/features/administration/presentation/wd05_administration_hub.dart';
+import 'package:clinic_system_pro/features/coordination/presentation/wd06_coordination_hub.dart';
+import 'package:clinic_system_pro/features/hie/data/hie_remote_data_source.dart';
+import 'package:clinic_system_pro/features/unified_search/data/search_source.dart';
 
 /// Navigation suggestions, never authorization grants. The backend enforces
 /// identity, clinic and role for every requested resource.
@@ -28,6 +34,24 @@ const _clinicalRoles = <String>{
   'emt',
 };
 
+const _notificationRoles = <String>{
+  'super_admin',
+  'admin',
+  'doctor',
+  'nurse',
+  'patient',
+  'pharmacist',
+  'lab_technician',
+  'receptionist',
+  'accountant',
+  'paramedic',
+  'emt',
+  'driver',
+  'ambulance_dispatcher',
+  'ambulance_coordinator',
+  'other',
+};
+
 const _patientDirectoryRoles = <String>{
   'admin',
   'doctor',
@@ -44,6 +68,7 @@ const _patientDirectoryRoles = <String>{
 List<HomeDestination> homeDestinationsFor({
   required String role,
   required int? clinicContextId,
+  bool deviceRegistrationConfigured = false,
 }) {
   final normalizedRole = role.trim().toLowerCase();
   final destinations = <HomeDestination>[
@@ -54,7 +79,111 @@ List<HomeDestination> homeDestinationsFor({
       Icons.monitor_heart_outlined,
     ),
   ];
+  // S14: Show the patient-owned portal after any verified Patient login.
+  // This is a navigation suggestion, NOT a grant of enrollment or PHI access.
+  // Flask resolves and authorizes the actual patient and clinic on every read.
+  if (normalizedRole == 'patient') {
+    destinations.insert(0, const HomeDestination(
+      'patient_portal', 'My care', '/patient-portal', Icons.favorite_outline,
+    ));
+  }
 
+  // P24E: account-owned device management works without a push SDK or clinic.
+  // This is navigation only; the authenticated backend remains authoritative.
+  if (normalizedRole != 'super_admin' &&
+      _notificationRoles.contains(normalizedRole)) {
+    destinations.insert(
+      0,
+      const HomeDestination(
+        'device_management',
+        'My devices',
+        '/devices',
+        Icons.devices_outlined,
+      ),
+    );
+  }
+  // P24D: Android-only opt-in registration. Super admin is not authorized
+  // by the existing backend device routes. This is navigation, not a grant.
+  if (deviceRegistrationConfigured &&
+      clinicContextId != null &&
+      clinicContextId > 0 &&
+      normalizedRole != 'super_admin' &&
+      _notificationRoles.contains(normalizedRole)) {
+    destinations.insert(
+      0,
+      const HomeDestination(
+        'device_registration',
+        'Register push notifications',
+        '/devices/register',
+        Icons.phonelink_setup_outlined,
+      ),
+    );
+  }
+  // P24A: a selected clinic is mandatory, including for super admin.
+  // Home navigation is not a backend authorization grant.
+  if (clinicContextId != null &&
+      clinicContextId > 0 &&
+      _notificationRoles.contains(normalizedRole)) {
+    destinations.insert(
+      0,
+      const HomeDestination(
+        'notifications',
+        'Notifications',
+        '/notifications',
+        Icons.notifications_outlined,
+      ),
+    );
+  }
+  // P23I.S09 exposes navigation only; all billing/transport authority
+  // is rechecked by the backend and source-bound session guards.
+  if (clinicContextId != null &&
+      clinicContextId > 0 &&
+      normalizedRole == 'admin') {
+    destinations.insert(
+      0,
+      const HomeDestination(
+        'billing',
+        'Billing & invoices',
+        '/billing',
+        Icons.receipt_long_outlined,
+      ),
+    );
+  }
+  if (clinicContextId != null &&
+      clinicContextId > 0 &&
+      const <String>{
+        'admin',
+        'ambulance_coordinator',
+        'ambulance_dispatcher',
+        'driver',
+        'paramedic',
+        'emt',
+      }.contains(normalizedRole)) {
+    destinations.insert(
+      0,
+      const HomeDestination(
+        'ambulance',
+        'Ambulance & trips',
+        '/ambulance',
+        Icons.emergency_outlined,
+      ),
+    );
+  }
+  // P23H.S06A inventory entry is visible only to authorized pharmacy roles
+  // with a selected clinic. Backend RBAC and session guards remain binding.
+  if (clinicContextId != null &&
+      clinicContextId > 0 &&
+      const <String>{'admin', 'pharmacist'}.contains(normalizedRole)) {
+    destinations.insert(
+      0,
+      const HomeDestination(
+        'pharmacy_inventory',
+        'Pharmacy stock',
+        '/pharmacy/stock',
+        Icons.inventory_2_outlined,
+      ),
+    );
+  }
   // The backend exposes patient/staff-scoped appointments, not a global list.
   // Only the four appointment roles with an active clinic see this entry.
   if (clinicContextId != null &&
@@ -77,7 +206,7 @@ List<HomeDestination> homeDestinationsFor({
   }
   if (clinicContextId != null &&
       clinicContextId > 0 &&
-      const <String>{'admin', 'doctor', 'nurse'}.contains(normalizedRole)) {
+      const <String>{'doctor', 'nurse'}.contains(normalizedRole)) {
     destinations.insert(
       0,
       const HomeDestination(
@@ -90,7 +219,7 @@ List<HomeDestination> homeDestinationsFor({
   }
   if (clinicContextId != null &&
       clinicContextId > 0 &&
-      const <String>{'admin', 'doctor', 'nurse'}.contains(normalizedRole)) {
+      const <String>{'doctor', 'nurse'}.contains(normalizedRole)) {
     destinations.insert(
       0,
       const HomeDestination(
@@ -98,6 +227,72 @@ List<HomeDestination> homeDestinationsFor({
         'Clinical orders',
         '/clinical-orders',
         Icons.medical_services_outlined,
+      ),
+    );
+  }
+  // Server-authorized ward status is read-only in P23E.B.
+  if (clinicContextId != null &&
+      clinicContextId > 0 &&
+      const <String>{
+        'admin',
+        'doctor',
+        'nurse',
+        'receptionist',
+      }.contains(normalizedRole)) {
+    destinations.insert(
+      0,
+      const HomeDestination(
+        'wards',
+        'Wards & beds',
+        '/wards',
+        Icons.bed_outlined,
+      ),
+    );
+  }
+  // P25: only appointment-create staff roles have a verified durable queue.
+  // This navigation is not backend authorization.
+  if (clinicContextId != null &&
+      clinicContextId > 0 &&
+      const <String>{
+        'admin',
+        'doctor',
+        'nurse',
+        'receptionist',
+      }.contains(normalizedRole)) {
+    destinations.insert(
+      0,
+      const HomeDestination(
+        'pending_work',
+        'Pending Work',
+        '/pending-work',
+        Icons.pending_actions_outlined,
+      ),
+    );
+  }
+  // P24H: a selected clinic is required to display feedback navigation.
+  // This link never grants server feedback visibility or management roles.
+  if (clinicContextId != null && clinicContextId > 0) {
+    destinations.insert(
+      0,
+      const HomeDestination(
+        'feedback',
+        'Feedback',
+        '/feedback',
+        Icons.rate_review_outlined,
+      ),
+    );
+  }
+  // CHAT-F: navigation suggestion only; the backend authorizes every read.
+  if (clinicContextId != null &&
+      clinicContextId > 0 &&
+      const <String>{'admin', 'doctor', 'nurse'}.contains(normalizedRole)) {
+    destinations.insert(
+      0,
+      const HomeDestination(
+        'chat',
+        'Clinic messages',
+        '/chat',
+        Icons.forum_outlined,
       ),
     );
   }
@@ -113,24 +308,6 @@ List<HomeDestination> homeDestinationsFor({
         'Blood-product verification',
         '/clinical-orders/blood-products',
         Icons.bloodtype_outlined,
-      ),
-    );
-  }
-  if (clinicContextId != null &&
-      clinicContextId > 0 &&
-      const <String>{
-        'admin',
-        'doctor',
-        'nurse',
-        'lab_technician',
-        'pharmacist',
-      }.contains(normalizedRole)) {
-    destinations.add(
-      const HomeDestination(
-        'hie',
-        'HIE / FHIR',
-        '/hie',
-        Icons.hub_outlined,
       ),
     );
   }
@@ -173,18 +350,195 @@ List<HomeDestination> homeDestinationsFor({
     );
   }
 
+  // GAP-AI: navigation only. The online-only source and backend recheck
+  // current tenant, selected clinic and clinical role before the POST.
+  if (clinicContextId != null &&
+      clinicContextId > 0 &&
+      const <String>{
+        'admin',
+        'doctor',
+        'nurse',
+        'pharmacist',
+        'lab_technician',
+      }.contains(normalizedRole)) {
+    destinations.insert(
+      0,
+      const HomeDestination(
+        'clinical_ai',
+        'Clinical AI assistance',
+        '/clinical-ai',
+        Icons.psychology_alt_outlined,
+      ),
+    );
+  }
+  // RAD7: shared hospital printing suggestions, NEVER backend print grants.
+  // RAD6_PRINTING_ENABLED remains false until a separate clinical approval.
+  if (clinicContextId != null &&
+      clinicContextId > 0 &&
+      const <String>{
+        'admin',
+        'accountant',
+        'receptionist',
+        'doctor',
+        'lab_technician',
+      }.contains(normalizedRole)) {
+    destinations.insert(
+      0,
+      const HomeDestination(
+        'printing',
+        'Document printing (pending approval)',
+        '/printing',
+        Icons.print_disabled_outlined,
+      ),
+    );
+  }
+  // RAD7 RIS only permits the original ordering doctor on the server.
+  if (clinicContextId != null &&
+      clinicContextId > 0 &&
+      normalizedRole == 'doctor') {
+    destinations.insert(
+      0,
+      const HomeDestination(
+        'radiology',
+        'Radiology planning',
+        '/radiology',
+        Icons.medical_services_outlined,
+      ),
+    );
+  }
+  // Surgery A: navigation only; CE1 checks selected clinic, role and assignment.
+  if (clinicContextId != null &&
+      clinicContextId > 0 &&
+      const <String>{
+        'super_admin',
+        'admin',
+        'doctor',
+        'nurse',
+      }.contains(normalizedRole)) {
+    destinations.insert(
+      0,
+      const HomeDestination(
+        'surgery',
+        'Surgery worklist',
+        '/surgery',
+        Icons.medical_services_outlined,
+      ),
+    );
+  }
+  // WD04: group existing advanced clinical routes behind one staff-only
+  // suggestion. Backend and current session remain authoritative.
+  if (wd04ClinicalWorkflowLinks(
+    role: normalizedRole,
+    clinicContextId: clinicContextId,
+  ).isNotEmpty) {
+    destinations.add(
+      const HomeDestination(
+        'clinical_workflows',
+        'Clinical workflows',
+        '/clinical-workflows',
+        Icons.medical_services_outlined,
+      ),
+    );
+  }
+  // WD05: append administration after established P22/WD04 navigation.
+  // The server, never this suggestion, grants administrative authority.
+  if (wd05AdministrationLinks(
+    role: normalizedRole,
+    clinicContextId: clinicContextId,
+  ).isNotEmpty) {
+    destinations.add(
+      const HomeDestination(
+        'administration',
+        'Hospital administration',
+        '/administration',
+        Icons.business_outlined,
+      ),
+    );
+  }
+  // WD06: one role-aware coordination shortcut, no second queue or metrics.
+  if (wd06CoordinationLinks(
+    role: normalizedRole,
+    clinicContextId: clinicContextId,
+  ).isNotEmpty) {
+    destinations.add(
+      const HomeDestination(
+        'coordination',
+        'Coordination and resilience',
+        '/coordination',
+        Icons.hub_outlined,
+      ),
+    );
+  }
+  // S15: Personal patient workspaces are independent navigation suggestions.
+  // The existing patient-owned backend, never this list, grants data access.
+  if (normalizedRole == 'patient') {
+    final careIndex = destinations.indexWhere(
+      (destination) => destination.id == 'patient_portal',
+    );
+    if (careIndex >= 0) {
+      destinations.insertAll(careIndex + 1, const <HomeDestination>[
+        HomeDestination('patient_appointments', 'My appointments',
+            '/patient-care/appointments', Icons.event_note_outlined),
+        HomeDestination('patient_prescriptions', 'My prescriptions',
+            '/patient-care/prescriptions', Icons.medication_outlined),
+        HomeDestination('patient_billing', 'Billing & invoices',
+            '/patient-care/billing', Icons.receipt_long_outlined),
+        HomeDestination('patient_messages', 'My care messages',
+            '/patient-care/messages', Icons.chat_bubble_outline),
+      ]);
+    }
+  }
+  // Append HIE without displacing established navigation destinations.
+  // The shared HIE source and backend still recheck session and authority.
+  if (clinicContextId != null &&
+      clinicContextId > 0 &&
+      hieViewRoles.contains(normalizedRole)) {
+    destinations.add(
+      const HomeDestination(
+        'hie',
+        'Health information exchange',
+        '/hie',
+        Icons.hub_outlined,
+      ),
+    );
+  }
+  // Staged RAD-C suggestions; backend remains authoritative. Keep LAB release last.
+  if ((clinicContextId ?? 0) > 0) {
+    if (normalizedRole == 'doctor') {
+      destinations.add(const HomeDestination('radc_staged', 'Staged radiology',
+        '/radiology-staged', Icons.medical_services_outlined));
+    } else if (normalizedRole == 'patient') {
+      destinations.add(const HomeDestination('radc_staged', 'My staged radiology copies',
+        '/patient-radiology-copies', Icons.description_outlined));
+    }
+  }
+  // Append to preserve all existing card positions.
+  if ((clinicContextId ?? 0) > 0) {
+    if (normalizedRole == 'patient') {
+      destinations.add(const HomeDestination('lab_release', 'My Lab Results',
+        '/patient-lab-results', Icons.science_outlined));
+    } else if (const {'doctor', 'lab_technician'}.contains(normalizedRole)) {
+      destinations.add(const HomeDestination('lab_release', 'Laboratory release',
+        '/lab-release', Icons.science_outlined));
+    }
+  }
+  if (clinicContextId != null && clinicContextId > 0) {
+    if (const {'admin', 'doctor', 'nurse', 'lab_technician'}.contains(normalizedRole)) {
+      destinations.add(const HomeDestination('blood_bank', 'Blood Bank', '/blood-bank', Icons.bloodtype_outlined));
+    } else if (normalizedRole == 'patient') {
+      destinations.add(const HomeDestination('my_transfusions', 'My transfusions', '/blood-bank', Icons.bloodtype_outlined));
+    }
+  }
   return List<HomeDestination>.unmodifiable(destinations);
 }
 
 String _dashboardFamily(String role) => switch (role.trim().toLowerCase()) {
   'super_admin' => 'System administration',
   'admin' => 'Clinic management',
-  'doctor' ||
-  'nurse' ||
-  'pharmacist' ||
-  'lab_technician' ||
-  'paramedic' ||
-  'emt' => 'Clinical workspace',
+  'doctor' || 'nurse' => 'Clinical workspace',
+  'pharmacist' => 'Pharmacy workspace',
+  'lab_technician' => 'Laboratory workspace',
+  'paramedic' || 'emt' => 'Emergency response workspace',
   'receptionist' ||
   'driver' ||
   'ambulance_dispatcher' ||
@@ -204,12 +558,16 @@ class AuthenticatedHomeScreen extends StatefulWidget {
     this.dashboardDataSource,
     this.statusStripBuilder,
     this.sessionNavigationGuard,
+    this.deviceRegistrationConfigured = false,
+    this.unifiedSearchConfigured = false,
   });
 
   final Future<AuthSessionState> Function() loadSession;
   final DashboardRemoteDataSource? dashboardDataSource;
   final Widget Function()? statusStripBuilder;
   final SessionNavigationGuard? sessionNavigationGuard;
+  final bool deviceRegistrationConfigured;
+  final bool unifiedSearchConfigured;
 
   @override
   State<AuthenticatedHomeScreen> createState() =>
@@ -219,6 +577,7 @@ class AuthenticatedHomeScreen extends StatefulWidget {
 class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
   String? _role;
   int? _clinicId;
+  bool _tenantBound = false;
   bool _loading = true;
   int _generation = 0;
 
@@ -254,6 +613,7 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
     _generation++;
     _role = null;
     _clinicId = null;
+    _tenantBound = false;
     super.dispose();
   }
 
@@ -268,6 +628,7 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
     setState(() {
       _role = null;
       _clinicId = null;
+      _tenantBound = false;
       _loading = false;
     });
   }
@@ -280,6 +641,7 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
     setState(() {
       _role = null;
       _clinicId = null;
+      _tenantBound = false;
       _loading = true;
     });
 
@@ -306,6 +668,7 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
       setState(() {
         _role = state.session!.role;
         _clinicId = state.session!.clinicContextId;
+        _tenantBound = state.session!.tenantId?.isNotEmpty == true;
         _loading = false;
       });
     } on Object {
@@ -332,177 +695,228 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
     final role = _role;
     final destinations = role == null
         ? const <HomeDestination>[]
-        : homeDestinationsFor(role: role, clinicContextId: _clinicId);
+        : homeDestinationsFor(
+            role: role,
+            clinicContextId: _clinicId,
+            deviceRegistrationConfigured: widget.deviceRegistrationConfigured,
+          );
     final wideScreen = MediaQuery.sizeOf(context).width >= 850;
-    return Scaffold(
-      key: const ValueKey('p22-home-shell'),
-      appBar: AppBar(
-        title: const Text('Clinic System Pro'),
-        actions: [
-          IconButton(
-            key: const ValueKey('p22-s05-open-account-home'),
-            tooltip: 'Profile and clinic',
-            onPressed:
-                role == null ||
-                    widget.sessionNavigationGuard?.canAccessProtectedRoutes ==
-                        false
-                ? null
-                : () => context.push<void>('/account'),
-            icon: const Icon(Icons.person_outline),
-          ),
-          IconButton(
-            key: const ValueKey('p22-home-session-controls'),
-            tooltip: 'Session and sign out',
-            onPressed: () => context.go('/login?session=1'),
-            icon: const Icon(Icons.account_circle_outlined),
-          ),
-        ],
-      ),
-      drawer: wideScreen || destinations.isEmpty
+    final patientLinks = destinations.where(
+      (destination) => destination.id == 'patients',
+    );
+    return WindowsWorkstationShortcuts(
+      onPatients: patientLinks.isEmpty
           ? null
-          : Drawer(
-              child: SafeArea(
-                child: ListView(
-                  children: [
-                    const ListTile(title: Text('Navigate')),
-                    for (final destination in destinations)
-                      ListTile(
-                        key: ValueKey('p22-drawer-${destination.id}'),
-                        leading: Icon(destination.icon),
-                        title: Text(destination.label),
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          _openDestination(destination);
-                        },
-                      ),
-                  ],
+          : () => _openDestination(patientLinks.first),
+      child: Scaffold(
+        key: const ValueKey('p22-home-shell'),
+        appBar: AppBar(
+          title: const Text('Clinic System Pro'),
+          actions: [
+            if (widget.unifiedSearchConfigured && !_loading &&
+                _tenantBound && (_clinicId ?? 0) > 0 && role != null &&
+                searchRoles.contains(role.trim().toLowerCase()) &&
+                widget.sessionNavigationGuard?.canAccessProtectedRoutes == true)
+              IconButton(
+                key: const ValueKey('gap05-open-unified-search'),
+                tooltip: 'Unified search',
+                onPressed: () => context.push<void>('/unified-search'),
+                icon: const Icon(Icons.search),
+              ),
+            IconButton(
+              key: const ValueKey('p22-s05-open-account-home'),
+              tooltip: 'Profile and clinic',
+              onPressed:
+                  role == null ||
+                      widget.sessionNavigationGuard?.canAccessProtectedRoutes ==
+                          false
+                  ? null
+                  : () => context.push<void>('/account'),
+              icon: const Icon(Icons.person_outline),
+            ),
+            IconButton(
+              key: const ValueKey('p22-home-session-controls'),
+              tooltip: 'Session and sign out',
+              onPressed: () => context.go('/login?session=1'),
+              icon: const Icon(Icons.account_circle_outlined),
+            ),
+          ],
+        ),
+        drawer: wideScreen || destinations.isEmpty
+            ? null
+            : Drawer(
+                child: SafeArea(
+                  child: ListView(
+                    children: [
+                      const ListTile(title: Text('Navigate')),
+                      for (final destination in destinations)
+                        ListTile(
+                          key: ValueKey('p22-drawer-${destination.id}'),
+                          leading: Icon(destination.icon),
+                          title: Text(destination.label),
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            _openDestination(destination);
+                          },
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-      body: Column(
-        children: [
-          if (widget.statusStripBuilder != null) widget.statusStripBuilder!(),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final wide =
-                    constraints.maxWidth >= 850 && destinations.isNotEmpty;
-                return Row(
-                  children: [
-                    if (wide) ...[
-                      NavigationRail(
-                        selectedIndex: 0,
-                        labelType: NavigationRailLabelType.all,
-                        destinations: [
-                          const NavigationRailDestination(
-                            icon: Icon(Icons.home_outlined),
-                            label: Text('Home'),
-                          ),
-                          for (final destination in destinations)
-                            NavigationRailDestination(
-                              icon: Icon(destination.icon),
-                              label: Text(destination.label),
+        body: Column(
+          children: [
+            if (widget.statusStripBuilder != null) widget.statusStripBuilder!(),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide =
+                      constraints.maxWidth >= 850 && destinations.isNotEmpty;
+                  return Row(
+                    children: [
+                      if (wide) ...[
+                        NavigationRail(
+                          scrollable: true,
+                          selectedIndex: 0,
+                          labelType: NavigationRailLabelType.all,
+                          destinations: [
+                            const NavigationRailDestination(
+                              icon: Icon(Icons.home_outlined),
+                              label: Text('Home'),
                             ),
-                        ],
-                        onDestinationSelected: (index) {
-                          if (index > 0) {
-                            _openDestination(destinations[index - 1]);
-                          }
-                        },
-                      ),
-                      const VerticalDivider(width: 1),
-                    ],
-                    Expanded(
-                      child: _loading
-                          ? const Center(
-                              child: CircularProgressIndicator(
-                                key: ValueKey('p22-home-loading'),
+                            for (final destination in destinations)
+                              NavigationRailDestination(
+                                icon: Icon(destination.icon),
+                                label: Text(destination.label),
                               ),
-                            )
-                          : role == null
-                          ? const Center(
-                              child: Padding(
-                                padding: EdgeInsets.all(24),
-                                child: Text(
-                                  'Authenticated session unavailable. Return to sign in.',
-                                  key: ValueKey('p22-home-session-unavailable'),
+                          ],
+                          onDestinationSelected: (index) {
+                            if (index > 0) {
+                              _openDestination(destinations[index - 1]);
+                            }
+                          },
+                        ),
+                        const VerticalDivider(width: 1),
+                      ],
+                      Expanded(
+                        child: _loading
+                            ? const Center(
+                                child: CircularProgressIndicator(
+                                  key: ValueKey('p22-home-loading'),
                                 ),
-                              ),
-                            )
-                          : _overview(role, destinations),
-                    ),
-                  ],
-                );
-              },
+                              )
+                            : role == null
+                            ? const Center(
+                                child: Padding(
+                                  padding: EdgeInsets.all(24),
+                                  child: Text(
+                                    'Authenticated session unavailable. Return to sign in.',
+                                    key: ValueKey(
+                                      'p22-home-session-unavailable',
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : _overview(role, destinations, wide: wide),
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  Widget _overview(String role, List<HomeDestination> destinations) {
+  Widget _overview(
+    String role,
+    List<HomeDestination> destinations, {
+    required bool wide,
+  }) {
     final dashboard = widget.dashboardDataSource;
-    return SingleChildScrollView(
+    const authorityNotice = Text(
+      'Navigation suggestions are not access grants. The backend '
+      'verifies every request and can deny it.',
+      key: ValueKey('p22-home-server-authority'),
+    );
+    return ListView(
       key: const ValueKey('p22-home-overview'),
       padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            _dashboardFamily(role),
-            key: const ValueKey('p22-home-role-family'),
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 10),
-          if (dashboard == null)
-            const Text(
-              'Dashboard metrics will be loaded from the backend in P22.S03. '
-              'This home screen does not invent counts or clinical permissions.',
-            )
-          else
-            DashboardOverviewPanel(
-              key: ValueKey(
-                'p22-dashboard-${role.toLowerCase()}-${_clinicId ?? 'none'}',
-              ),
-              dataSource: dashboard,
-              expectedRole: role,
-              expectedClinicId: _clinicId,
-              sessionNavigationGuard: widget.sessionNavigationGuard,
-            ),
-          if (role.trim().toLowerCase() == 'super_admin' &&
-              (_clinicId == null || _clinicId! <= 0)) ...[
-            const SizedBox(height: 12),
-            const Text(
-              'Select a clinic context before accessing clinic-scoped alerts.',
-              key: ValueKey('p22-home-clinic-required'),
-            ),
-          ],
-          const SizedBox(height: 24),
-          Text(
-            'Available navigation',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          for (final destination in destinations) ...[
-            Card(
-              child: ListTile(
-                key: ValueKey('p22-home-${destination.id}'),
-                leading: Icon(destination.icon),
-                title: Text(destination.label),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openDestination(destination),
+      children: [
+        Text(
+          _dashboardFamily(role),
+          key: const ValueKey('p22-home-role-family'),
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
+        const SizedBox(height: 10),
+        if (role.trim().toLowerCase() == 'patient' &&
+            (_clinicId == null || _clinicId! <= 0))
+          const Card(
+            key: ValueKey('s14-patient-enrollment-notice'),
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'You are signed in, but this session has no verified clinic. '
+                'Open My care to check your enrollment status. Your clinic '
+                'must link your account to your clinical patient profile '
+                'before personal records and appointments can be accessed.',
               ),
             ),
-          ],
+          ),
+        if (role.trim().toLowerCase() == 'patient')
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: Text(
+              'In My care: appointments and booking requests, clinic '
+              'clinicians, prescriptions, and billing/invoices. '
+              'Your clinic backend verifies access and confirms bookings.',
+              key: ValueKey('s14-patient-features-summary'),
+            ),
+          ),
+        if (dashboard == null)
+          const Text(
+            'Dashboard metrics will be loaded from the backend in P22.S03. '
+            'This home screen does not invent counts or clinical permissions.',
+          )
+        else
+          DashboardOverviewPanel(
+            key: ValueKey(
+              'p22-dashboard-${role.toLowerCase()}-${_clinicId ?? 'none'}',
+            ),
+            dataSource: dashboard,
+            expectedRole: role,
+            expectedClinicId: _clinicId,
+            sessionNavigationGuard: widget.sessionNavigationGuard,
+          ),
+        if (role.trim().toLowerCase() == 'super_admin' &&
+            (_clinicId == null || _clinicId! <= 0)) ...[
           const SizedBox(height: 12),
           const Text(
-            'Navigation suggestions are not access grants. The backend '
-            'verifies every request and can deny it.',
-            key: ValueKey('p22-home-server-authority'),
+            'Select a clinic context before accessing clinic-scoped alerts.',
+            key: ValueKey('p22-home-clinic-required'),
           ),
         ],
-      ),
+        const SizedBox(height: 24),
+        Text(
+          'Available navigation',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 8),
+        if (wide) ...[authorityNotice, const SizedBox(height: 12)],
+        for (final destination in destinations) ...[
+          Card(
+            child: ListTile(
+              key: ValueKey('p22-home-${destination.id}'),
+              leading: Icon(destination.icon),
+              title: Text(destination.label),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _openDestination(destination),
+            ),
+          ),
+        ],
+        if (!wide) ...[const SizedBox(height: 12), authorityNotice],
+      ],
     );
   }
 }

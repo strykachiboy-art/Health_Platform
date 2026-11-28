@@ -23,8 +23,8 @@ from app.modules.patient.schemas.patient_allergy_schema import (
     PatientAllergyListQuerySchema,
     PatientAllergyListResponseSchema,
     PatientAllergyResponseSchema,
-    PatientAllergyStatusTransitionSchema,
-    PatientAllergyUpdateSchema,
+    PatientAllergyConditionalStatusSchema,
+    PatientAllergyConditionalUpdateSchema,
 )
 
 from app.modules.patient.schemas.patient_schema import (
@@ -155,9 +155,8 @@ def _get_patient_in_current_clinic(
         )
 
     if patient.clinic_id != clinic_id:
-        raise ValidationError(
-            "Patient does not belong to the authenticated user's clinic"
-        )
+        # Foreign and nonexistent patient IDs must be indistinguishable.
+        raise NotFoundError(f"Patient {patient_id} not found")
 
     return patient
 
@@ -208,7 +207,8 @@ def _validation_error_response(
         {
             "success": False,
             "error": "Validation failed",
-            "details": exc.errors(),
+            # Pydantic custom validators may carry exception objects in ctx.
+            "details": exc.errors(include_context=False),
         }
     ), 422
 
@@ -974,7 +974,6 @@ def get_latest_vitals_route(
 
 @patient_bp.post("/<int:patient_id>/vitals")
 @role_required(
-    Role.ADMIN,
     Role.DOCTOR,
     Role.NURSE,
 )
@@ -1128,7 +1127,6 @@ def get_patient_allergy_route(
     "/<int:patient_id>/allergies"
 )
 @role_required(
-    Role.ADMIN,
     Role.DOCTOR,
     Role.NURSE,
     Role.PHARMACIST,
@@ -1184,7 +1182,6 @@ def create_patient_allergy_route(
     "<int:allergy_id>"
 )
 @role_required(
-    Role.ADMIN,
     Role.DOCTOR,
     Role.NURSE,
     Role.PHARMACIST,
@@ -1200,7 +1197,7 @@ def update_patient_allergy_route(
         )
 
         data = _validate_payload(
-            PatientAllergyUpdateSchema
+            PatientAllergyConditionalUpdateSchema
         )
 
         user = _get_current_user()
@@ -1210,9 +1207,10 @@ def update_patient_allergy_route(
             patient_id=patient.id,
             allergy_id=allergy_id,
             data=data.model_dump(
-                exclude_unset=True
+                exclude_unset=True, exclude={"expected_updated_at"}
             ),
             actor_id=user.id,
+            expected_updated_at=data.expected_updated_at,
         )
 
         return jsonify(
@@ -1240,7 +1238,6 @@ def update_patient_allergy_route(
     "<int:allergy_id>/status"
 )
 @role_required(
-    Role.ADMIN,
     Role.DOCTOR,
     Role.NURSE,
     Role.PHARMACIST,
@@ -1256,7 +1253,7 @@ def transition_patient_allergy_status_route(
         )
 
         data = _validate_payload(
-            PatientAllergyStatusTransitionSchema
+            PatientAllergyConditionalStatusSchema
         )
 
         user = _get_current_user()
@@ -1271,6 +1268,7 @@ def transition_patient_allergy_status_route(
             ),
             reason=data.reason,
             actor_id=user.id,
+            expected_updated_at=data.expected_updated_at,
         )
 
         return jsonify(

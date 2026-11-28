@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_remote_data_source.dart';
@@ -250,6 +251,36 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
                 ),
                 const SizedBox(height: 16),
                 OutlinedButton.icon(
+                  key: const ValueKey('p24f-account-security'),
+                  onPressed:
+                      _changing ||
+                          widget
+                                  .sessionNavigationGuard
+                                  ?.canAccessProtectedRoutes ==
+                              false
+                      ? null
+                      : () => context.push<void>('/account/security'),
+                  icon: const Icon(Icons.security_outlined),
+                  label: const Text('Security and sessions'),
+                ),
+                if (session.role.trim().toUpperCase() != 'PATIENT') ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    key: const ValueKey('gapb-open-tenant-context'),
+                    onPressed:
+                        _changing ||
+                            widget
+                                    .sessionNavigationGuard
+                                    ?.canAccessProtectedRoutes ==
+                                false
+                        ? null
+                        : () => context.push<void>('/account/tenant'),
+                    icon: const Icon(Icons.business_outlined),
+                    label: const Text('Hospital and clinic access'),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
                   key: const ValueKey('p22-s05-account-sign-out'),
                   onPressed: _changing || widget.signOutCoordinator == null
                       ? null
@@ -257,6 +288,14 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
                   icon: const Icon(Icons.logout_outlined),
                   label: const Text('Sign out'),
                 ),
+                if (session.role.trim().toLowerCase() == 'doctor' && _profile != null)
+                  OutlinedButton.icon(
+                    key: const ValueKey('doctor-manage-own-profile'),
+                    onPressed: _changing || widget.sessionNavigationGuard?.canAccessProtectedRoutes != true
+                        ? null : () => context.push<void>('/account/doctor-profile'),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Manage own profile'),
+                  ),
                 if (!superAdmin) ...[
                   Text(
                     'Email: ${_profile?.email ?? 'Unavailable'}',
@@ -271,6 +310,11 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
                     'Assigned clinic: ${_profile?.assignedClinicName ?? 'Unavailable'}',
                     key: const ValueKey('p22-s05-profile-clinic'),
                   ),
+                  if (_profile?.clinicHoursStatus != null)
+                    Text(
+                      _profile!.clinicHoursStatus!.summary,
+                      key: const ValueKey('clinic-hours-02-profile-status'),
+                    ),
                 ] else ...[
                   const Text(
                     'The profile/me endpoint does not authorize super administrators. '

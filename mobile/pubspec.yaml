@@ -55,6 +55,18 @@ dependencies:
   drift: 2.35.2
   drift_flutter: 0.3.1
   google_sign_in: 7.2.0
+  socket_io_client: 3.1.6
+  # CHAT-F1/F2: device media, private upload and in-memory audio preview.
+  image_picker: 1.2.4
+  # P23F.S03.B: camera barcode capture only; does not administer medication.
+  mobile_scanner: 7.5.0
+  file_picker: 13.3.2
+  record: 7.1.2
+  just_audio: 0.10.6
+  uuid: 4.6.0
+  http_parser: ^4.1.2
+  firebase_core: ^5.1.0
+  firebase_messaging: ^17.0.1
 
 dev_dependencies:
   flutter_test:

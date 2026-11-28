@@ -192,6 +192,10 @@ def create_app(config_name=None):
 
     init_extensions(app)
 
+    # Provider registration is app-local and inert while reset MFA is disabled.
+    # Activation requires a deployed schema, enrolled factors and security sign-off.
+    register_super_admin_recovery_provider(app)
+
     register_security_headers(app)
 
     init_celery_metrics(celery)
@@ -204,6 +208,8 @@ def create_app(config_name=None):
     with app.app_context():
         from app import models_registry  # noqa: F401
         from app.modules.chat.realtime import chat_socket  # noqa: F401
+        from app.modules.hie.providers.fhir_r4_provider import register_fhir_r4_provider
+        register_fhir_r4_provider()
 
     # Register HIE providers so get_provider() resolves "fhir-r4" at runtime.
     from app.modules.hie.providers.fhir_r4_provider import register_fhir_r4_provider
@@ -216,6 +222,39 @@ def create_app(config_name=None):
     configure_trusted_proxy(app)
 
     return app
+
+
+def register_super_admin_recovery_provider(app: Flask) -> None:
+    """Bind the existing reset-factor contract to the real TOTP provider.
+
+    Disabled in every default environment, including tests. Enabling is a
+    backend deployment decision; this does not run any migration or DB read.
+    """
+    configured = app.config.get(
+        "AUTH_SUPER_ADMIN_PASSWORD_RESET_MFA_POLICY", "disabled"
+    )
+    if not isinstance(configured, str):
+        raise RuntimeError("Privileged recovery policy is invalid")
+    policy = configured.strip().lower()
+    if policy not in {"disabled", "if_enrolled", "required"}:
+        raise RuntimeError("Privileged recovery policy is invalid")
+    if policy == "disabled":
+        return
+
+    pepper = app.config.get("SUPER_ADMIN_MFA_RECOVERY_PEPPER")
+    if not isinstance(pepper, str) or len(pepper) < 32:
+        raise RuntimeError("Privileged recovery pepper is not configured")
+
+    from app.core.auth.user.services.recovery_factor_service import (
+        register_super_admin_recovery_factor_provider,
+    )
+    from app.core.auth.user.services.super_admin_mfa_provider import (
+        DatabaseSuperAdminRecoveryFactorProvider,
+    )
+
+    register_super_admin_recovery_factor_provider(
+        app, DatabaseSuperAdminRecoveryFactorProvider()
+    )
 
 
 def register_api_version_boundary(
@@ -296,6 +335,7 @@ def register_blueprints(app):
     from app.modules.hie.routes.hie_route import (
         hie_bp,
     )
+    from app.modules.hie.routes.fhir_export_route import fhir_export_bp
 
     from app.modules.hie.routes.fhir_export_route import (
         fhir_export_bp,
@@ -312,6 +352,11 @@ def register_blueprints(app):
     from app.modules.patient.routes.patient_route import (
         patient_bp,
     )
+    from app.modules.patient.problems.routes import problem_bp
+    from app.modules.patient.timeline.routes import clinical_timeline_bp
+    from app.modules.unified_search.routes import unified_search_bp
+    from app.modules.patient.routes.patient_portal_route import patient_portal_bp
+    from app.modules.patient.routes.patient_portal_services_route import patient_portal_services_bp
 
     from app.modules.pharmacy.routes.pharmacy_routes import (
         pharmacy_bp,
@@ -381,6 +426,18 @@ def register_blueprints(app):
         dashboard_bp,
     )
 
+    from app.modules.surgery.routes.surgery_http_routes import (
+        surgery_http_bp,
+    )
+
+    from app.modules.radiology.routes.ris_routes import (
+        radiology_bp,
+    )
+
+    from app.modules.printing.routes.printing_routes import (
+        printing_bp,
+    )
+
     from app.core.observability.operations_routes import (
         operations_bp,
     )
@@ -413,7 +470,10 @@ def register_blueprints(app):
         metrics_bp
     )
 
+    from app.modules.blood_bank.routes.blood_bank_routes import blood_bank_bp
+
     api_blueprints = (
+        blood_bank_bp,
         auth_bp,
         password_security_bp,
         vehicle_bp,
@@ -432,6 +492,11 @@ def register_blueprints(app):
         inventory_bp,
         lab_bp,
         patient_bp,
+        problem_bp,
+        clinical_timeline_bp,
+        unified_search_bp,
+        patient_portal_bp,
+        patient_portal_services_bp,
         prescription_bp,
         emar_bp,
         reports_bp,
@@ -449,6 +514,9 @@ def register_blueprints(app):
         access_control_bp,
         chat_bp,
         dashboard_bp,
+        surgery_http_bp,
+        radiology_bp,
+        printing_bp,
         operations_bp,
         failure_dashboard_bp,
         emergency_access_bp,
