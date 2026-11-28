@@ -11,11 +11,6 @@ import json
 import os
 import re
 import unicodedata
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.pdfgen import canvas
-from reportlab.lib.colors import HexColor
-from reportlab.lib.utils import ImageReader
 from .print_policy import PrintDenied, PrintDocument, build_document, ordered_test_rows
 
 W, H = 595.2756, 841.8898
@@ -43,6 +38,11 @@ def _font_options():
 
 
 def faces_for(text):
+    try:
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+    except ImportError:
+        raise PrintDenied('ReportLab library unavailable')
     for c in text:
         if c in '\n\t': continue
         if ord(c)>0xffff or unicodedata.category(c)[0] in ('C','M') or unicodedata.bidirectional(c) in ('R','AL','AN'):
@@ -289,6 +289,12 @@ def make_plan(doc,branding):
 
 def paint_reportlab(plan,faces,branding):
     """Exact coordinates, not a second template engine."""
+    try:
+        from reportlab.pdfgen import canvas
+        from reportlab.lib.colors import HexColor
+        from reportlab.lib.utils import ImageReader
+    except ImportError:
+        raise PrintDenied('ReportLab library unavailable')
     out=BytesIO();c=canvas.Canvas(out,pagesize=(W,H),pageCompression=1)
     c.setTitle('Controlled document copy')
     image=ImageReader(BytesIO(branding.png())) if branding.rgb is not None else None

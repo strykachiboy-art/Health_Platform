@@ -17,6 +17,7 @@ _ALLOWED = {
     'released_lab_result': frozenset(('PATIENT',)),
     'staged_radiology_copy': frozenset(('PATIENT',)),
     'radiology_draft': frozenset(('DOCTOR',)),
+    'payroll_payslip': frozenset(('ADMIN', 'SUPER_ADMIN', 'ACCOUNTANT', 'STAFF')),
 }
 _WATERMARK = {
     'invoice': 'BILLING DOCUMENT COPY - NOT A PAYMENT RECEIPT',
@@ -25,6 +26,7 @@ _WATERMARK = {
     'released_lab_result': 'PATIENT COPY OF RELEASED LAB REPORT - NOT A SIGNED ORIGINAL',
     'radiology_draft': 'UNSIGNED WORKING NOTE - NOT FOR DIAGNOSIS OR CHART RELEASE',
     'staged_radiology_copy': 'SYNTHETIC TEST COPY - NOT FOR DIAGNOSIS OR CHART RELEASE',
+    'payroll_payslip': 'OFFICIAL SALARY PAYSLIP - CONFIDENTIAL COMPENSATION RECORD',
 }
 _FIELDS = {
     'invoice': ('invoice_number', 'patient_id', 'status', 'currency', 'total_amount', 'amount_paid'),
@@ -33,6 +35,7 @@ _FIELDS = {
     'released_lab_result': ('patient_id','verified_at','completed_at','released_at','report_text'),
     'staged_radiology_copy': ('patient_id','released_at','report_text'),
     'radiology_draft': ('imaging_order_id', 'accession_number', 'report_revision', 'report_text'),
+    'payroll_payslip': ('staff_id', 'pay_period_start', 'pay_period_end', 'base_salary', 'bonuses', 'deductions', 'net_pay', 'status', 'paid_at', 'payment_method', 'transaction_reference'),
 }
 _ENRICHED = {
     'invoice': ('patient_name', 'created_date'),
@@ -41,6 +44,7 @@ _ENRICHED = {
     'radiology_draft': ('patient_name', 'modality', 'body_part', 'report_author', 'signature_status'),
     'released_lab_result': ('patient_name',),
     'staged_radiology_copy': ('patient_name', 'modality', 'body_part', 'report_author', 'signature_status'),
+    'payroll_payslip': ('employee_name', 'employee_role', 'department_name', 'bank_name', 'account_number'),
 }
 
 
@@ -62,7 +66,7 @@ def ordered_test_rows(raw):
     return rows
 
 
-_MAX_TEXT = {'invoice': 300, 'appointment': 300, 'lab_order': 300, 'radiology_draft': 12000, 'released_lab_result': 12000, 'staged_radiology_copy': 12000}
+_MAX_TEXT = {'invoice': 300, 'appointment': 300, 'lab_order': 300, 'radiology_draft': 12000, 'released_lab_result': 12000, 'staged_radiology_copy': 12000, 'payroll_payslip': 1000}
 
 class PrintDenied(ValueError):
     """Deliberately generic authorization/validation denial, safe for 404 response."""
@@ -110,9 +114,24 @@ def authorize(*, kind: str, actor_clinic_id: int, record_clinic_id: int,
         raise PrintDenied('Print unavailable')
     if actor_role not in _ALLOWED[kind]:
         raise PrintDenied('Print unavailable')
-    if kind in ('radiology_draft',) or (kind == 'appointment' and actor_role == 'DOCTOR'):
+    if kind in ('radiology_draft',) or (kind == 'appointment' and actor_role == 'DOCTOR') or (kind == 'payroll_payslip' and actor_role == 'STAFF'):
         if (_positive(actor_staff_id) != _positive(owner_staff_id)):
             raise PrintDenied('Print unavailable')
+
+
+def _validate_payroll_extension(source):
+    import re
+    from decimal import Decimal
+    def amount(value):
+        if not isinstance(value, str) or re.fullmatch(r'[0-9]{1,8}\.[0-9]{2}', value) is None:
+            raise PrintDenied('Invalid payroll amount')
+        return Decimal(value)
+    base = amount(source['base_salary'])
+    bonuses = amount(source['bonuses'])
+    deductions = amount(source['deductions'])
+    net = amount(source['net_pay'])
+    if net != base + bonuses - deductions:
+        raise PrintDenied('Invalid payroll net pay math')
 
 
 def _validate_invoice_extension(source):
@@ -166,6 +185,8 @@ def build_document(*, kind: str, clinic_id: int, record_id: int,
         raise PrintDenied('Unexpected or missing source fields')
     if 'invoice_items' in names:
         _validate_invoice_extension(source)
+    if kind == 'payroll_payslip':
+        _validate_payroll_extension(source)
     if 'ordered_tests' in names:
         ordered_test_rows(source['ordered_tests'])
     if 'signature_status' in names and source['signature_status'] != 'Unsigned controlled copy':
