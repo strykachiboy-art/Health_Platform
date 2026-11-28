@@ -60,7 +60,7 @@ def audit(session, actor, action, event):
 
 def wire(session, member):
     # Never present an accepted invitation or open control session as media connected.
-    return {'id':session.id, 'conversation_id':session.conversation_id, 'clinic_id':session.clinic_id,
+    payload = {'id':session.id, 'conversation_id':session.conversation_id, 'clinic_id':session.clinic_id,
             'creator_id':session.creator_id, 'kind':session.kind, 'media_kind':session.media_kind,
             'status':session.status, 'version':session.version, 'agenda':session.agenda,
             'scheduled_at':session.scheduled_at, 'offset_minutes':session.offset_minutes,
@@ -68,18 +68,41 @@ def wire(session, member):
             'ring_deadline':session.ring_deadline, 'ended_at':session.ended_at,
             'my_status':member.status, 'my_decided_at':member.decided_at,
             'media_available':False, 'media_connected':False}
+    if specialist_grant(session,member.user_id) is not None:
+        payload['meeting_only']=True
+        if member.status!='accepted' or session.status in TERMINAL:
+            payload.pop('agenda',None);payload.pop('conversation_id',None)
+    return payload
+
+
+def session_context(session, user_id):
+    from app.modules.chat.services.case_meeting_service import scope
+    return scope(session, user_id)
+
+
+def specialist_grant(session, user_id):
+    from app.modules.chat.services.case_meeting_service import grant_for
+    return grant_for(session.id,user_id)
 
 
 def lookup(clinic_id, user_id, session_id):
     staged()
-    cid = db.session.execute(db.select(LiveSession.conversation_id).where(
-        LiveSession.id == session_id, LiveSession.clinic_id == clinic_id)).scalar_one_or_none()
-    if cid is None:
+    candidate = db.session.execute(db.select(LiveSession).where(
+        LiveSession.id == session_id, LiveSession.clinic_id == clinic_id
+    ).execution_options(populate_existing=True)).scalar_one_or_none()
+    if candidate is None:
         raise NotFoundError('Collaboration unavailable')
-    actor = lock_parent(clinic_id, cid, user_id)
+    session_context(candidate,user_id)
+    cid=candidate.conversation_id
+    parent = db.session.execute(db.select(Conversation).where(
+        Conversation.id == cid, Conversation.clinic_id == clinic_id
+    ).with_for_update().execution_options(populate_existing=True)).scalar_one_or_none()
+    if parent is None:
+        raise NotFoundError('Collaboration unavailable')
     session = db.session.execute(db.select(LiveSession).where(
         LiveSession.id == session_id, LiveSession.clinic_id == clinic_id,
         LiveSession.conversation_id == cid).with_for_update().execution_options(populate_existing=True)).scalar_one()
+    actor = session_context(session,user_id)
     members = rows(session)
     member = next((p for p in members if p.user_id == user_id), None)
     if member is None or member.status == 'revoked':
@@ -105,7 +128,7 @@ def reconcile(session, members, actor, timestamp):
         if p.status not in ('invited','accepted'):
             continue
         try:
-            context(actor.clinic_id, session.conversation_id, p.user_id)
+            session_context(session,p.user_id)
         except NotFoundError:
             p.status, p.decided_at = 'revoked', timestamp
             changed = True
@@ -122,6 +145,11 @@ def reconcile(session, members, actor, timestamp):
                 if p.status == 'invited':
                     p.status, p.decided_at = 'missed', timestamp
                     changed = True
+    # Provisional bounded staged meeting windows, not transport attendance.
+    if session.kind=='meeting' and ((session.status=='scheduled' and timestamp>=session.scheduled_at+7200) or
+            (session.status=='open' and timestamp>=session.opened_at+14400)):
+        finish(session,members,'ended' if session.status=='open' else 'cancelled',timestamp)
+        changed=True
     if session.status in ACTIVE and session.kind == 'call' and not any(
             p.user_id != session.creator_id and p.status in ('invited','accepted') for p in members):
         finish(session, members, 'ended' if session.status == 'open' else 'declined', timestamp)
@@ -271,7 +299,10 @@ def change_session(clinic_id,user_id,session_id,*,action,expected_version,schedu
             # Every non-revoked invitee must explicitly decide on the new time.
             for p in members:
                 if p.user_id!=user_id and p.status in ('accepted','declined','invited'):
-                    p.status='invited';p.decided_at=None
+                    if specialist_grant(s,p.user_id) is not None:
+                        p.status='revoked';p.decided_at=timestamp
+                    else:
+                        p.status='invited';p.decided_at=None
         elif action=='cancel':
             if s.status not in ('scheduled','ringing'):
                 raise ConflictError('Only scheduled or ringing sessions can be cancelled')

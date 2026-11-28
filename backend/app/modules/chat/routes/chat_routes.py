@@ -1421,3 +1421,11 @@ register_chat_engagement_routes(chat_bp, _current_user_id, _current_clinic_id)
 # CHAT-C/V staged control plane.
 from app.modules.chat.routes.live_session_routes import register_live_session_routes
 register_live_session_routes(chat_bp, _current_user_id, _current_clinic_id)
+
+# CHAT-C/V C2B1 staged collaboration routes.
+from app.modules.chat.routes.live_collaboration_routes import register_live_collaboration_routes
+register_live_collaboration_routes(chat_bp, _current_user_id, _current_clinic_id)
+
+# CHAT-C/V C2B2 staged case collaboration.
+from app.modules.chat.routes.case_meeting_routes import register_case_meeting_routes
+register_case_meeting_routes(chat_bp, _current_user_id, _current_clinic_id)
