@@ -505,3 +505,6 @@ __all__ += ["CaseMeetingGrant", "MeetingEntry"]
 
 from app.modules.chat.models.patient_consultation_session_model import PatientCommunicationSession, PatientCommunicationClinician
 __all__ += ["PatientCommunicationSession", "PatientCommunicationClinician"]
+
+from app.modules.chat.models.media_attendance_model import MediaAttendance
+__all__ += ["MediaAttendance"]

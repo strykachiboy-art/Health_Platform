@@ -1433,3 +1433,7 @@ register_case_meeting_routes(chat_bp, _current_user_id, _current_clinic_id)
 # CHAT-C/V staged patient-facing consultations; internal chat unchanged.
 from app.modules.chat.routes.patient_consultation_session_routes import register_patient_communication_routes
 register_patient_communication_routes(chat_bp, _current_user_id, _current_clinic_id)
+
+# C3/V staged shared media signaling (no production activation).
+from app.modules.chat.routes.media_gateway_routes import register_media_gateway_routes
+register_media_gateway_routes(chat_bp, _current_user_id, _current_clinic_id)
