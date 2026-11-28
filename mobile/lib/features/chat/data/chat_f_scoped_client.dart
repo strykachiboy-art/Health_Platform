@@ -1,0 +1,157 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
+import 'package:http/http.dart' as http;
+import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
+import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
+
+import 'clinic_chat_read_remote_data_source.dart';
+
+/// No staged communications controls in a release build, even with a define.
+const chatFStaged =
+    kDebugMode &&
+    !kIsWeb &&
+    bool.fromEnvironment('CSP_CHAT_F_STAGED', defaultValue: false);
+
+class ChatFRejected implements Exception {
+  const ChatFRejected(this.status);
+  final int status;
+}
+
+class ChatFUnconfirmed implements Exception {
+  const ChatFUnconfirmed();
+}
+
+/// Bound to a single access token and navigation revision. Every operation
+/// verifies the binding before and after I/O; never refreshes or replays writes.
+class ChatFScopedClient {
+  ChatFScopedClient(this.read, {http.Client? client})
+    : _client = client ?? http.Client(),
+      _owns = client == null,
+      revision = read.sessionNavigationGuard.revision;
+  final ClinicChatReadRemoteDataSource read;
+  final http.Client _client;
+  final bool _owns;
+  final int revision;
+  AuthTokenResponse? _actor;
+  bool _closed = false;
+  static const maxJson = 1024 * 1024;
+  bool get current =>
+      !_closed &&
+      read.sessionNavigationGuard.canAccessProtectedRoutes &&
+      read.sessionNavigationGuard.revision == revision;
+
+  Future<AuthTokenResponse> check() async {
+    if (!current) throw const ClinicChatSessionUnavailable();
+    final state = await read.loadSession();
+    final a = state.session;
+    if (!current ||
+        state.disposition != AuthSessionDisposition.ready ||
+        a == null ||
+        a.userId <= 0 ||
+        (a.clinicContextId ?? 0) <= 0 ||
+        a.accessToken.isEmpty ||
+        a.accessToken.trim() != a.accessToken ||
+        a.refreshToken.isEmpty ||
+        (a.tenantId ?? '').isEmpty) {
+      throw const ClinicChatSessionUnavailable();
+    }
+    final old = _actor;
+    if (old != null &&
+        (old.userId != a.userId ||
+            old.role != a.role ||
+            old.clinicContextId != a.clinicContextId ||
+            old.tenantId != a.tenantId ||
+            old.accessToken != a.accessToken ||
+            old.refreshToken != a.refreshToken)) {
+      throw const ClinicChatSessionUnavailable();
+    }
+    _actor = a;
+    return a;
+  }
+
+  static bool protectedEndpoint(Uri uri) =>
+      uri.scheme == 'https' ||
+      (uri.scheme == 'http' &&
+          const ['127.0.0.1', 'localhost', '::1'].contains(uri.host));
+
+  Future<Map<String, dynamic>> request(
+    String path, {
+    Map<String, dynamic>? body,
+    Uint8List? bytes,
+    String? grant,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    if (!path.startsWith('api/v1/chat/') ||
+        (body != null && bytes != null) ||
+        (bytes != null &&
+            (grant == null ||
+                bytes.isEmpty ||
+                bytes.length > 8 * 1024 * 1024))) {
+      throw const FormatException('Invalid protected operation');
+    }
+    final a = await check();
+    final uri = read.apiClient.config.endpoint(path);
+    if (!protectedEndpoint(uri)) throw const ClinicChatSessionUnavailable();
+    final req =
+        http.Request(body != null || bytes != null ? 'POST' : 'GET', uri)
+          ..followRedirects = false
+          ..headers['Authorization'] = 'Bearer ${a.accessToken}'
+          ..headers['Accept'] = 'application/json'
+          ..headers['Cache-Control'] = 'no-store';
+    if (body != null) {
+      req.headers['Content-Type'] = 'application/json';
+      req.body = jsonEncode(body);
+    } else if (bytes != null) {
+      req.headers['Content-Type'] = 'image/png';
+      req.headers['X-Clinic-Capture-Grant'] = grant!;
+      req.bodyBytes = bytes;
+    }
+    await check();
+    final watch = Stopwatch()..start();
+    try {
+      final response = await _client.send(req).timeout(timeout);
+      if (response.statusCode == 401) {
+        read.apiClient.onAuthenticationRejected?.call();
+      }
+      if (response.statusCode >= 500 || response.statusCode == 408) {
+        throw const ChatFUnconfirmed();
+      }
+      if (response.statusCode != 200 && response.statusCode != 201) {
+        throw ChatFRejected(response.statusCode);
+      }
+      if ((response.contentLength ?? 0) > maxJson) {
+        throw const FormatException('Oversize reply');
+      }
+      final buffer = BytesBuilder(copy: true);
+      await for (final chunk in response.stream.timeout(timeout)) {
+        if (!current ||
+            watch.elapsed > timeout ||
+            buffer.length + chunk.length > maxJson) {
+          throw const ChatFUnconfirmed();
+        }
+        buffer.add(chunk);
+      }
+      final parsed = jsonDecode(utf8.decode(buffer.takeBytes()));
+      await check();
+      if (parsed is! Map<String, dynamic> ||
+          parsed['success'] != true ||
+          parsed['data'] is! Map<String, dynamic>) {
+        throw const FormatException('Invalid server reply');
+      }
+      return parsed['data'] as Map<String, dynamic>;
+    } on ChatFRejected {
+      rethrow;
+    } on Object {
+      throw const ChatFUnconfirmed();
+    }
+  }
+
+  void dispose() {
+    _closed = true;
+    _actor = null;
+    if (_owns) _client.close();
+  }
+}

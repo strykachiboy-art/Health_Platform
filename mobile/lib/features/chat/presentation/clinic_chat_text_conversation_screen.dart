@@ -3,6 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
+
+import '../data/chat_f_scoped_client.dart';
+import 'chat_f_workspace.dart';
+
 import 'package:clinic_system_pro/features/chat/data/clinic_chat_media_remote_data_source.dart';
 import 'package:clinic_system_pro/features/chat/presentation/clinic_chat_media_widgets.dart';
 import 'package:clinic_system_pro/features/chat/data/clinic_chat_read_remote_data_source.dart';
@@ -562,6 +566,22 @@ class _ClinicChatTextConversationScreenState
       appBar: AppBar(
         title: const Text('Clinic conversation'),
         actions: [
+          if (chatFStaged)
+            IconButton(
+              key: const ValueKey('chat-f-open-live-sessions'),
+              tooltip: 'Calls and meetings',
+              onPressed: allowed && conversation != null && !_busy
+                  ? () => Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ChatFWorkspace(
+                          read: widget.dataSource,
+                          conversationId: widget.conversationId,
+                        ),
+                      ),
+                    )
+                  : null,
+              icon: const Icon(Icons.video_call_outlined),
+            ),
           IconButton(
             key: const ValueKey('p24g-final-open-unread'),
             tooltip: 'Authoritative unread messages',

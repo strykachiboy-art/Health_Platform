@@ -1,3 +1,5 @@
+import 'payroll_currency.dart';
+
 /// Source-pinned WD09C-F Flask request contracts. A field whitelist is safer
 /// than a free-form JSON or endpoint editor: clinic/tenant IDs never leave here.
 enum Wd09cfAction {
@@ -410,6 +412,13 @@ extension Wd09cfActionDetails on Wd09cfAction {
     ],
     Wd09cfAction.payrollCreate => const <Wd09cfField>[
       Wd09cfField(
+        'currency',
+        'Payroll currency',
+        required: true,
+        kind: Wd09cfInputKind.choice,
+        values: clinicPayrollCurrencies,
+      ),
+      Wd09cfField(
         'staff_id',
         'Staff ID',
         required: true,
@@ -537,6 +546,11 @@ extension Wd09cfActionDetails on Wd09cfAction {
       }
     }
     if (this == Wd09cfAction.payrollCreate) {
+      validatePayrollDenomination(result['currency'], [
+        result['base_salary'],
+        result['bonuses'],
+        result['deductions'],
+      ]);
       final base = double.parse(result['base_salary'] as String);
       final bonuses = double.tryParse(result['bonuses'] as String? ?? '0') ?? 0;
       final deductions =

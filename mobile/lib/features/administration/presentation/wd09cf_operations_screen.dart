@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
+import 'package:clinic_system_pro/features/printing/data/clinic_print_service.dart';
+import 'package:clinic_system_pro/features/printing/presentation/clinic_print_action.dart';
+import 'package:clinic_system_pro/features/administration/data/payroll_currency.dart';
 import 'package:clinic_system_pro/features/administration/data/wd09cf_operation_contract.dart';
 import 'package:clinic_system_pro/features/administration/data/wd09cf_operations_remote_data_source.dart';
 
@@ -134,7 +137,10 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
     _disposeFields();
     for (final field in action.fields) {
       _fields[field.key] = TextEditingController(
-        text: field.kind == Wd09cfInputKind.choice && field.values.isNotEmpty
+        text:
+            field.key != 'currency' &&
+                field.kind == Wd09cfInputKind.choice &&
+                field.values.isNotEmpty
             ? field.values.first
             : '',
       );
@@ -286,7 +292,8 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
           DropdownButton<String>(
             key: ValueKey('wd09cf-field-${field.key}'),
             isExpanded: true,
-            value: controller.text,
+            value: controller.text.isEmpty ? null : controller.text,
+            hint: const Text('Choose explicitly'),
             items: [
               for (final choice in field.values)
                 DropdownMenuItem<String>(value: choice, child: Text(choice)),
@@ -391,6 +398,22 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
         if (_message != null) ...[
           const SizedBox(height: 12),
           Text(_message!, key: const ValueKey('wd09cf-result')),
+        ],
+        if (_receipt != null &&
+            (action == Wd09cfAction.payrollCreate ||
+                action == Wd09cfAction.payrollMarkPaid)) ...[
+          Text(payrollCurrencyLabel(_receipt!.currency)),
+          if (actor != null &&
+              ClinicPrintSource.payroll.allowsRole(actor.role) &&
+              clinicPrintStaged)
+            ClinicPrintAction(
+              api: widget.source.apiClient,
+              loadSession: widget.source.loadSession,
+              guard: widget.source.sessionNavigationGuard,
+              source: ClinicPrintSource.payroll,
+              recordId: _receipt!.recordId,
+              enabled: !_busy,
+            ),
         ],
         if (_receipt != null)
           const Text(

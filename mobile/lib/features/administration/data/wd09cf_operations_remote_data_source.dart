@@ -3,6 +3,7 @@ import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 
+import 'payroll_currency.dart';
 import 'wd09cf_operation_contract.dart';
 
 class Wd09cfUnavailable implements Exception {
@@ -22,7 +23,13 @@ class Wd09cfOneShotGate {
 }
 
 class Wd09cfReceipt {
-  const Wd09cfReceipt(this.recordId, this.clinicId, this.label);
+  const Wd09cfReceipt(
+    this.recordId,
+    this.clinicId,
+    this.label, {
+    this.currency,
+  });
+  final String? currency;
   final int recordId;
   final int clinicId;
   final String label;
@@ -273,6 +280,16 @@ class Wd09cfOperationsRemoteDataSource {
             row['version'] != (values['expected_version'] as int) + 1)) {
       throw const FormatException('Settings version receipt mismatch.');
     }
-    return Wd09cfReceipt(id, before.clinicContextId!, action.title);
+    if (action == Wd09cfAction.payrollCreate &&
+        row['currency'] != values['currency']) {
+      throw const FormatException('Payroll currency receipt mismatch.');
+    }
+    final code = row['currency'];
+    return Wd09cfReceipt(
+      id,
+      before.clinicContextId!,
+      action.title,
+      currency: clinicPayrollCurrencies.contains(code) ? code as String : null,
+    );
   }
 }

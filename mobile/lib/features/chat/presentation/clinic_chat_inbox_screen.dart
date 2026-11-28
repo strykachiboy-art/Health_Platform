@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/features/chat/data/clinic_chat_read_remote_data_source.dart';
 import 'package:clinic_system_pro/features/chat/data/models/clinic_chat_read_models.dart';
 
+import '../data/chat_f_scoped_client.dart';
+import 'chat_f_workspace.dart';
 import 'clinic_chat_text_conversation_screen.dart';
 
 /// CHAT-F: authenticated, in-memory inbox with server-authorized navigation.
@@ -131,6 +133,19 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
       appBar: AppBar(
         title: const Text('Clinic messages'),
         actions: [
+          if (chatFStaged)
+            IconButton(
+              key: const ValueKey('chat-f-open-collaboration'),
+              tooltip: 'Staff calls, meetings and consultations',
+              onPressed: allowed
+                  ? () => Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ChatFWorkspace(read: widget.dataSource),
+                      ),
+                    )
+                  : null,
+              icon: const Icon(Icons.groups_outlined),
+            ),
           IconButton(
             key: const ValueKey('chat-b-refresh'),
             tooltip: 'Refresh conversations',
