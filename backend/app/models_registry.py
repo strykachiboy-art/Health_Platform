@@ -502,3 +502,6 @@ __all__ = [
 
 from app.modules.chat.models.case_meeting_model import CaseMeetingGrant, MeetingEntry
 __all__ += ["CaseMeetingGrant", "MeetingEntry"]
+
+from app.modules.chat.models.patient_consultation_session_model import PatientCommunicationSession, PatientCommunicationClinician
+__all__ += ["PatientCommunicationSession", "PatientCommunicationClinician"]

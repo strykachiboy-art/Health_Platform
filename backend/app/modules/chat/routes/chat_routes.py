@@ -1429,3 +1429,7 @@ register_live_collaboration_routes(chat_bp, _current_user_id, _current_clinic_id
 # CHAT-C/V C2B2 staged case collaboration.
 from app.modules.chat.routes.case_meeting_routes import register_case_meeting_routes
 register_case_meeting_routes(chat_bp, _current_user_id, _current_clinic_id)
+
+# CHAT-C/V staged patient-facing consultations; internal chat unchanged.
+from app.modules.chat.routes.patient_consultation_session_routes import register_patient_communication_routes
+register_patient_communication_routes(chat_bp, _current_user_id, _current_clinic_id)
