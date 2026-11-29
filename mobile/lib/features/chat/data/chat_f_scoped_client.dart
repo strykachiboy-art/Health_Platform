@@ -84,7 +84,9 @@ class ChatFScopedClient {
     String? grant,
     Duration timeout = const Duration(seconds: 15),
   }) async {
-    if (!path.startsWith('api/v1/chat/') ||
+    if (!(path.startsWith('api/v1/chat/') ||
+            RegExp(r'^api/v1/ambulance/trips/(?:call-duty-coverage|[1-9][0-9]*/(?:call-team|calls|requester-contact|verbal-order|verbal-orders/[1-9][0-9]*(?:/confirm)?))$').hasMatch(path)) ||
+        (path.startsWith('api/v1/ambulance/') && (bytes != null || grant != null)) ||
         (body != null && bytes != null) ||
         (bytes != null &&
             (grant == null ||

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../data/chat_f_scoped_client.dart';
+import '../data/chat_g_incoming.dart';
+import '../../ambulance/presentation/ambulance_call_workspace.dart';
 import '../data/clinic_chat_read_remote_data_source.dart';
 import 'chat_f_live_room.dart';
 import 'chat_f_screen_protection.dart';
@@ -33,7 +35,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
   final _chosen = <int>{};
   bool _busy = false, _locked = false;
   int _generation = 0, _page = 1;
-  int? _cursor, _nextCursor;
+  int? _cursor, _nextCursor, _acceptedCall;
   bool _nextPage = false;
   int? _user, _clinic;
   String? _role, _notice;
@@ -61,6 +63,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
       setState(() {
         _rows = [];
         _selected = null;
+        _acceptedCall = null;
         _chosen.clear();
         _busy = false;
         _locked = true;
@@ -90,8 +93,9 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
     'invitations' => 'management/invitations?page=$_page&per_page=50',
     'patient' =>
       'patient-communications?limit=30${_cursor == null ? '' : '&before_id=$_cursor'}',
-    _ =>
-      '${widget.conversationId == null ? 'live-sessions/incoming' : 'conversations/${widget.conversationId}/live-sessions'}?limit=20${_cursor == null ? '' : '&before_id=$_cursor'}',
+    _ => widget.conversationId == null
+        ? 'live-sessions/incoming'
+        : 'conversations/${widget.conversationId}/live-sessions?limit=20${_cursor == null ? '' : '&before_id=$_cursor'}',
   };
   int _positive(Object? x) {
     if (x is! int || x < 1 || x > 2147483647) {
@@ -148,6 +152,24 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
     return raw;
   }
 
+  Future<List<Map<String, dynamic>>> _incomingAndAccepted() async {
+    final incoming = ChatGIncoming(_api);
+    final rows = await incoming.read();
+    final accepted = _acceptedCall;
+    if (accepted == null) return rows;
+    try {
+      final row = await incoming.detail(accepted);
+      if (row['kind'] == 'call' && row['status'] == 'open' &&
+          row['my_status'] == 'accepted') {
+        return [row, ...rows.where((r) => r['id'] != accepted).take(49)];
+      }
+    } on ChatFRejected catch (error) {
+      if (error.status != 403 && error.status != 404) rethrow;
+    }
+    _acceptedCall = null;
+    return rows;
+  }
+
   Future<void> _load() async {
     if (!_current || _busy || !chatFStaged) return;
     final g = ++_generation;
@@ -172,7 +194,9 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
       if (!widget.patientOnly && a.role == 'patient') {
         throw StateError('Staff workspace unavailable');
       }
-      final response = await _api.request('api/v1/chat/${_listPath()}');
+      final response = _section == 'sessions' && widget.conversationId == null
+          ? <String, dynamic>{'items': await _incomingAndAccepted()}
+          : await _api.request('api/v1/chat/${_listPath()}');
       final items = response['items'];
       if (items is! List || items.length > 50) {
         throw const FormatException('Invalid page');
@@ -253,7 +277,20 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
       if (!await ChatFScreenProtection.verified()) {
         throw StateError('Native protection lost');
       }
-      final result = await _api.request('api/v1/chat/$path', body: body);
+      final incomingDecision = _section == 'sessions' &&
+          widget.conversationId == null &&
+          _selected != null &&
+          const ['accept', 'decline'].contains(body['action']);
+      final result = incomingDecision
+          ? await ChatGIncoming(_api).respond(_selected!, body['action'] as String)
+          : await _api.request('api/v1/chat/$path', body: body);
+      if (incomingDecision && body['action'] == 'accept') {
+        if (!_current || g != _generation || result['status'] != 'open') {
+          throw const ChatFUnconfirmed();
+        }
+        setState(() { _acceptedCall = _positive(result['id']); _rows = [result]; _selected = result; _busy = false; });
+        return;
+      }
       if (!_current || g != _generation) return;
       if (openConversation) {
         final id = _positive(result['id']);
@@ -420,7 +457,8 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
     final host = r['creator_id'] == _user;
     if (!['scheduled', 'ringing', 'open'].contains(status)) return [];
     return [
-      if (!host && mine == 'invited') ...['accept', 'decline'],
+      if (!host && mine == 'invited' &&
+          (r['kind'] != 'call' || callStillRinging(r, DateTime.now().millisecondsSinceEpoch ~/ 1000))) ...['accept', 'decline'],
       if (!host && mine == 'accepted') 'leave',
       if (host && mine == 'accepted' && status == 'scheduled') 'start',
       if (host &&
@@ -751,6 +789,17 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
                             ),
                         ],
                       ),
+                    ),
+                  if (!widget.patientOnly && widget.conversationId == null &&
+                      AmbulanceCallWorkspace.roles.contains(_role))
+                    TextButton(
+                      onPressed: _canAct ? () async {
+                        await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                          builder: (_) => AmbulanceCallWorkspace(read: widget.read),
+                        ));
+                        if (_current) await _load();
+                      } : null,
+                      child: const Text('Ambulance communications'),
                     ),
                   if (_busy) const LinearProgressIndicator(),
                   if (_notice != null)

@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../chat/data/chat_f_scoped_client.dart';
+import '../../chat/data/clinic_chat_read_remote_data_source.dart';
+import 'ambulance_call_workspace.dart';
 import 'package:clinic_system_pro/features/ambulance/data/ambulance_read_remote_data_source.dart';
 import 'package:clinic_system_pro/features/ambulance/data/models/ambulance_read.dart';
 
@@ -309,6 +312,26 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
                   'Destination: ${_tripDetail!.destinationAddress ?? 'Not recorded'}',
                 ),
               ),
+            ),
+          if (chatFStaged && allowed && !_busy && _tripDetail != null)
+            OutlinedButton(
+              key: const ValueKey('ambulance-communications-entry'),
+              onPressed: () async {
+                final id = _tripDetail?.id;
+                if (id == null || !widget.dataSource.sessionNavigationGuard.canAccessProtectedRoutes) { return; }
+                final source = widget.dataSource;
+                await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                  builder: (_) => AmbulanceCallWorkspace(
+                    tripId: id,
+                    read: ClinicChatReadRemoteDataSource(
+                      apiClient: source.apiClient,
+                      loadSession: source.loadSession,
+                      sessionNavigationGuard: source.sessionNavigationGuard,
+                    ),
+                  ),
+                ));
+              },
+              child: const Text('Ambulance communications'),
             ),
           if (_busy && page != null)
             const Center(child: CircularProgressIndicator()),
