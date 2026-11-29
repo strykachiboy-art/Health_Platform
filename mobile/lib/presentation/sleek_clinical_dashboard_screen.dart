@@ -221,11 +221,11 @@ class _SleekClinicalDashboardScreenState
       colorScheme: const ColorScheme.dark(
         primary: Color(0xFF0EA5E9),
         surface: Color(0xFF0F172A),
-        background: Color(0xFF090D16),
+
         error: Color(0xFFEF4444),
         onPrimary: Colors.white,
         onSurface: Colors.white,
-        onBackground: Colors.white,
+
       ),
     );
   }
@@ -240,11 +240,11 @@ class _SleekClinicalDashboardScreenState
       colorScheme: const ColorScheme.light(
         primary: Color(0xFF0284C7),
         surface: Color(0xFFF8FAFC),
-        background: Color(0xFFEBF1F5),
+
         error: Color(0xFFDC2626),
         onPrimary: Colors.white,
         onSurface: Color(0xFF0F172A),
-        onBackground: Color(0xFF0F172A),
+
       ),
     );
   }
@@ -690,7 +690,7 @@ class _DoctorMetricCard extends StatelessWidget {
         color: isDark ? theme.cardColor : lightBgColor,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: isDark ? theme.dividerColor : accentColor.withOpacity(0.3),
+          color: isDark ? theme.dividerColor : accentColor.withValues(alpha: 0.3),
         ),
       ),
       child: Column(
@@ -977,9 +977,9 @@ class _DoctorConsultationCard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: accentColor.withOpacity(0.15),
+                      color: accentColor.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: accentColor.withOpacity(0.4)),
+                      border: Border.all(color: accentColor.withValues(alpha: 0.4)),
                     ),
                     child: Text(
                       patient.triageStatus,
@@ -1196,9 +1196,9 @@ class _AiClinicalCoPilotView extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: item.accentColor.withOpacity(0.15),
+                    color: item.accentColor.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: item.accentColor.withOpacity(0.4)),
+                    border: Border.all(color: item.accentColor.withValues(alpha: 0.4)),
                   ),
                   child: Text(
                     item.riskLevel,
@@ -1213,7 +1213,7 @@ class _AiClinicalCoPilotView extends StatelessWidget {
                 Text(
                   item.insight,
                   style: TextStyle(
-                    color: textColor.withOpacity(0.85),
+                    color: textColor.withValues(alpha: 0.85),
                     fontSize: 12,
                   ),
                 ),
@@ -1339,7 +1339,7 @@ class _ClinicalAlertsInboxView extends StatelessWidget {
                       Text(
                         a.message,
                         style: TextStyle(
-                          color: textColor.withOpacity(0.85),
+                          color: textColor.withValues(alpha: 0.85),
                           fontSize: 12,
                         ),
                       ),
@@ -1438,7 +1438,7 @@ class _CpoeOrdersPrescriptionsView extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   o.order,
-                  style: TextStyle(color: textColor.withOpacity(0.85), fontSize: 12),
+                  style: TextStyle(color: textColor.withValues(alpha: 0.85), fontSize: 12),
                 ),
                 const SizedBox(height: 8),
                 Text(

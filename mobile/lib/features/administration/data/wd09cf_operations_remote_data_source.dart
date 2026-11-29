@@ -158,7 +158,7 @@ class Wd09cfOperationsRemoteDataSource {
   /// A fresh server read binds writes to the selected record and clinic.
   /// For settings, the caller must provide the backend's exact version.
   /// This is not a database compare-and-swap for endpoints without one.
-  Future<void> _preRead({
+  Future<String?> _preRead({
     required Wd09cfAction action,
     required AuthTokenResponse actor,
     required int revision,
@@ -167,7 +167,7 @@ class Wd09cfOperationsRemoteDataSource {
   }) async {
     final base = action.recordReadPrefix;
     if (base == null && action != Wd09cfAction.settingsUpdate) {
-      return;
+      return null;
     }
     final uri = action == Wd09cfAction.settingsUpdate
         ? 'api/v1/settings/clinic'
@@ -200,6 +200,17 @@ class Wd09cfOperationsRemoteDataSource {
     } else if (row['id'] != recordId) {
       throw const FormatException('Record identity changed.');
     }
+    if (action == Wd09cfAction.payrollMarkPaid) {
+      final currency = row['currency'];
+      if (currency is! String || !clinicPayrollCurrencies.contains(currency)) {
+        throw const FormatException('Payroll currency is not recorded.');
+      }
+      if (row['paid_at'] != null) {
+        throw const FormatException('Payroll is already marked paid.');
+      }
+      return currency;
+    }
+    return null;
   }
 
   Future<Wd09cfReceipt> execute({
@@ -222,7 +233,7 @@ class Wd09cfOperationsRemoteDataSource {
     if (gate.contains(key)) {
       throw const Wd09cfAlreadyAttempted();
     }
-    await _preRead(
+    final reviewedCurrency = await _preRead(
       action: action,
       actor: before,
       revision: revision,
@@ -283,6 +294,15 @@ class Wd09cfOperationsRemoteDataSource {
     if (action == Wd09cfAction.payrollCreate &&
         row['currency'] != values['currency']) {
       throw const FormatException('Payroll currency receipt mismatch.');
+    }
+    if (action == Wd09cfAction.payrollMarkPaid) {
+      final paidAt = row['paid_at'];
+      if (reviewedCurrency == null || row['currency'] != reviewedCurrency) {
+        throw const FormatException('Payroll currency receipt mismatch.');
+      }
+      if (paidAt is! String || DateTime.tryParse(paidAt) == null) {
+        throw const FormatException('Payroll payment status is not confirmed.');
+      }
     }
     final code = row['currency'];
     return Wd09cfReceipt(

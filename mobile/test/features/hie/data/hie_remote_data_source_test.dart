@@ -11,6 +11,8 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 import 'package:clinic_system_pro/features/hie/data/hie_remote_data_source.dart';
 
+import '../fhir_r02_flutter_test.dart' as fhir;
+
 AuthSessionState _ready({
   String role = 'admin',
   int clinic = 3,
@@ -22,6 +24,7 @@ AuthSessionState _ready({
     userId: 42,
     role: role,
     clinicContextId: clinic,
+        tenantId: fhir.tenant,
   ),
 );
 
@@ -35,6 +38,11 @@ Map<String, dynamic> _integrationJson({
   'clinic_id': clinicId,
   'provider': provider,
   'status': status,
+  'readiness': {
+    'provider_registered': false,
+    'external_access_allowed': false,
+    'reason_code': hieHoldCode,
+  },
   'endpoint_url': 'https://fhir.partnerhealth.org/fhir/r4',
   'organization_id': 'ORG-1',
   'facility_id': 'FAC-1',
@@ -79,283 +87,141 @@ HieRemoteDataSource _source(
     client: client,
   ),
   loadSession: session ?? () async => _ready(),
-  sessionNavigationGuard: guard,
+  guard: guard,
 );
 
 void main() {
-  test('createIntegration sends exact payload and parses envelope', () async {
+  test('create sends exact pending configuration and verifies receipt', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    var calls = 0;
     final client = MockClient((req) async {
+      calls++;
       expect(req.method, 'POST');
       expect(req.url.path, '/api/v1/hie/integrations');
-      expect(req.headers['Authorization'], 'Bearer hie-token');
-      final body = jsonDecode(req.body) as Map<String, dynamic>;
-      expect(body, <String, dynamic>{
+      expect(req.headers['authorization'], 'Bearer hie-token');
+      expect(jsonDecode(req.body), {
         'provider': 'fhir-r4',
         'endpoint_url': 'https://fhir.partnerhealth.org/fhir/r4',
         'organization_id': 'ORG-1',
         'facility_id': 'FAC-1',
       });
-      return http.Response(
-        jsonEncode({'success': true, 'data': _integrationJson(status: 'pending')}),
-        201,
-      );
+      return http.Response(jsonEncode({
+        'success': true, 'data': _integrationJson(status: 'pending'),
+      }), 201);
     });
     addTearDown(client.close);
-    final guard = SessionNavigationGuard()..markSessionAvailable();
-    addTearDown(guard.dispose);
-
-    final result = await _source(client, guard).createIntegration(
+    final result = await _source(client, guard).create(const HieDraft(
       provider: '  FHIR-R4 ',
-      endpointUrl: 'https://fhir.partnerhealth.org/fhir/r4',
-      organizationId: 'ORG-1',
-      facilityId: 'FAC-1',
-    );
+      endpoint: 'https://fhir.partnerhealth.org/fhir/r4',
+      organization: 'ORG-1', facility: 'FAC-1',
+    ));
     expect(result.id, 11);
     expect(result.provider, 'fhir-r4');
     expect(result.status, 'pending');
+    expect(result.holdConfirmed, isTrue);
+    expect(result.externalAccessAllowed, isFalse);
+    expect(calls, 1);
   });
 
-  test('non-admin role cannot create, update, or export FHIR bundles', () async {
-    final client = MockClient((req) async {
-      throw StateError('Unexpected HTTP call: ${req.url}');
-    });
-    addTearDown(client.close);
+  test('doctor cannot mutate and admin cannot export before transport', () async {
     final guard = SessionNavigationGuard()..markSessionAvailable();
     addTearDown(guard.dispose);
-    final source = _source(
-      client,
-      guard,
-      session: () async => _ready(role: 'doctor'),
-    );
-
-    await expectLater(
-      source.createIntegration(provider: 'fhir-r4'),
-      throwsA(isA<HieSessionException>()),
-    );
-    await expectLater(
-      source.updateIntegration(integrationId: 11, status: 'active'),
-      throwsA(isA<HieSessionException>()),
-    );
-    await expectLater(
-      source.exportPatientFhirBundle(patientId: 7),
-      throwsA(isA<HieSessionException>()),
-    );
+    var calls = 0;
+    final client = MockClient((_) async {
+      calls++;
+      throw StateError('Unexpected HTTP');
+    });
+    addTearDown(client.close);
+    final doctor = _source(client, guard, session: () async => _ready(role: 'doctor'));
+    await expectLater(doctor.create(const HieDraft(provider: 'fhir-r4')), throwsA(isA<HieUnavailable>()));
+    await expectLater(doctor.update(11, status: 'disabled'), throwsA(isA<HieUnavailable>()));
+    await expectLater(_source(client, guard).exportPatient(patientId: 7), throwsA(isA<HieUnavailable>()));
+    expect(calls, 0);
   });
 
-  test('queryPatient sends exact endpoint, purpose, and bearer', () async {
-    final client = MockClient((req) async {
-      expect(req.method, 'POST');
-      expect(req.url.path, '/api/v1/hie/queries/patient');
-      expect(req.headers['Authorization'], 'Bearer hie-token');
-      final body = jsonDecode(req.body) as Map<String, dynamic>;
-      expect(body, <String, dynamic>{
-        'patient_identifier': 'MRN-100',
-        'purpose_of_use': 'treatment',
-        'integration_id': 11,
+  for (final role in ['doctor', 'nurse']) {
+    test('$role external patient and clinical exchange stay held even on permissive readiness', () async {
+      final guard = SessionNavigationGuard()..markSessionAvailable();
+      addTearDown(guard.dispose);
+      var calls = 0;
+      final client = MockClient((req) async {
+        calls++;
+        expect(req.method, 'GET');
+        expect(req.url.path, '/api/v1/hie/integrations/11');
+        expect(req.headers['authorization'], 'Bearer hie-token');
+        return http.Response(jsonEncode({'success': true, 'data': {
+          ..._integrationJson(),
+          'readiness': {'provider_registered': true, 'external_access_allowed': true},
+        }}), 200);
       });
-      return http.Response(
-        jsonEncode({
-          'success': true,
-          'data': {
-            'status_code': 200,
-            'external_reference': 'FHIR-PAT-1',
-            'records': [
-              {'resourceType': 'Patient', 'id': 'FHIR-PAT-1'},
-            ],
-          },
-        }),
-        200,
-      );
+      addTearDown(client.close);
+      final row = await _source(client, guard, session: () async => _ready(role: role)).read(11);
+      expect(row.externalAccessAllowed, isFalse);
+      expect(row.holdConfirmed, isFalse);
+      expect(calls, 1);
     });
-    addTearDown(client.close);
+  }
+
+  test('submission history passes exact filter and retains metadata only', () async {
     final guard = SessionNavigationGuard()..markSessionAvailable();
     addTearDown(guard.dispose);
-
-    final result = await _source(
-      client,
-      guard,
-      session: () async => _ready(role: 'doctor'),
-    ).queryPatient(patientIdentifier: 'MRN-100', integrationId: 11);
-
-    expect(result.statusCode, 200);
-    expect(result.externalReference, 'FHIR-PAT-1');
-    expect(result.records.single['resourceType'], 'Patient');
-  });
-
-  test('queryClinicalData sends resource_type filter and parses records', () async {
-    final client = MockClient((req) async {
-      expect(req.method, 'POST');
-      expect(req.url.path, '/api/v1/hie/queries/clinical-data');
-      final body = jsonDecode(req.body) as Map<String, dynamic>;
-      expect(body['filters'], {
-        'resource_type': 'Observation',
-        'params': {'_count': '5'},
-      });
-      return http.Response(
-        jsonEncode({
-          'success': true,
-          'data': {
-            'status_code': 200,
-            'external_reference': 'OBS-1',
-            'records': [
-              {'resourceType': 'Observation', 'id': 'OBS-1'},
-            ],
-          },
-        }),
-        200,
-      );
-    });
-    addTearDown(client.close);
-    final guard = SessionNavigationGuard()..markSessionAvailable();
-    addTearDown(guard.dispose);
-
-    final result = await _source(
-      client,
-      guard,
-      session: () async => _ready(role: 'nurse'),
-    ).queryClinicalData(
-      patientIdentifier: 'MRN-100',
-      resourceType: 'Observation',
-      searchParams: const {'_count': '5'},
-    );
-
-    expect(result.records.single['resourceType'], 'Observation');
-  });
-
-  test('fetchSubmissions passes query params and enforces clinic match', () async {
     final client = MockClient((req) async {
       expect(req.method, 'GET');
       expect(req.url.path, '/api/v1/hie/submissions');
-      expect(req.url.queryParameters, {
-        'integration_id': '11',
-        'page': '1',
-        'per_page': '20',
-      });
-      return http.Response(
-        jsonEncode({
-          'success': true,
-          'data': {
-            'items': [_submissionJson()],
-            'total': 1,
-            'page': 1,
-            'per_page': 20,
-          },
-        }),
-        200,
-      );
+      expect(req.url.queryParameters, {'integration_id': '11', 'page': '1', 'per_page': '20'});
+      return http.Response(jsonEncode({'success': true, 'data': {
+        'items': [_submissionJson()], 'total': 1, 'page': 1, 'per_page': 20,
+      }}), 200);
     });
     addTearDown(client.close);
-    final guard = SessionNavigationGuard()..markSessionAvailable();
-    addTearDown(guard.dispose);
-
-    final page = await _source(
-      client,
-      guard,
-      session: () async => _ready(role: 'lab_technician'),
-    ).fetchSubmissions(integrationId: 11);
-
+    final page = await _source(client, guard, session: () async => _ready(role: 'lab_technician')).submissions(integrationId: 11);
     expect(page.total, 1);
     expect(page.items.single.operation, 'patient_query');
+    expect(page.items.single.integrationId, 11);
   });
 
-  test('exportPatientFhirBundle parses full and scoped collection bundles', () async {
-    final paths = <String>[];
-    final client = MockClient((req) async {
-      paths.add(req.url.path);
-      return http.Response(
-        jsonEncode({
-          'resourceType': 'Bundle',
-          'type': 'collection',
-          'id': 'patient-7-bundle',
-          'total': 2,
-          'timestamp': '2026-11-25T10:15:00+00:00',
-          'entry': [
-            {
-              'resource': {'resourceType': 'Patient', 'id': '7'},
-            },
-            {
-              'resource': {'resourceType': 'Observation', 'id': '40-8310-5'},
-            },
-          ],
-        }),
-        200,
-      );
-    });
-    addTearDown(client.close);
+  test('doctor local preview parses approved full projection and uses exact path', () async {
     final guard = SessionNavigationGuard()..markSessionAvailable();
     addTearDown(guard.dispose);
-    final source = _source(client, guard);
-
-    final full = await source.exportPatientFhirBundle(patientId: 7);
-    final obs = await source.exportPatientFhirBundle(
-      patientId: 7,
-      section: 'observations',
-    );
-
-    expect(paths, [
-      '/api/v1/hie/fhir/export/patient/7',
-      '/api/v1/hie/fhir/export/patient/7/observations',
-    ]);
-    expect(full.type, 'collection');
-    expect(full.total, 2);
-    expect(full.resources.first['resourceType'], 'Patient');
-    expect(obs.resources.last['resourceType'], 'Observation');
+    var calls = 0;
+    final client = MockClient((req) async {
+      calls++;
+      expect(req.method, 'GET');
+      expect(req.url.path, '/api/v1/hie/fhir/export/patient/1');
+      return fhir.receipt(fhir.bundle());
+    });
+    addTearDown(client.close);
+    final result = await _source(client, guard, session: () async => _ready(role: 'doctor', clinic: 1)).exportPatient(patientId: 1);
+    expect(result.patientId, 1);
+    expect(result.rows.length, 12);
+    expect(result.rows.any((r) => r.resourceType == 'Observation'), isTrue);
+    expect(calls, 1);
   });
 
-  test('rejects mismatched clinic response and non-collection bundle', () async {
+  test('rejects mismatched clinic response and non-collection preview', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
     final client = MockClient((req) async {
       if (req.url.path.contains('/integrations/')) {
-        return http.Response(
-          jsonEncode({
-            'success': true,
-            'data': _integrationJson(clinicId: 999),
-          }),
-          200,
-        );
+        return http.Response(jsonEncode({'success': true, 'data': _integrationJson(clinicId: 999)}), 200);
       }
-      return http.Response(
-        jsonEncode({
-          'resourceType': 'Bundle',
-          'type': 'searchset',
-          'entry': [],
-        }),
-        200,
-      );
+      return fhir.receipt(fhir.bundle()..['type'] = 'searchset');
     });
     addTearDown(client.close);
-    final guard = SessionNavigationGuard()..markSessionAvailable();
-    addTearDown(guard.dispose);
-    final source = _source(client, guard);
-
-    await expectLater(
-      source.fetchIntegration(integrationId: 11),
-      throwsA(isA<FormatException>()),
-    );
-    await expectLater(
-      source.exportPatientFhirBundle(patientId: 7),
-      throwsA(isA<FormatException>()),
-    );
+    final doctor = _source(client, guard, session: () async => _ready(role: 'doctor', clinic: 1));
+    await expectLater(doctor.read(11), throwsFormatException);
+    await expectLater(doctor.exportPatient(patientId: 1), throwsFormatException);
   });
 
-  test('session change mid-flight throws HieSessionException', () async {
+  test('session change mid-flight rejects integration response', () async {
     final guard = SessionNavigationGuard()..markSessionAvailable();
     addTearDown(guard.dispose);
-
-    final client = MockClient((req) async {
+    final client = MockClient((_) async {
       guard.invalidate();
-      return http.Response(
-        jsonEncode({
-          'success': true,
-          'data': {'status_code': 200, 'records': []},
-        }),
-        200,
-      );
+      return http.Response(jsonEncode({'success': true, 'data': _integrationJson()}), 200);
     });
     addTearDown(client.close);
-
-    await expectLater(
-      _source(client, guard).queryPatient(patientIdentifier: 'MRN-1'),
-      throwsA(isA<HieSessionException>()),
-    );
+    await expectLater(_source(client, guard).read(11), throwsA(isA<HieUnavailable>()));
   });
 }
