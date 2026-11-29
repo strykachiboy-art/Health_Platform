@@ -84,7 +84,12 @@ class ChatFScopedClient {
     String? grant,
     Duration timeout = const Duration(seconds: 15),
   }) async {
-    if (!(path.startsWith('api/v1/chat/') ||
+    final gps = RegExp(r'^api/v1/ambulance/trips/[1-9][0-9]*/tracking(?:/(?:start|point|stop))?$').hasMatch(path);
+    if (gps && (!(kDebugMode && !kIsWeb && const bool.fromEnvironment('CSP_AMB_GPS_STAGED')) ||
+        ((body != null) == path.endsWith('/tracking')) || bytes != null || grant != null)) {
+      throw const FormatException('Invalid staged GPS operation');
+    }
+    if (!(gps || path.startsWith('api/v1/chat/') ||
             RegExp(r'^api/v1/ambulance/trips/(?:call-duty-coverage|[1-9][0-9]*/(?:call-team|calls|requester-contact|verbal-order|verbal-orders/[1-9][0-9]*(?:/confirm)?))$').hasMatch(path)) ||
         (path.startsWith('api/v1/ambulance/') && (bytes != null || grant != null)) ||
         (body != null && bytes != null) ||

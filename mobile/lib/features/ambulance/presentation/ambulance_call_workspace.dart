@@ -10,6 +10,8 @@ import '../../chat/data/chat_f_scoped_client.dart';
 import '../../chat/data/clinic_chat_read_remote_data_source.dart';
 import '../../chat/presentation/chat_f_live_room.dart';
 import '../../chat/presentation/chat_f_screen_protection.dart';
+import '../data/ambulance_gps_client.dart';
+import 'ambulance_gps_screen.dart';
 
 /// Staged, online-only controls. The server decides trip membership and roles.
 class AmbulanceCallWorkspace extends StatefulWidget {
@@ -265,6 +267,12 @@ class _AmbulanceCallWorkspaceState extends State<AmbulanceCallWorkspace> with Wi
       TextField(controller:_trip, enabled:!_busy && widget.tripId == null && _outgoing == null, keyboardType:TextInputType.number, decoration:const InputDecoration(labelText:'Trip ID'), onChanged: (_) => setState(_clear)),
       OutlinedButton(onPressed:_busy ? null : () => unawaited(_load()), child:const Text('Read call team')),
       if (_team != null) ...[
+        if (ambulanceGpsStaged && _role == 'doctor' && _verifiedTrip != null)
+          OutlinedButton(onPressed: _busy ? null : () async {
+            final id = _verifiedTrip;
+            if (!_active || id == null) { return; }
+            await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => AmbulanceGpsScreen(read: widget.read, tripId: id)));
+          }, child: const Text('GPS tracking (staged)')),
         Text('Receiving staff: ER ${_team!['er_staff_id'] ?? 'unassigned'}; dispatcher ${_team!['dispatcher_staff_id'] ?? 'unassigned'}'),
         if (_outgoing != null) ...[Text('Call #${_outgoing!['id']} — ${_outgoing!['status']} (not media proof)'), _button('Refresh call status',_refreshCall), if (_outgoing!['status'] == 'ringing') _button('Cancel ringing call', () => _finishCall('cancel')), if (_outgoing!['status'] == 'open') ...[_button('Join authorized media',_joinCall), _button('End active call', () => _finishCall('end'))]],
         if (_crew) ...[_button('Call ER doctor', () => _call('er')), _button('Call dispatcher', () => _call('dispatcher')), if (_team!['requester_contact_available'] == true && defaultTargetPlatform == TargetPlatform.android && !kIsWeb) _button('Open requester dialer', _dial)],

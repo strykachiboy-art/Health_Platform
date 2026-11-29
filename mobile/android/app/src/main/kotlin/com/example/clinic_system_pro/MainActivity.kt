@@ -10,6 +10,20 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var gpsBridge: AmbulanceGpsBridge? = null
+    override fun onResume() {
+        super.onResume()
+        gpsBridge?.resume()
+    }
+    override fun onPause() {
+        gpsBridge?.pause()
+        super.onPause()
+    }
+    override fun onDestroy() {
+        gpsBridge?.pause()
+        gpsBridge = null
+        super.onDestroy()
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
@@ -17,6 +31,11 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        gpsBridge?.pause()
+        val gps = AmbulanceGpsBridge(this)
+        gpsBridge = gps
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
+            "clinic_system_pro/ambulance_gps").setMethodCallHandler { call, result -> gps.handle(call, result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
             "clinic_system_pro/requester_dialer").setMethodCallHandler { call, result ->
             if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0) {

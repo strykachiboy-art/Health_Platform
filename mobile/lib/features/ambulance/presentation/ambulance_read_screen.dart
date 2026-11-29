@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import '../../chat/data/chat_f_scoped_client.dart';
 import '../../chat/data/clinic_chat_read_remote_data_source.dart';
 import 'ambulance_call_workspace.dart';
+import 'ambulance_gps_screen.dart';
+import '../data/ambulance_gps_client.dart';
 import 'package:clinic_system_pro/features/ambulance/data/ambulance_read_remote_data_source.dart';
 import 'package:clinic_system_pro/features/ambulance/data/models/ambulance_read.dart';
 
@@ -221,7 +223,7 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           const Text(
-            'Staff-only server-confirmed ambulance records. Read-only; no dispatch or live GPS tracking.',
+            'Staff-only server-confirmed ambulance records. Read-only fleet and trip details.',
           ),
           Row(
             children: [
@@ -312,6 +314,22 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
                   'Destination: ${_tripDetail!.destinationAddress ?? 'Not recorded'}',
                 ),
               ),
+            ),
+          if (ambulanceGpsStaged && allowed && !_busy && _tripDetail != null &&
+              const {'dispatched','en_route_to_pickup','at_pickup','patient_on_board','en_route_to_destination'}.contains(_tripDetail!.status))
+            OutlinedButton(
+              key: const ValueKey('ambulance-gps-entry'),
+              onPressed: () async {
+                final trip = _tripDetail;
+                final source = widget.dataSource;
+                if (trip == null || !source.sessionNavigationGuard.canAccessProtectedRoutes) { return; }
+                await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                  builder: (_) => AmbulanceGpsScreen(tripId: trip.id,
+                    read: ClinicChatReadRemoteDataSource(apiClient: source.apiClient,
+                      loadSession: source.loadSession, sessionNavigationGuard: source.sessionNavigationGuard)),
+                ));
+              },
+              child: const Text('GPS tracking (staged)'),
             ),
           if (chatFStaged && allowed && !_busy && _tripDetail != null)
             OutlinedButton(
