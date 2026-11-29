@@ -1,5 +1,6 @@
 from flask import (
     Blueprint,
+    current_app,
     jsonify,
     request,
 )
@@ -815,3 +816,42 @@ def stop_tracking(trip_id):
 @active_staff_required
 def read_tracking(trip_id):
     return _gps_response(gps.read, trip_id)
+
+
+# Private staged mapping: never accept coordinates, provider URLs or region from a client.
+from app.modules.ambulance.services import ambulance_map_service as maps
+
+
+@trip_bp.get("/<int:trip_id>/map")
+@role_required(*TRIP_VIEW_ROLES, Role.DOCTOR)
+@active_staff_required
+def ambulance_map_manifest(trip_id):
+    if request.args:
+        return _gps_invalid()
+    return _gps_response(maps.manifest, trip_id)
+
+
+@trip_bp.post("/<int:trip_id>/map/route")
+@role_required(*TRIP_VIEW_ROLES, Role.DOCTOR)
+@active_staff_required
+def ambulance_map_route(trip_id):
+    if request.args or request.get_json(silent=True) != {}:
+        return _gps_invalid()
+    return _gps_response(maps.route, trip_id)
+
+
+@trip_bp.get("/<int:trip_id>/map/tiles/<int:z>/<int:x>/<int:y>.png")
+@role_required(*TRIP_VIEW_ROLES, Role.DOCTOR)
+@active_staff_required
+def ambulance_map_tile(trip_id, z, x, y):
+    if request.args:
+        return _gps_invalid()
+    try:
+        raw = maps.tile(_current_clinic_id(), trip_id, _current_user().id, z, x, y)
+        response = current_app.response_class(raw, mimetype="image/png")
+    except DomainError as exc:
+        response = jsonify({"success": False, "error": str(exc)})
+        response.status_code = exc.status_code
+    response.headers["Cache-Control"] = "private, no-store, max-age=0"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
