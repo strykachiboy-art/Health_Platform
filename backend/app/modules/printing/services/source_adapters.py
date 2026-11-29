@@ -44,6 +44,7 @@ def snapshot(*, kind: str, record_id: int, clinic_id: int,
         if row is None:raise PrintDenied('Payroll print unavailable')
         return build_document(kind=kind,clinic_id=clinic_id,record_id=row.id,source_version=0,source=snapshot_fields(row))
     if kind=='invoice':
+        from app.core.billing_money import display_amount
         from app.modules.billing.models.billing_model import Invoice
         row=_row(Invoice, record_id=record_id, clinic_id=clinic_id)
         authorize(kind=kind,actor_clinic_id=clinic_id,record_clinic_id=row.clinic_id,
@@ -57,7 +58,7 @@ def snapshot(*, kind: str, record_id: int, clinic_id: int,
                 raise PrintDenied('Print unavailable')
         fields={'invoice_number':str(row.invoice_number),'patient_id':row.patient_id,
                 'status':_text(row.status),'currency':row.currency or 'NOT RECORDED',
-                'total_amount':str(row.total_amount),'amount_paid':str(row.amount_paid)}
+                'total_amount':display_amount(row.currency,row.total_amount),'amount_paid':display_amount(row.currency,row.amount_paid)}
         from flask import current_app
         if current_app.config.get('PRINT_BRANDING_STAGED_ENABLED') is True:
             if not current_app.testing:
@@ -77,11 +78,11 @@ def snapshot(*, kind: str, record_id: int, clinic_id: int,
                     raise PrintDenied('Invalid invoice item description')
                 if type(item.quantity) is not int or item.quantity<=0:
                     raise PrintDenied('Invalid invoice item quantity')
-                cells.append([text,str(item.quantity),format(item.unit_price,'.2f'),format(item.subtotal,'.2f')])
+                cells.append([text,str(item.quantity),display_amount(row.currency,item.unit_price),display_amount(row.currency,item.subtotal)])
             if items and sum((item.subtotal for item in items), Decimal('0')) != row.total_amount:
                 raise PrintDenied('Itemized invoice total mismatch')
-            fields.update(total_amount=format(row.total_amount,'.2f'),amount_paid=format(row.amount_paid,'.2f'),invoice_items=json.dumps(cells,ensure_ascii=False,separators=(',',':')),
-                          outstanding_balance=format(row.total_amount-row.amount_paid,'.2f'))
+            fields.update(total_amount=display_amount(row.currency,row.total_amount),amount_paid=display_amount(row.currency,row.amount_paid),invoice_items=json.dumps(cells,ensure_ascii=False,separators=(',',':')),
+                          outstanding_balance=display_amount(row.currency,row.total_amount-row.amount_paid))
         if grade.enabled():
             fields.update(grade.patient_fields(row.patient_id, clinic_id), created_date=grade.stamp(row.created_at))
         return build_document(kind=kind,clinic_id=clinic_id,record_id=row.id,

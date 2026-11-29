@@ -66,6 +66,7 @@ def _make_invoice(
     created_at=None,
 ):
     invoice = Invoice(
+        currency="NGN",
         clinic_id=clinic.id,
         patient_id=patient.id,
         invoice_number=(
@@ -96,6 +97,7 @@ def _make_payment(
     created_at=None,
 ):
     payment = Payment(
+        currency=invoice.currency,
         invoice_id=invoice.id,
         amount=amount,
         method=PaymentMethod.CASH,
@@ -1271,21 +1273,21 @@ def test_get_finance_dashboard_builds_expected_metrics(
         metric.key
         for metric in result.metrics
     ] == [
-        "outstanding_balance",
-        "overdue_balance",
-        "payments_received",
+        "outstanding_balance_NGN",
+        "overdue_balance_NGN",
+        "payments_received_NGN",
         "ai_cost",
         "unread_chat_messages",
     ]
 
     assert result.metrics[0].value == Decimal("350.00")
-    assert result.metrics[0].unit == "currency"
+    assert result.metrics[0].unit == "NGN"
 
     assert result.metrics[1].value == Decimal("200.00")
-    assert result.metrics[1].unit == "currency"
+    assert result.metrics[1].unit == "NGN"
 
     assert result.metrics[2].value == Decimal("75.00")
-    assert result.metrics[2].unit == "currency"
+    assert result.metrics[2].unit == "NGN"
 
     assert result.metrics[3].value == Decimal("0")
     assert result.metrics[3].unit == "currency"
@@ -1614,9 +1616,9 @@ def test_get_finance_dashboard_builds_complete_summary(
         metric.key
         for metric in result.metrics
     ] == [
-        "outstanding_balance",
-        "overdue_balance",
-        "payments_received",
+        "outstanding_balance_NGN",
+        "overdue_balance_NGN",
+        "payments_received_NGN",
         "ai_cost",
         "unread_chat_messages",
     ]

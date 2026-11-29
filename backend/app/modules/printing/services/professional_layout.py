@@ -302,7 +302,7 @@ def make_plan(doc,branding):
         amount=vals['Outstanding Balance']
         if p.enriched:
             from decimal import Decimal
-            amount=format(Decimal(amount),',.2f')
+            amount=format(Decimal(amount), ',f')
         p.balance(vals['Currency']+' '+amount)
     if 'Ordered Tests' in vals:
         p.section('Ordered Tests')

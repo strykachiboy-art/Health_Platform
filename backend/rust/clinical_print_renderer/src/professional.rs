@@ -84,9 +84,9 @@ fn fields_expected(d:&PrintRequest)->Result<String,&'static str>{
         let currency=d.fields.iter().find(|(k,_)|k=="Currency").ok_or(BAD)?;
         body.push_str(if enriched {"Balance Due"} else {"Outstanding Balance"});body.push_str(&currency.1);
         if enriched {
-            let (whole,cents)=amount.1.split_once('.').ok_or(BAD)?;let whole=whole.trim_start_matches('0');let whole=if whole.is_empty(){"0"}else{whole};
+            let (whole,cents)=amount.1.split_once('.').unwrap_or((&amount.1,""));let whole=whole.trim_start_matches('0');let whole=if whole.is_empty(){"0"}else{whole};
             for (i,c) in whole.chars().enumerate(){if i>0&&(whole.len()-i)%3==0{body.push(',');}body.push(c);}
-            body.push('.');body.push_str(cents);
+            if !cents.is_empty(){body.push('.');body.push_str(cents);}
         } else {body.push_str(&amount.1);}
     }
     if let Some((_,items))=d.fields.iter().find(|(k,_)|k=="Ordered Tests") {

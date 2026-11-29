@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from app.extensions import db
+from app.core.billing_money import currency_breakdown, single_amount
 
 from app.core.auth.user.models.user_model import User
 from app.core.enums.appointment_enums import (
@@ -139,17 +140,8 @@ def get_patient_dashboard(
         or 0
     )
 
-    outstanding_balance = (
-        db.session.execute(
-            db.select(
-                db.func.coalesce(
-                    db.func.sum(
-                        Invoice.total_amount
-                        - Invoice.amount_paid,
-                    ),
-                    0,
-                )
-            ).where(
+    outstanding_balance_breakdown = currency_breakdown(db.session.execute(
+        db.select(Invoice.currency, db.func.sum(Invoice.total_amount - Invoice.amount_paid), db.func.count(Invoice.id)).where(
                 Invoice.clinic_id == clinic_id,
                 Invoice.patient_id == patient.id,
                 Invoice.status.in_(
@@ -162,9 +154,9 @@ def get_patient_dashboard(
                 Invoice.amount_paid
                 < Invoice.total_amount,
             )
-        ).scalar_one()
-        or 0
-    )
+        .group_by(Invoice.currency)
+    ).all())
+    outstanding_balance = single_amount(outstanding_balance_breakdown)
 
     unread_notifications = (
         db.session.execute(
@@ -191,6 +183,8 @@ def get_patient_dashboard(
         active_admissions=int(
             active_admissions
         ),
+        outstanding_balance_by_currency=outstanding_balance_breakdown["amounts"],
+        outstanding_balance_unknown_count=outstanding_balance_breakdown["unknown_count"],
         outstanding_balance=outstanding_balance,
         unread_notifications=int(
             unread_notifications
@@ -214,12 +208,9 @@ def get_patient_dashboard(
             ),
             unit="prescriptions",
         ),
-        build_metric(
-            key="outstanding_balance",
-            label="Outstanding balance",
-            value=outstanding_balance,
-            unit="currency",
-        ),
+        *[build_metric(key="outstanding_balance_" + code, label="Outstanding balance " + code,
+                       value=amount, unit=code)
+          for code, amount in outstanding_balance_breakdown["amounts"].items()],
         build_metric(
             key="unread_notifications",
             label="Unread notifications",

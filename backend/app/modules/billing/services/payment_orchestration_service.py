@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+from app.core.billing_money import gateway_currency_allowed
+from app.modules.billing.services.billing_service import _validate_money
 from uuid import uuid4
 
 from app.extensions import db
@@ -308,6 +310,11 @@ def _get_or_create_pending_payment(
     )
 
     currency = _normalize_currency(currency)
+    if not gateway_currency_allowed(gateway, currency):
+        raise ValidationError("Gateway currency is not enabled")
+    _validate_money(currency, amount)
+    _validate_money(currency, Decimal(str(invoice.total_amount)))
+    _validate_money(currency, Decimal(str(invoice.amount_paid)))
     reference = _normalize_reference(
         reference,
         clinic_id,

@@ -97,8 +97,8 @@ fn invoice_cells(value:&str)->Result<Vec<[String;4]>, &'static str> {
 }
 fn money(s:&str)->bool {
     if let Some((a,b))=s.split_once('.') {
-        !a.is_empty() && a.len()<=8 && a.bytes().all(|v| v.is_ascii_digit()) && b.len()==2 && b.bytes().all(|v| v.is_ascii_digit())
-    } else { false }
+        !a.is_empty() && a.len()<=8 && a.bytes().all(|v| v.is_ascii_digit()) && (1..=3).contains(&b.len()) && b.bytes().all(|v| v.is_ascii_digit())
+    } else { !s.is_empty() && s.len()<=8 && s.bytes().all(|v| v.is_ascii_digit()) }
 }
 const INVOICE_HEADERS:[&str;4]=["Description","Quantity","Unit price","Subtotal"];
 fn shown_invoice(value:&str, headers:&[usize])->String {

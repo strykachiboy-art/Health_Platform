@@ -1,5 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
+from app.core.currency_catalogue import normalize_currency
+from app.core.billing_money import validate_amount, display_amount
 
 from pydantic import (
     BaseModel,
@@ -9,6 +11,8 @@ from pydantic import (
     StrictInt,
     field_validator,
     model_validator,
+    model_serializer,
+    field_serializer,
 )
 
 from app.core.enums.billing_enums import (
@@ -48,6 +52,7 @@ class InvoiceItemRequest(BaseModel):
     quantity: StrictInt = Field(
         default=1,
         gt=0,
+        le=2147483647,
     )
 
     unit_price: Decimal = Field(
@@ -144,18 +149,7 @@ class CreateInvoiceRequest(BaseModel):
         cls,
         value: str,
     ) -> str:
-        value = value.strip().upper()
-
-        if (
-            len(value) != 3
-            or not value.isascii()
-            or not value.isalpha()
-        ):
-            raise ValueError(
-                "Currency must be a 3-letter ASCII code"
-            )
-
-        return value
+        return normalize_currency(value)
 
     @field_validator("insurance_provider")
     @classmethod
@@ -185,6 +179,11 @@ class CreateInvoiceRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_insurance_claim(self):
+        total = Decimal(0)
+        for item in self.items:
+            validate_amount(self.currency, item.unit_price)
+            total += validate_amount(self.currency, item.unit_price * item.quantity)
+        validate_amount(self.currency, total)
         if (
             self.is_insurance_claim
             and not self.insurance_provider
@@ -236,6 +235,17 @@ class InvoiceResponse(BaseModel):
     )
 
 
+    @model_serializer(mode="wrap", when_used="json")
+    def serialize_money(self, handler):
+        data = handler(self)
+        for name in ("total_amount", "amount_paid"):
+            data[name] = display_amount(self.currency, getattr(self, name))
+        for row, item in zip(data["items"], self.items):
+            row["unit_price"] = display_amount(self.currency, item.unit_price)
+            row["subtotal"] = display_amount(self.currency, item.subtotal)
+        return data
+
+
 class OutstandingInvoiceResponse(BaseModel):
     model_config = ConfigDict(
         from_attributes=True,
@@ -261,6 +271,11 @@ class OutstandingInvoiceResponse(BaseModel):
 
     created_at: datetime
     updated_at: datetime
+
+
+    @field_serializer("total_amount", "amount_paid", when_used="json")
+    def serialize_money(self, value):
+        return display_amount(self.currency, value)
 
 
 # ============================================================================
@@ -340,14 +355,7 @@ class InitializePaymentRequest(BaseModel):
         cls,
         value: str,
     ) -> str:
-        value = value.strip().upper()
-
-        if len(value) != 3 or not value.isalpha():
-            raise ValueError(
-                "Currency must be a 3-letter code"
-            )
-
-        return value
+        return normalize_currency(value)
 
     @field_validator("reference")
     @classmethod
@@ -502,3 +510,7 @@ class PaymentResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     paid_at: datetime | None
+
+    @field_serializer("amount", when_used="json")
+    def serialize_money(self, value):
+        return display_amount(self.currency, value)

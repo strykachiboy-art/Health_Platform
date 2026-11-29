@@ -105,6 +105,7 @@ def _make_invoice(
     status: InvoiceStatus,
 ):
     invoice = Invoice(
+        currency="NGN",
         clinic_id=clinic.id,
         patient_id=patient.id,
         invoice_number=invoice_number,
@@ -1117,7 +1118,6 @@ def test_metrics_have_expected_keys(
     assert [metric.key for metric in result.metrics] == [
         "upcoming_appointments",
         "active_prescriptions",
-        "outstanding_balance",
         "unread_notifications",
     ]
 
@@ -1146,10 +1146,8 @@ def test_metrics_have_expected_units(
         == "prescriptions"
     )
 
-    assert (
-        metrics["outstanding_balance"].unit
-        == "currency"
-    )
+    assert "outstanding_balance" not in metrics
+    assert not any(m.unit == "currency" for m in metrics.values())
 
     assert (
         metrics["unread_notifications"].unit
@@ -1219,7 +1217,7 @@ def test_metrics_reflect_overview_values(
     assert metrics["upcoming_appointments"].value == 1
     assert metrics["active_prescriptions"].value == 1
     assert (
-        metrics["outstanding_balance"].value
+        metrics["outstanding_balance_NGN"].value
         == Decimal("1000.00")
     )
     assert metrics["unread_notifications"].value == 1

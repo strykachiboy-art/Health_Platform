@@ -131,10 +131,17 @@ def _validate_invoice_extension(source):
         raise PrintDenied('Invalid invoice items') from exc
     if not isinstance(rows,list) or len(rows)>100 or json.dumps(rows,ensure_ascii=False,separators=(',',':'))!=raw:
         raise PrintDenied('Invalid invoice items')
+    from app.core.billing_money import display_amount
+    currency = source["currency"]
+    if not isinstance(currency, str):
+        raise PrintDenied("Invalid invoice currency")
     def amount(value):
-        if not isinstance(value,str) or re.fullmatch(r'[0-9]{1,8}\.[0-9]{2}',value) is None:
+        if not isinstance(value,str) or re.fullmatch(r'[0-9]{1,8}(?:\.[0-9]{1,3})?',value) is None:
             raise PrintDenied('Invalid invoice amount')
-        return Decimal(value)
+        number = Decimal(value)
+        if display_amount(currency, number) != value:
+            raise PrintDenied("Invalid invoice amount precision")
+        return number
     subtotal=Decimal('0')
     for row in rows:
         if not isinstance(row,list) or len(row)!=4 or any(not isinstance(v,str) for v in row):

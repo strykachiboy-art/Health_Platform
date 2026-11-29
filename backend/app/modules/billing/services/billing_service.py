@@ -1,5 +1,7 @@
 ﻿from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
+from app.core.currency_catalogue import normalize_currency
+from app.core.billing_money import validate_amount, gateway_currency_allowed
 from uuid import uuid4
 
 from app.extensions import db, celery
@@ -168,23 +170,17 @@ def _normalize_optional_string(
 
 
 def _normalize_currency(value):
-    if not isinstance(value, str):
-        raise ValidationError(
-            "Currency must be explicitly specified"
-        )
+    try:
+        return normalize_currency(value)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
 
-    value = value.strip().upper()
 
-    if (
-        len(value) != 3
-        or not value.isascii()
-        or not value.isalpha()
-    ):
-        raise ValidationError(
-            "Currency must be a 3-letter ASCII code"
-        )
-
-    return value
+def _validate_money(currency, amount):
+    try:
+        return validate_amount(currency, amount)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
 
 
 def _validate_boolean(
@@ -353,6 +349,7 @@ def _validate_invoice_items(
             isinstance(quantity, bool)
             or not isinstance(quantity, int)
             or quantity <= 0
+            or quantity > 2147483647
         ):
             raise ValidationError(
                 "Invoice item quantity must be "
@@ -539,6 +536,14 @@ def create_invoice(
     normalized_items = (
         _validate_invoice_items(items)
     )
+
+    total = Decimal(0)
+    for item in normalized_items:
+        _validate_money(currency, item["unit_price"])
+        subtotal = item["unit_price"] * item["quantity"]
+        _validate_money(currency, subtotal)
+        total += subtotal
+    _validate_money(currency, total)
 
     insurance_provider = (
         _normalize_optional_string(
@@ -875,6 +880,8 @@ def record_payment(
         )
 
     currency = _normalize_currency(invoice.currency)
+    _validate_money(currency, Decimal(str(invoice.total_amount)))
+    _validate_money(currency, Decimal(str(invoice.amount_paid)))
 
     if (
         invoice.status
@@ -900,6 +907,7 @@ def record_payment(
         "payment amount",
     )
 
+    _validate_money(currency, amount)
     if amount <= Decimal("0"):
         raise ValidationError(
             "Payment amount must be greater "
@@ -918,6 +926,8 @@ def record_payment(
         method,
         gateway,
     )
+    if gateway is not None and not gateway_currency_allowed(gateway, currency):
+        raise ValidationError("Gateway currency is not enabled")
 
     reference = _normalize_optional_string(
         reference,

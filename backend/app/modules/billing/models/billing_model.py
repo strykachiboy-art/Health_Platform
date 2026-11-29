@@ -73,13 +73,13 @@ class Invoice(db.Model):
     )
 
     total_amount = db.Column(
-        db.Numeric(10, 2),
+        db.Numeric(11, 3),
         nullable=False,
         default=0,
     )
 
     amount_paid = db.Column(
-        db.Numeric(10, 2),
+        db.Numeric(11, 3),
         nullable=False,
         default=0,
     )
@@ -235,12 +235,12 @@ class InvoiceItem(db.Model):
     )
 
     unit_price = db.Column(
-        db.Numeric(10, 2),
+        db.Numeric(11, 3),
         nullable=False,
     )
 
     subtotal = db.Column(
-        db.Numeric(10, 2),
+        db.Numeric(11, 3),
         nullable=False,
     )
 
@@ -287,7 +287,7 @@ class Payment(db.Model):
     )
 
     amount = db.Column(
-        db.Numeric(10, 2),
+        db.Numeric(11, 3),
         nullable=False,
     )
 

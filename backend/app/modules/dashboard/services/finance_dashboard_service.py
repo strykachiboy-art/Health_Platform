@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from app.extensions import db
+from app.core.billing_money import currency_breakdown, single_amount
 
 from app.core.auth.user.models.user_model import User
 from app.core.enums.billing_enums import (
@@ -92,16 +93,8 @@ def get_finance_dashboard(
         or 0
     )
 
-    outstanding_invoice_amount = decimal_scalar(
-        db.select(
-            db.func.coalesce(
-                db.func.sum(
-                    Invoice.total_amount
-                    - Invoice.amount_paid,
-                ),
-                0,
-            )
-        ).where(
+    outstanding_invoice_amount_breakdown = currency_breakdown(db.session.execute(
+        db.select(Invoice.currency, db.func.sum(Invoice.total_amount - Invoice.amount_paid), db.func.count(Invoice.id)).where(
             Invoice.clinic_id == clinic_id,
             Invoice.status.in_(
                 [
@@ -112,8 +105,9 @@ def get_finance_dashboard(
             ),
             Invoice.amount_paid
             < Invoice.total_amount,
-        )
-    )
+        ).group_by(Invoice.currency)
+    ).all())
+    outstanding_invoice_amount = single_amount(outstanding_invoice_amount_breakdown)
 
     overdue_invoice_count = (
         db.session.execute(
@@ -130,21 +124,14 @@ def get_finance_dashboard(
         or 0
     )
 
-    overdue_invoice_amount = decimal_scalar(
-        db.select(
-            db.func.coalesce(
-                db.func.sum(
-                    Invoice.total_amount
-                    - Invoice.amount_paid,
-                ),
-                0,
-            )
-        ).where(
+    overdue_invoice_amount_breakdown = currency_breakdown(db.session.execute(
+        db.select(Invoice.currency, db.func.sum(Invoice.total_amount - Invoice.amount_paid), db.func.count(Invoice.id)).where(
             Invoice.clinic_id == clinic_id,
             Invoice.status
             == InvoiceStatus.OVERDUE,
-        )
-    )
+        ).group_by(Invoice.currency)
+    ).all())
+    overdue_invoice_amount = single_amount(overdue_invoice_amount_breakdown)
 
     successful_payments_today = (
         db.session.execute(
@@ -169,15 +156,8 @@ def get_finance_dashboard(
         or 0
     )
 
-    successful_payments_today_amount = decimal_scalar(
-        db.select(
-            db.func.coalesce(
-                db.func.sum(
-                    Payment.amount,
-                ),
-                0,
-            )
-        )
+    successful_payments_today_amount_breakdown = currency_breakdown(db.session.execute(
+        db.select(Payment.currency, db.func.sum(Payment.amount), db.func.count(Payment.id))
         .join(
             Invoice,
             Payment.invoice_id
@@ -189,8 +169,9 @@ def get_finance_dashboard(
             == PaymentStatus.SUCCESSFUL,
             Payment.created_at >= start,
             Payment.created_at < end,
-        )
-    )
+        ).group_by(Payment.currency)
+    ).all())
+    successful_payments_today_amount = single_amount(successful_payments_today_amount_breakdown)
 
     pending_payment_count = (
         db.session.execute(
@@ -217,18 +198,24 @@ def get_finance_dashboard(
         outstanding_invoice_count=int(
             outstanding_invoice_count
         ),
+        outstanding_invoice_amount_by_currency=outstanding_invoice_amount_breakdown["amounts"],
+        outstanding_invoice_amount_unknown_count=outstanding_invoice_amount_breakdown["unknown_count"],
         outstanding_invoice_amount=(
             outstanding_invoice_amount
         ),
         overdue_invoice_count=int(
             overdue_invoice_count
         ),
+        overdue_invoice_amount_by_currency=overdue_invoice_amount_breakdown["amounts"],
+        overdue_invoice_amount_unknown_count=overdue_invoice_amount_breakdown["unknown_count"],
         overdue_invoice_amount=(
             overdue_invoice_amount
         ),
         successful_payments_today=int(
             successful_payments_today
         ),
+        successful_payments_today_amount_by_currency=successful_payments_today_amount_breakdown["amounts"],
+        successful_payments_today_amount_unknown_count=successful_payments_today_amount_breakdown["unknown_count"],
         successful_payments_today_amount=(
             successful_payments_today_amount
         ),
@@ -302,24 +289,15 @@ def get_finance_dashboard(
     )
 
     metrics = [
-        build_metric(
-            key="outstanding_balance",
-            label="Outstanding balance",
-            value=outstanding_invoice_amount,
-            unit="currency",
-        ),
-        build_metric(
-            key="overdue_balance",
-            label="Overdue balance",
-            value=overdue_invoice_amount,
-            unit="currency",
-        ),
-        build_metric(
-            key="payments_received",
-            label="Successful payments",
-            value=successful_payments_today_amount,
-            unit="currency",
-        ),
+        *[build_metric(key="outstanding_balance_" + code, label="Outstanding balance " + code,
+                       value=amount, unit=code)
+          for code, amount in outstanding_invoice_amount_breakdown["amounts"].items()],
+        *[build_metric(key="overdue_balance_" + code, label="Overdue balance " + code,
+                       value=amount, unit=code)
+          for code, amount in overdue_invoice_amount_breakdown["amounts"].items()],
+        *[build_metric(key="payments_received_" + code, label="Successful payments " + code,
+                       value=amount, unit=code)
+          for code, amount in successful_payments_today_amount_breakdown["amounts"].items()],
         build_metric(
             key="ai_cost",
             label="AI estimated cost",

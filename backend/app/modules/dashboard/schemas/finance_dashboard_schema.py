@@ -22,7 +22,9 @@ class FinanceDashboardOverviewSchema(BaseModel):
         ge=0,
     )
 
-    outstanding_invoice_amount: Decimal = Field(
+    outstanding_invoice_amount_by_currency: dict[str, Decimal] = Field(default_factory=dict)
+    outstanding_invoice_amount_unknown_count: int = Field(default=0, ge=0)
+    outstanding_invoice_amount: Decimal | None = Field(
         ...,
         ge=0,
     )
@@ -32,7 +34,9 @@ class FinanceDashboardOverviewSchema(BaseModel):
         ge=0,
     )
 
-    overdue_invoice_amount: Decimal = Field(
+    overdue_invoice_amount_by_currency: dict[str, Decimal] = Field(default_factory=dict)
+    overdue_invoice_amount_unknown_count: int = Field(default=0, ge=0)
+    overdue_invoice_amount: Decimal | None = Field(
         ...,
         ge=0,
     )
@@ -42,7 +46,9 @@ class FinanceDashboardOverviewSchema(BaseModel):
         ge=0,
     )
 
-    successful_payments_today_amount: Decimal = Field(
+    successful_payments_today_amount_by_currency: dict[str, Decimal] = Field(default_factory=dict)
+    successful_payments_today_amount_unknown_count: int = Field(default=0, ge=0)
+    successful_payments_today_amount: Decimal | None = Field(
         ...,
         ge=0,
     )

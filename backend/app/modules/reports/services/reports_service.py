@@ -1190,6 +1190,7 @@ def _gather_billing(
                         None,
                     )
                 ),
+                "currency": invoice.currency or "NOT RECORDED",
                 "total_amount": total_amount,
                 "amount_paid": amount_paid,
                 "balance": balance,
@@ -1776,59 +1777,31 @@ def _gather_overview(
         filters,
     )
 
-    total_billed = sum(
-        (
-            row["total_amount"]
-            for row in billing
-        ),
-        Decimal("0"),
-    )
-
-    total_paid = sum(
-        (
-            row["amount_paid"]
-            for row in billing
-        ),
-        Decimal("0"),
-    )
-
-    outstanding_balance = sum(
-        (
-            row["balance"]
-            for row in billing
-        ),
-        Decimal("0"),
-    )
-
-    return [
-        {
-            "clinic_id": clinic_id,
-            "patients": len(
-                patients
-            ),
-            "staff": len(
-                staff
-            ),
-            "appointments": len(
-                appointments
-            ),
-            "billing_records": len(
-                billing
-            ),
-            "lab_orders": len(
-                lab
-            ),
-            "pharmacy_items": len(
-                pharmacy
-            ),
-            "wards": len(
-                ward
-            ),
-            "total_billed": total_billed,
-            "total_paid": total_paid,
-            "outstanding_balance": outstanding_balance,
-        }
-    ]
+    from app.core.currency_catalogue import CURRENCIES
+    totals = {}
+    unknown = 0
+    for row in billing:
+        code = row["currency"]
+        if code not in CURRENCIES:
+            unknown += 1
+            continue
+        bucket = totals.setdefault(code, [Decimal(0), Decimal(0), Decimal(0)])
+        for i, field in enumerate(("total_amount", "amount_paid", "balance")):
+            bucket[i] += row[field]
+    rows = []
+    for code, (billed, paid, balance) in sorted(totals.items()):
+        rows.append({"clinic_id": clinic_id, "currency": code, "total_billed": billed,
+                     "total_paid": paid, "outstanding_balance": balance})
+    if unknown or not rows:
+        rows.append({"clinic_id": clinic_id, "currency": "NOT RECORDED" if unknown else "NONE",
+                     "total_billed": None, "total_paid": None, "outstanding_balance": None})
+    # Clinical counts appear once rather than being repeated per currency.
+    counts = {"patients": len(patients), "staff": len(staff), "appointments": len(appointments),
+              "billing_records": len(billing), "lab_orders": len(lab),
+              "pharmacy_items": len(pharmacy), "wards": len(ward), "unknown_currency_records": unknown}
+    for i, row in enumerate(rows):
+        row.update({k: v if i == 0 else None for k, v in counts.items()})
+    return rows
 
 
 _GATHERERS: dict[

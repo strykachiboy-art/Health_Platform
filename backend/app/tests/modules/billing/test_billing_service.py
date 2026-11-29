@@ -1693,6 +1693,7 @@ def _make_payment_invoice(
 ):
     from app.extensions import db
     from app.modules.clinic.models.clinic_model import Clinic
+    from app.modules.clinic.models.organization_model import HospitalOrganization
     from app.modules.patient.models.patient_model import Patient
 
     clinic = db.session.get(
@@ -1701,8 +1702,12 @@ def _make_payment_invoice(
     )
 
     if clinic is None:
+        organization = HospitalOrganization(name=f"Billing Test Organization {clinic_id}")
+        db.session.add(organization)
+        db.session.flush()
         clinic = Clinic(
             id=clinic_id,
+            organization_id=organization.id,
             name=f"Billing Test Clinic {clinic_id}",
         )
         db.session.add(clinic)

@@ -29,7 +29,9 @@ class PatientDashboardOverviewSchema(BaseModel):
         ge=0,
     )
 
-    outstanding_balance: Decimal = Field(
+    outstanding_balance_by_currency: dict[str, Decimal] = Field(default_factory=dict)
+    outstanding_balance_unknown_count: int = Field(default=0, ge=0)
+    outstanding_balance: Decimal | None = Field(
         ...,
         ge=0,
     )

@@ -20,7 +20,9 @@ def render_payment(*, payment_id, clinic_id, paper):
     payment, invoice = pair
     if payment.status is not PaymentStatus.SUCCESSFUL or payment.paid_at is None or payment.currency != invoice.currency or not isinstance(payment.amount,Decimal) or not payment.amount.is_finite() or payment.amount<=0 or payment.amount>invoice.total_amount or payment.amount>invoice.amount_paid or not re.fullmatch('[A-Z]{3}',payment.currency or ''):
         raise PrintDenied('Thermal copy unavailable')
-    lines=['STRYKA-MAX', 'PAYMENT RECORD COPY', 'NOT A BANK SETTLEMENT CERTIFICATE', f'Clinic reference: {clinic_id}', f'Invoice: {invoice.invoice_number}', f'Payment reference: {payment.id}', 'Payment status: successful', f'Paid amount: {payment.currency} {payment.amount:.2f}', 'Recorded paid at: '+stamp(payment.paid_at), 'Powered by Stryka-Max']
+    from app.core.billing_money import display_amount
+    amount = display_amount(payment.currency, payment.amount)
+    lines=['STRYKA-MAX', 'PAYMENT RECORD COPY', 'NOT A BANK SETTLEMENT CERTIFICATE', f'Clinic reference: {clinic_id}', f'Invoice: {invoice.invoice_number}', f'Payment reference: {payment.id}', 'Payment status: successful', f'Paid amount: {payment.currency} {amount}', 'Recorded paid at: '+stamp(payment.paid_at), 'Powered by Stryka-Max']
     width = 32 if paper==58 else 48
     result=[]
     for line in lines:
