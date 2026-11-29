@@ -2238,6 +2238,10 @@ def record_stock_movement(
         },
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if (notify_events.enabled() and direction == StockMovementDirection.OUT and item.quantity_on_hand <= item.reorder_level
+            and item.quantity_on_hand + effective_quantity > item.reorder_level):
+        notify_events.emit("inventory_low_stock", item.clinic_id, movement.id)
     return movement
 
 

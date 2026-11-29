@@ -33,3 +33,4 @@ from app.modules.chat.tasks import chat_outbox_task
 from app.modules.chat.tasks import case_chat_sync_task
 from app.core.backup import backup_tasks
 from app.core.observability import alert_tasks
+from app.core.notifications.services import stock_schedule_service, live_notification_service

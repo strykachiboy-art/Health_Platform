@@ -102,6 +102,7 @@ def revoke_current_token() -> None:
 
 def revoke_user_tokens(
     user_id: int,
+    *, reason: str | None = None,
 ) -> None:
     """
     Invalidate all currently issued tokens for a user.
@@ -129,7 +130,14 @@ def revoke_user_tokens(
             f"User {user_id} not found"
         )
 
+    if reason not in (None, "membership_revoked", "staff_access_revoked"):
+        raise ValidationError("Unknown security revocation reason")
     user.token_version += 1
+    if reason is not None and user.clinic_id is not None:
+        from app.core.notifications.services import business_event_service as events
+        if events.enabled():
+            events.emit("session_" + reason, user.clinic_id, user.id,
+                        version=user.token_version, user_id=user.id)
 
 
 def is_token_revoked(

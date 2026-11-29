@@ -606,3 +606,152 @@ def cancel_ambulance_trip(
                 "error": str(exc),
             }
         ), exc.status_code
+
+# Staged trip-specific call control; actual media uses existing CHAT-G signaling.
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from app.modules.ambulance.services import ambulance_call_service as calls
+
+
+class CallTeamInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    er_staff_id: StrictInt | None = Field(default=None,gt=0)
+    dispatcher_staff_id: StrictInt | None = Field(default=None,gt=0)
+    expected_team_version: StrictInt | None = Field(default=None,gt=0)
+    use_duty_roster: bool = False
+
+
+class AmbulanceCallInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    target: Literal["er", "dispatcher", "driver", "paramedic"]
+    request_key: str = Field(pattern=r"^[A-Za-z0-9_-]{16,64}$")
+
+
+def _call_response(operation, schema, trip_id):
+    try:
+        calls.staged()
+        body = schema.model_validate(request.get_json(silent=True))
+        result = operation(_current_clinic_id(), trip_id, _current_user().id, **body.model_dump())
+        response = jsonify({"success": True, "data": result})
+        status = 200
+    except PydanticValidationError:
+        response, status = jsonify({"success": False, "error": "Invalid ambulance call input"}), 422
+    except DomainError as exc:
+        response, status = jsonify({"success": False, "error": str(exc)}), exc.status_code
+    response.headers["Cache-Control"] = "private, no-store, max-age=0"
+    return response, status
+
+
+@trip_bp.post("/<int:trip_id>/call-team")
+@role_required(*TRIP_MANAGEMENT_ROLES)
+@active_staff_required
+def assign_ambulance_call_team(trip_id):
+    return _call_response(calls.assign_team, CallTeamInput, trip_id)
+
+
+@trip_bp.post("/<int:trip_id>/calls")
+@role_required(Role.DRIVER, Role.PARAMEDIC, Role.EMT, Role.DOCTOR, Role.AMBULANCE_DISPATCHER)
+@active_staff_required
+def start_ambulance_call(trip_id):
+    return _call_response(calls.start_call, AmbulanceCallInput, trip_id)
+
+
+from pydantic import StrictBool
+from app.modules.ambulance.services import ambulance_verbal_order_service as verbal
+
+
+class VerbalOrderInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    session_id: StrictInt = Field(gt=0)
+    body: str = Field(min_length=1,max_length=2000)
+    read_back_attested: StrictBool
+    request_key: str = Field(pattern=r"^[A-Za-z0-9_-]{16,64}$")
+
+
+class VerbalConfirmInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    expected_body_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    acknowledge: StrictBool
+
+
+@trip_bp.post("/<int:trip_id>/verbal-order")
+@role_required(Role.PARAMEDIC, Role.EMT)
+@active_staff_required
+def record_ambulance_verbal_order(trip_id):
+    return _call_response(verbal.record, VerbalOrderInput, trip_id)
+
+
+@trip_bp.get("/<int:trip_id>/verbal-orders/<int:order_id>")
+@role_required(Role.PARAMEDIC, Role.EMT, Role.DOCTOR)
+@active_staff_required
+def read_ambulance_verbal_order(trip_id, order_id):
+    try:
+        result = verbal.read(_current_clinic_id(),trip_id,_current_user().id,order_id)
+        response,status = jsonify({"success":True,"data":result}),200
+    except DomainError as exc:
+        response,status = jsonify({"success":False,"error":str(exc)}),exc.status_code
+    response.headers["Cache-Control"] = "private, no-store, max-age=0"
+    return response,status
+
+
+@trip_bp.post("/<int:trip_id>/verbal-orders/<int:order_id>/confirm")
+@role_required(Role.DOCTOR)
+@active_staff_required
+def confirm_ambulance_verbal_order(trip_id, order_id):
+    def operation(clinic_id, trip_id, user_id, **data):
+        return verbal.confirm(clinic_id,trip_id,user_id,order_id,**data)
+    return _call_response(operation, VerbalConfirmInput, trip_id)
+
+
+class DutyCoverageInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    er_staff_id: StrictInt = Field(gt=0)
+    dispatcher_staff_id: StrictInt = Field(gt=0)
+    starts_at: StrictInt = Field(gt=0)
+    ends_at: StrictInt = Field(gt=0)
+
+
+class RequesterContactInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    phone: str | None = Field(pattern=r"^[+][1-9][0-9]{7,14}$")
+    verified: StrictBool
+
+
+@trip_bp.post("/call-duty-coverage")
+@role_required(Role.ADMIN, Role.AMBULANCE_COORDINATOR)
+@active_staff_required
+def create_ambulance_duty_coverage():
+    def operation(clinic_id, unused, user_id, **body):
+        return calls.create_coverage(clinic_id,user_id,**body)
+    return _call_response(operation,DutyCoverageInput,None)
+
+
+def _call_get(operation,trip_id):
+    try:
+        result=operation(_current_clinic_id(),trip_id,_current_user().id)
+        response,status=jsonify({"success":True,"data":result}),200
+    except DomainError as exc:
+        response,status=jsonify({"success":False,"error":str(exc)}),exc.status_code
+    response.headers["Cache-Control"]="private, no-store, max-age=0"
+    return response,status
+
+
+@trip_bp.get("/<int:trip_id>/call-team")
+@role_required(*TRIP_VIEW_ROLES,Role.DOCTOR)
+@active_staff_required
+def get_ambulance_call_team(trip_id):
+    return _call_get(calls.team_status,trip_id)
+
+
+@trip_bp.post("/<int:trip_id>/requester-contact")
+@role_required(*TRIP_MANAGEMENT_ROLES)
+@active_staff_required
+def set_ambulance_requester_contact(trip_id):
+    return _call_response(calls.set_requester_contact,RequesterContactInput,trip_id)
+
+
+@trip_bp.get("/<int:trip_id>/requester-contact")
+@role_required(Role.DRIVER,Role.PARAMEDIC,Role.EMT)
+@active_staff_required
+def get_ambulance_requester_contact(trip_id):
+    return _call_get(calls.requester_contact,trip_id)

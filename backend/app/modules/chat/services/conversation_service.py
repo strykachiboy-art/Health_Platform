@@ -829,6 +829,10 @@ def create_conversation(
         )
 
         db.session.add(participant)
+        if user_id != creator.id:
+            from app.modules.chat.services.chat_g_notifications import ordinary_invited
+            db.session.flush()
+            ordinary_invited(conversation, participant, creator.id)
 
     db.session.flush()
 
@@ -1372,6 +1376,8 @@ def add_participant(
             },
         )
 
+        from app.modules.chat.services.chat_g_notifications import ordinary_invited
+        ordinary_invited(conversation, existing, actor_id)
         return existing
 
     active_count = _active_participant_count(
@@ -1424,6 +1430,8 @@ def add_participant(
         },
     )
 
+    from app.modules.chat.services.chat_g_notifications import ordinary_invited
+    ordinary_invited(conversation, participant, actor_id)
     return participant
 
 

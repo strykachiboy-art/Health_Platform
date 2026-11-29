@@ -1170,6 +1170,9 @@ def complete_consultation(
         },
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('consultation_completed', consultation.clinic_id, consultation.id, patient_id=consultation.patient_id)
     return consultation
 
 
@@ -1236,6 +1239,9 @@ def cancel_consultation(
         },
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('consultation_cancelled', consultation.clinic_id, consultation.id, patient_id=consultation.patient_id)
     return consultation
 
 

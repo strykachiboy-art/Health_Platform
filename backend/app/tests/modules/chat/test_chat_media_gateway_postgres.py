@@ -24,9 +24,20 @@ def test_autonomous_consent_withdrawal_evicts_connected_patient(app,db,client,pa
         a,ca=connect(stack,client,'patient',s['id'],h['host']);b,cb=connect(stack,client,'patient',s['id'],h['patient']);db.session.commit()
         eventually(lambda:media.sweeps>0,5)
         assert act(patient_ready,s,'withdraw','patient')['session']['status']=='withdrawn'
-        eventually(lambda:not media.leases,10)
+        # Lease removal precedes the durable audit commit. Observe only after
+        # the autonomous sweep has released its existing serialization lock.
+        def settled():
+            if not media.lock.acquire(timeout=0.1):
+                return False
+            try:
+                return not media.leases
+            finally:
+                media.lock.release()
+        eventually(settled,10)
         db.session.expire_all();assert db.session.query(MediaAttendance).count()==2
-        assert all(x.close_reason=='revoked' for x in db.session.query(MediaAttendance).all())
+        rows=db.session.query(MediaAttendance).all()
+        assert all(x.close_reason=='revoked' for x in rows), [(x.close_reason, x.closed_at is not None) for x in rows]
+        assert all(x.closed_at is not None for x in rows)
         for ident in (a['connection_id'],b['connection_id']):
             with pytest.raises(EngineRejected):media.pipe.call('STATUS',ident)
         assert media.last_sweep_error is False

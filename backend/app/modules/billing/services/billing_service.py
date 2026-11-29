@@ -657,6 +657,9 @@ def create_invoice(
         idempotency_record.entity_type = "Invoice"
         idempotency_record.entity_id = invoice.id
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('invoice_issued', invoice.clinic_id, invoice.id, patient_id=invoice.patient_id)
     return invoice
 
 
@@ -1045,6 +1048,9 @@ def record_payment(
         idempotency_record.entity_type = "Payment"
         idempotency_record.entity_id = payment.id
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('payment_recorded', invoice.clinic_id, payment.id, patient_id=invoice.patient_id)
     return payment
 
 

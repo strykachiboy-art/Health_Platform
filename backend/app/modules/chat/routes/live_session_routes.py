@@ -11,7 +11,7 @@ class CreateSession(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     kind: Literal['call','meeting']
     media_kind: Literal['audio','video']
-    invitee_ids: list[StrictInt] = Field(min_length=1,max_length=7)
+    invitee_ids: list[StrictInt] = Field(min_length=1,max_length=99)
     request_key: str = Field(min_length=16,max_length=64)
     scheduled_time: str | None = Field(default=None,max_length=40)
     agenda: str | None = Field(default=None,max_length=1000)
@@ -29,6 +29,20 @@ def register_live_session_routes(blueprint,current_user_id,current_clinic_id):
         if isinstance(exc, SchemaError):
             return jsonify({'success':False,'error':'Invalid collaboration input'}),422
         return jsonify({'success':False,'error':str(exc)}),exc.status_code
+
+    @blueprint.get('/conversations/<int:conversation_id>/live-capabilities')
+    @login_required
+    def chat_live_capabilities(conversation_id):
+        try:
+            svc.staged()
+            if request.args:
+                raise ValidationError('Invalid capability query')
+            svc.context(current_clinic_id(), conversation_id, current_user_id())
+            response=jsonify({'success':True,'data':svc.gpolicy.capabilities()})
+            response.headers['Cache-Control']='private, no-store, max-age=0'
+            return response,200
+        except DomainError as exc:
+            return fail(exc)
 
     @blueprint.post('/conversations/<int:conversation_id>/live-sessions')
     @login_required
@@ -56,6 +70,18 @@ def register_live_session_routes(blueprint,current_user_id,current_clinic_id):
                 raise ValidationError('Invalid pagination') from None
             result=svc.list_sessions(current_clinic_id(),conversation_id,current_user_id(),limit=limit,before_id=before)
             return jsonify({'success':True,'data':result}),200
+        except DomainError as exc:
+            return fail(exc)
+
+    @blueprint.get('/live-sessions/incoming')
+    @login_required
+    def incoming_chat_calls():
+        try:
+            if request.args:
+                raise ValidationError('Invalid incoming call query')
+            response=jsonify({'success':True,'data':svc.incoming_calls(current_clinic_id(),current_user_id())})
+            response.headers['Cache-Control']='private, no-store, max-age=0'
+            return response,200
         except DomainError as exc:
             return fail(exc)
 

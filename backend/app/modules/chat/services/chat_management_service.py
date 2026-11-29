@@ -145,5 +145,7 @@ def respond(clinic_id, actor_id, invitation_id, status):
     create_audit_log(action=AuditAction.UPDATE, entity_type='ConversationParticipant', entity_id=p.id,
                      user_id=actor_id, clinic_id=clinic_id, description='Responded to own ordinary chat invitation',
                      old_value={'status': 'pending'}, new_value={'status': status, 'conversation_id': c.id})
+    from app.modules.chat.services.chat_g_notifications import ordinary_decided
+    ordinary_decided(c, p, actor_id)
     db.session.flush()
     return _invitation_row(p, c)

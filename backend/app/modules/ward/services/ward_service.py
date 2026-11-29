@@ -2294,6 +2294,9 @@ def admit_patient(
         ),
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('ward_admission', clinic_id, admission.id, patient_id=admission.patient_id)
     return admission
 
 
@@ -2463,6 +2466,9 @@ def admit_patient_from_reservation(
         ),
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('ward_admission', clinic_id, admission.id, patient_id=admission.patient_id)
     return admission
 
 

@@ -118,4 +118,7 @@ def transfer_primary_nurse_for_acknowledgement(*, handoff, admission, actor):
             "assignment_kind": "primary_nurse",
         },
     )
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('primary_assignment', handoff.clinic_id, successor.id, staff_ids=(successor.staff_id,))
     return successor

@@ -17,7 +17,9 @@ from app.modules.chat.services.collaboration_admission_service import require_co
 
 ACTIVE = ('ringing', 'open')
 TERMINAL = ('ended', 'cancelled', 'missed', 'declined')
-MAX_PARTICIPANTS = 8  # provisional staged cap, not a performance claim
+from app.modules.chat.services import chat_g_policy as gpolicy, chat_g_notifications as gnotify
+
+MAX_PARTICIPANTS = 8  # legacy default; capability is server-authoritative
 RING_SECONDS = 60
 
 
@@ -43,6 +45,8 @@ def lock_parent(clinic_id, conversation_id, user_id):
     ).with_for_update().execution_options(populate_existing=True)).scalar_one_or_none()
     if parent is None:
         raise NotFoundError('Collaboration unavailable')
+    from app.modules.ambulance.services import ambulance_call_service as ambulance
+    ambulance.lock_room_trip(clinic_id, conversation_id)
     return context(clinic_id, conversation_id, user_id)
 
 
@@ -68,6 +72,10 @@ def wire(session, member):
             'ring_deadline':session.ring_deadline, 'ended_at':session.ended_at,
             'my_status':member.status, 'my_decided_at':member.decided_at,
             'media_available':False, 'media_connected':False}
+    from app.modules.ambulance.services import ambulance_call_service as ambulance
+    room = ambulance.room_for_conversation(session.conversation_id)
+    if room is not None:
+        payload['ambulance_trip_id'] = room.trip_id
     if specialist_grant(session,member.user_id) is not None:
         payload['meeting_only']=True
         if member.status!='accepted' or session.status in TERMINAL:
@@ -102,6 +110,8 @@ def lookup(clinic_id, user_id, session_id):
     session = db.session.execute(db.select(LiveSession).where(
         LiveSession.id == session_id, LiveSession.clinic_id == clinic_id,
         LiveSession.conversation_id == cid).with_for_update().execution_options(populate_existing=True)).scalar_one()
+    from app.modules.ambulance.services import ambulance_call_service as ambulance
+    ambulance.lock_room_trip(clinic_id, cid)
     actor = session_context(session,user_id)
     members = rows(session)
     member = next((p for p in members if p.user_id == user_id), None)
@@ -124,6 +134,8 @@ def reconcile(session, members, actor, timestamp):
     if session.status in TERMINAL:
         return
     changed = False
+    previous_status = session.status
+    previous_members = {p.user_id:p.status for p in members}
     for p in members:
         if p.status not in ('invited','accepted'):
             continue
@@ -145,9 +157,7 @@ def reconcile(session, members, actor, timestamp):
                 if p.status == 'invited':
                     p.status, p.decided_at = 'missed', timestamp
                     changed = True
-    # Provisional bounded staged meeting windows, not transport attendance.
-    if session.kind=='meeting' and ((session.status=='scheduled' and timestamp>=session.scheduled_at+7200) or
-            (session.status=='open' and timestamp>=session.opened_at+14400)):
+    if gpolicy.expired(session, timestamp, members):
         finish(session,members,'ended' if session.status=='open' else 'cancelled',timestamp)
         changed=True
     if session.status in ACTIVE and session.kind == 'call' and not any(
@@ -157,6 +167,7 @@ def reconcile(session, members, actor, timestamp):
     if changed:
         session.version += 1
         audit(session, actor, AuditAction.STATUS_CHANGE, 'live session reconciled')
+        gnotify.reconciled(session, members, previous_status, previous_members)
         db.session.flush()
 
 
@@ -197,11 +208,14 @@ def require_idle(actor, timestamp, ignore=None):
 
 @transactional
 def create_session(clinic_id, conversation_id, user_id, *, kind, media_kind, invitee_ids, request_key,
-                   scheduled_time=None, agenda=None):
+                   scheduled_time=None, agenda=None, ambulance_target=None):
     actor=lock_parent(clinic_id, conversation_id, user_id)
+    from app.modules.ambulance.services import ambulance_call_service as ambulance
+    ambulance.validate_create(clinic_id, conversation_id, user_id, target=ambulance_target,
+                              kind=kind, media_kind=media_kind, invitee_ids=invitee_ids)
     if kind not in ('call','meeting') or media_kind not in ('audio','video'):
         raise ValidationError('Invalid session type')
-    if (type(invitee_ids) is not list or not 1<=len(invitee_ids)<MAX_PARTICIPANTS
+    if (type(invitee_ids) is not list or not 1<=len(invitee_ids)<gpolicy.staff_capacity()
             or any(type(x) is not int or x<=0 or x==user_id for x in invitee_ids)
             or len(set(invitee_ids))!=len(invitee_ids)):
         raise ValidationError('Invalid invitees')
@@ -238,9 +252,32 @@ def create_session(clinic_id, conversation_id, user_id, *, kind, media_kind, inv
     db.session.add(host)
     for uid in invitee_ids:
         db.session.add(LiveSessionParticipant(session_id=s.id,user_id=uid,status='invited'))
+        gnotify.live_invited(s, uid, user_id)
     audit(s,actor,AuditAction.CREATE,'live session created')
     db.session.flush()
     return wire(s,host)
+
+
+@transactional
+def incoming_calls(clinic_id,user_id):
+    staged()
+    timestamp=now()
+    candidates=db.session.execute(db.select(LiveSession.id).join(
+        LiveSessionParticipant, LiveSessionParticipant.session_id==LiveSession.id).where(
+        LiveSession.clinic_id==clinic_id, LiveSession.kind=='call',
+        LiveSession.status.in_(('ringing','open')), LiveSession.ring_deadline>timestamp,
+        LiveSessionParticipant.user_id==user_id, LiveSessionParticipant.status=='invited'
+    ).order_by(LiveSession.id).limit(50)).scalars().all()
+    result=[]
+    for sid in candidates:
+        try:
+            actor,s,members,m=lookup(clinic_id,user_id,sid)
+        except NotFoundError:
+            continue
+        reconcile(s,members,actor,now())
+        if s.kind=='call' and s.status in ('ringing','open') and m.status=='invited' and s.ring_deadline>now():
+            result.append({'id':s.id,'version':s.version,'ring_deadline':s.ring_deadline})
+    return {'items':result}
 
 
 @transactional
@@ -311,7 +348,9 @@ def change_session(clinic_id,user_id,session_id,*,action,expected_version,schedu
             if s.status!='open':
                 raise ConflictError('Only open sessions can end')
             finish(s,members,'ended',timestamp)
-    s.version+=1;audit(s,actor,AuditAction.STATUS_CHANGE,'live session '+action);db.session.flush()
+    s.version+=1;audit(s,actor,AuditAction.STATUS_CHANGE,'live session '+action)
+    gnotify.live_changed(s, members, user_id, action)
+    db.session.flush()
     return {'applied':True,'session':wire(s,m)}
 
 

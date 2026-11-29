@@ -833,6 +833,9 @@ def dispatch_trip(
     trip.status = TripStatus.DISPATCHED
     trip.dispatched_at = db.func.now()
 
+    from app.modules.ambulance.services.ambulance_call_service import provision
+    provision(trip)  # staged-only; dispatch owns trip lock and transaction
+
     create_audit_log(
         action=AuditAction.STATUS_CHANGE,
         entity_type="AmbulanceTrip",
@@ -858,6 +861,9 @@ def dispatch_trip(
         user_id=_audit_user_id(),
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.ambulance_trip(trip, "ambulance_" + trip.status.value)
     return trip
 
 
@@ -940,6 +946,9 @@ def update_trip_status(
         user_id=_audit_user_id(),
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.ambulance_trip(trip, "ambulance_" + trip.status.value)
     return trip
 
 
@@ -1078,6 +1087,9 @@ def complete_trip(
         user_id=_audit_user_id(),
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.ambulance_trip(trip, "ambulance_" + trip.status.value)
     return trip
 
 
@@ -1241,4 +1253,7 @@ def cancel_trip(
         user_id=_audit_user_id(),
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.ambulance_trip(trip, "ambulance_" + trip.status.value)
     return trip

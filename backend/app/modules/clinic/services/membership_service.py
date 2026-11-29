@@ -119,7 +119,7 @@ def revoke_tenant_membership(*, actor_id, user_id, organization_id):
     ).scalars():
         clinic_grant.is_active = False
         clinic_grant.revoked_at = datetime.now(timezone.utc)
-    revoke_user_tokens(user_id)
+    revoke_user_tokens(user_id, reason='membership_revoked')
     _audit(AuditAction.STATUS_CHANGE, 'TenantMembership', member.id, actor_id,
            'Explicit organization membership revoked', value={'organization_id': str(org.id)})
     return member
@@ -187,7 +187,7 @@ def revoke_clinic_membership(*, actor_id, user_id, clinic_id):
         raise TenantAccessDenied('No active clinic grant to revoke')
     grant.is_active = False
     grant.revoked_at = datetime.now(timezone.utc)
-    revoke_user_tokens(user_id)
+    revoke_user_tokens(user_id, reason='membership_revoked')
     _audit(AuditAction.STATUS_CHANGE, 'ClinicMembership', grant.id, actor_id,
            'Explicit clinic membership revoked',
            value={'organization_id': str(clinic.organization_id), 'clinic_id': clinic.id})

@@ -60,10 +60,26 @@ def test_revision_ddl_roundtrip_and_retained_data_guard(app,db,pair):
     spec=importlib.util.spec_from_file_location('live_c2a_revision',path)
     rev=importlib.util.module_from_spec(spec);spec.loader.exec_module(rev)
     assert rev.down_revision=='bb01a6c2b149'
+    # create_all includes the successor revision; reconstruct the historical schema.
+    child_path=path.with_name('c8261128c002_case_meeting_collaboration.py')
+    child_spec=importlib.util.spec_from_file_location('live_c2b_revision',child_path)
+    child=importlib.util.module_from_spec(child_spec);child_spec.loader.exec_module(child)
+    assert child.down_revision==rev.revision
+    # create_all also includes the staged ambulance successor, whose verbal
+    # documentation references chat_live_sessions. Remove only empty synthetic
+    # successor tables, before the historical parent roundtrip.
+    amb_path=path.with_name('a8261129a001_ambulance_call_rooms.py')
+    amb_spec=importlib.util.spec_from_file_location('amb_call_successor',amb_path)
+    amb=importlib.util.module_from_spec(amb_spec);amb_spec.loader.exec_module(amb)
     db.session.commit()
     with db.engine.begin() as conn:
         context=MigrationContext.configure(conn)
         with Operations.context(context):
+            amb.downgrade()  # guarded, empty successor tables only
+            assert not sa.inspect(conn).has_table('ambulance_verbal_orders')
+            child.downgrade()  # guarded, empty successor tables only
+            assert not sa.inspect(conn).has_table('chat_live_case_grants')
+            assert not sa.inspect(conn).has_table('chat_live_meeting_entries')
             rev.downgrade()
             assert not sa.inspect(conn).has_table('chat_live_sessions')
             rev.upgrade()
@@ -72,6 +88,14 @@ def test_revision_ddl_roundtrip_and_retained_data_guard(app,db,pair):
                 assert {c['name'] for c in inspector.get_columns(model.__tablename__)}==set(model.__table__.columns.keys())
                 assert {i['name'] for i in inspector.get_indexes(model.__tablename__) if not i.get('duplicates_constraint')}=={i.name for i in model.__table__.indexes}
             rev.downgrade();rev.upgrade()
+            child.upgrade()
+            amb.upgrade()
+            assert sa.inspect(conn).has_table('ambulance_call_rooms')
+            assert any(fk['referred_table']=='chat_live_sessions' for fk in
+                       sa.inspect(conn).get_foreign_keys('ambulance_verbal_orders'))
+            for table in ('chat_live_case_grants','chat_live_meeting_entries'):
+                assert sa.inspect(conn).has_table(table)
+                assert any(fk['referred_table']=='chat_live_sessions' for fk in sa.inspect(conn).get_foreign_keys(table))
     s=create(pair);assert s['status']=='ringing'
     db.session.commit()
     with db.engine.begin() as conn:

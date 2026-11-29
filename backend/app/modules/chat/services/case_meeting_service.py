@@ -40,7 +40,7 @@ def scope(session,user_id):
     if (session.kind!='meeting' or session.status not in ('scheduled','open') or g.expires_at<=live.now()
             or g.created_at>live.now() or g.clinic_id!=session.clinic_id or g.sponsor_id!=session.creator_id
             or (session.status=='scheduled' and live.now()>=session.scheduled_at+7200)
-            or (session.status=='open' and live.now()>=session.opened_at+14400)):
+            or (session.status=='open' and not live.gpolicy.long_sessions() and live.now()>=session.opened_at+14400)):
         raise NotFoundError('Collaboration unavailable')
     try:
         sponsor=live.context(session.clinic_id,session.conversation_id,g.sponsor_id)
@@ -72,7 +72,7 @@ def invite(clinic_id,user_id,session_id,*,target_user_id,expires_at,reason,expec
     timestamp=live.now();old=s.version;live.reconcile(s,members,actor,timestamp)
     if old!=s.version or s.version!=expected_version:
         return {'applied':False,'session':live.wire(s,m)}
-    if s.kind!='meeting' or s.status not in ('scheduled','open') or len(members)>=live.MAX_PARTICIPANTS:
+    if s.kind!='meeting' or s.status not in ('scheduled','open') or len(members)>=live.gpolicy.staff_capacity():
         raise ConflictError('Specialist invitation unavailable')
     if any(p.user_id==target_user_id for p in members):raise ConflictError('Specialist invitation unavailable')
     target=require_eligible_staff(clinic_id,target_user_id)
@@ -88,7 +88,9 @@ def invite(clinic_id,user_id,session_id,*,target_user_id,expires_at,reason,expec
     db.session.add(CaseMeetingGrant(session_id=s.id,user_id=target_user_id,sponsor_id=user_id,sponsor_assignment_id=assignment_id,
         admission_id=actor.admission_id,patient_id=actor.patient_id,clinic_id=clinic_id,
         created_at=timestamp,expires_at=expires_at,reason=reason.strip()))
-    s.version+=1;live.audit(s,actor,AuditAction.STATUS_CHANGE,'case meeting specialist invited');db.session.flush()
+    s.version+=1;live.audit(s,actor,AuditAction.STATUS_CHANGE,'case meeting specialist invited')
+    live.gnotify.live_invited(s, target_user_id, user_id)
+    db.session.flush()
     return {'applied':True,'session':live.wire(s,m)}
 
 

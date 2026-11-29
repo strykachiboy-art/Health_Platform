@@ -2021,6 +2021,9 @@ def create_dispense_record(
         idempotency_record.entity_type = "DispenseRecord"
         idempotency_record.entity_id = dispense_record.id
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('pharmacy_dispensed', prescription.clinic_id, dispense_record.id, patient_id=prescription.patient_id)
     return dispense_record
 
 

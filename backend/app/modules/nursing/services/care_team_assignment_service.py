@@ -281,6 +281,9 @@ def assign_primary_clinician(
         admission_id=admission.id,
         actor_user_id=actor.id,
     )
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('primary_assignment', clinic_id, successor.id, staff_ids=(successor.staff_id,))
     return successor
 
 

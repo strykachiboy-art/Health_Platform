@@ -23,7 +23,7 @@ class CollaborationContext:
     clinic_id: int
     conversation_id: int
     user_id: int
-    participant_id: int
+    participant_id: int | None
     admission_id: int | None
     patient_id: int | None
 
@@ -49,6 +49,10 @@ def require_collaboration_context(*, clinic_id: int, conversation_id: int,
         ).execution_options(populate_existing=True)).scalar_one_or_none()
         if conversation is None:
             raise NotFoundError('Collaboration unavailable')
+        from app.modules.ambulance.services import ambulance_call_service as ambulance
+        room = ambulance.room_for_conversation(conversation_id)
+        if room is not None:
+            return ambulance.context_for_room(room, conversation, clinic_id, user_id)
         participant = db.session.execute(db.select(ConversationParticipant).where(
             ConversationParticipant.conversation_id == conversation_id,
             ConversationParticipant.clinic_id == clinic_id,

@@ -1363,16 +1363,24 @@ def test_ambulance_trip_routes_require_authentication(
 )
 def test_ambulance_management_roles_can_create_trip(
     client,
+    app,
+    db,
+    make_staff,
     clinic,
     make_user,
     auth_headers_for,
     monkeypatch,
     role,
 ):
-    user = make_user(
-        clinic=clinic,
-        role=role,
-    )
+    if role is Role.AMBULANCE_DISPATCHER:
+        # This positive contract requires real tenant and clinic authority.
+        # Never relax the production guard or mint an unbound trusted token.
+        from app.tests.modules.chat.test_chat_management_boundary import grant, headers as bound_headers
+        user = make_staff(clinic, role=role).user
+        grant(db, clinic, user)
+        db.session.commit()
+    else:
+        user = make_user(clinic=clinic, role=role)
 
     trip = make_trip(clinic_id=clinic.id)
 
@@ -1382,7 +1390,8 @@ def test_ambulance_management_roles_can_create_trip(
         Mock(return_value=trip),
     )
 
-    headers = auth_headers_for(user)
+    headers = (bound_headers(app, user) if role is Role.AMBULANCE_DISPATCHER
+               else auth_headers_for(user))
 
     response = client.post(
         "/api/v1/ambulance/trips",
@@ -1394,7 +1403,7 @@ def test_ambulance_management_roles_can_create_trip(
         headers=headers,
     )
 
-    assert response.status_code == 201
+    assert response.status_code == 201, response.get_json()
 
 
 @pytest.mark.parametrize(
@@ -1445,16 +1454,24 @@ def test_ambulance_management_routes_reject_crew_roles(
 )
 def test_ambulance_view_routes_allow_view_roles(
     client,
+    app,
+    db,
+    make_staff,
     clinic,
     make_user,
     auth_headers_for,
     monkeypatch,
     role,
 ):
-    user = make_user(
-        clinic=clinic,
-        role=role,
-    )
+    if role is Role.AMBULANCE_DISPATCHER:
+        # This positive contract requires real tenant and clinic authority.
+        # Never relax the production guard or mint an unbound trusted token.
+        from app.tests.modules.chat.test_chat_management_boundary import grant, headers as bound_headers
+        user = make_staff(clinic, role=role).user
+        grant(db, clinic, user)
+        db.session.commit()
+    else:
+        user = make_user(clinic=clinic, role=role)
 
     monkeypatch.setattr(
         ambulance_trip_routes,
@@ -1467,14 +1484,15 @@ def test_ambulance_view_routes_allow_view_roles(
         ),
     )
 
-    headers = auth_headers_for(user)
+    headers = (bound_headers(app, user) if role is Role.AMBULANCE_DISPATCHER
+               else auth_headers_for(user))
 
     response = client.get(
         "/api/v1/ambulance/trips",
         headers=headers,
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 200, response.get_json()
 
 
 # ---------------------------------------------------------------------------

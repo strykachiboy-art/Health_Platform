@@ -181,6 +181,11 @@ def init_extensions(app):
         ),
         timezone="UTC",
         beat_schedule={
+            **({"scan-staged-stock-notifications-hourly": {
+                "task": "scan_staged_stock_notifications", "schedule": 3600.0,
+            }, "reconcile-staged-due-calls-every-5-seconds": {
+                "task": "reconcile_staged_due_calls", "schedule": 5.0,
+            }} if app.testing else {}),
             "check-upcoming-appointments-hourly": {
                 "task": "check_upcoming_appointments",
                 "schedule": 3600.0,

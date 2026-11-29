@@ -659,6 +659,7 @@ def create_notification_in_transaction(
     create_audit_log(
         action=AuditAction.CREATE,
         user_id=actor_user_id,
+        clinic_id=clinic.id if actor_user_id is None else None,
         entity_type="Notification",
         entity_id=notification.id,
         description=(
@@ -681,6 +682,8 @@ def create_notification_in_transaction(
         },
     )
 
+    from app.core.notifications.services import live_notification_service
+    live_notification_service.enqueue(notification)
     return notification
 
 

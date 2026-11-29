@@ -13,6 +13,15 @@ def _utcnow():
     return datetime.now(timezone.utc)
 
 
+class UserLoginInstallation(db.Model):
+    __tablename__ = "user_login_installations"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    installation_digest = db.Column(db.String(64), nullable=False)
+    first_seen_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utcnow)
+    __table_args__ = (db.UniqueConstraint("user_id", "installation_digest", name="uq_login_installation_user_digest"),)
+
+
 class User(db.Model):
     __tablename__ = "users"
 

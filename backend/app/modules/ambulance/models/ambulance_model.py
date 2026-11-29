@@ -342,3 +342,59 @@ class AmbulanceTrip(db.Model):
             f"({self.trip_type.value} - "
             f"{self.status.value})>"
         )
+class AmbulanceCallRoom(db.Model):
+    """Staged trip-only control parent; never creates ordinary chat membership."""
+    __tablename__ = "ambulance_call_rooms"
+    trip_id = db.Column(db.Integer, db.ForeignKey("ambulance_trips.id"), primary_key=True)
+    clinic_id = db.Column(db.Integer, db.ForeignKey("clinics.id"), nullable=False)
+    conversation_id = db.Column(db.Integer, db.ForeignKey("chat_conversations.id"), nullable=False, unique=True)
+    er_staff_id = db.Column(db.Integer, db.ForeignKey("staff.id"))
+    dispatcher_staff_id = db.Column(db.Integer, db.ForeignKey("staff.id"))
+    team_version = db.Column(db.Integer, nullable=False, default=1, server_default="1")
+    requester_phone = db.Column(db.String(16))
+    __table_args__ = (
+        db.CheckConstraint("team_version >= 1", name="ck_amb_call_team_version"),
+        db.CheckConstraint("(er_staff_id IS NULL) = (dispatcher_staff_id IS NULL)",
+                           name="ck_amb_call_team_pair"),
+        db.CheckConstraint("er_staff_id IS NULL OR er_staff_id != dispatcher_staff_id",
+                           name="ck_amb_call_distinct_team"),
+    )
+
+
+class AmbulanceVerbalOrder(db.Model):
+    """Immutable documentation, not an executable prescription or administration."""
+    __tablename__ = "ambulance_verbal_orders"
+    id = db.Column(db.Integer, primary_key=True)
+    clinic_id = db.Column(db.Integer, db.ForeignKey("clinics.id"), nullable=False)
+    trip_id = db.Column(db.Integer, db.ForeignKey("ambulance_trips.id"), nullable=False)
+    session_id = db.Column(db.Integer, db.ForeignKey("chat_live_sessions.id"), nullable=False)
+    patient_id = db.Column(db.Integer, db.ForeignKey("patients.id"), nullable=False)
+    recorder_user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    doctor_user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    request_key = db.Column(db.String(64), nullable=False)
+    body = db.Column(db.Text, nullable=False)
+    body_sha256 = db.Column(db.String(64), nullable=False)
+    created_at = db.Column(db.BigInteger, nullable=False)
+    confirmed_at = db.Column(db.BigInteger)
+    __table_args__ = (
+        db.UniqueConstraint("session_id", "recorder_user_id", "request_key", name="uq_amb_vo_request"),
+        db.CheckConstraint("recorder_user_id != doctor_user_id", name="ck_amb_vo_distinct_users"),
+        db.CheckConstraint("confirmed_at IS NULL OR confirmed_at >= created_at", name="ck_amb_vo_confirmation"),
+        db.Index("ix_amb_vo_trip_session", "clinic_id", "trip_id", "session_id"),
+    )
+
+
+class AmbulanceDutyCoverage(db.Model):
+    """Explicit clinic emergency coverage windows, not a general HR shift system."""
+    __tablename__ = "ambulance_duty_coverage"
+    id = db.Column(db.Integer, primary_key=True)
+    clinic_id = db.Column(db.Integer, db.ForeignKey("clinics.id"), nullable=False)
+    er_staff_id = db.Column(db.Integer, db.ForeignKey("staff.id"), nullable=False)
+    dispatcher_staff_id = db.Column(db.Integer, db.ForeignKey("staff.id"), nullable=False)
+    starts_at = db.Column(db.BigInteger, nullable=False)
+    ends_at = db.Column(db.BigInteger, nullable=False)
+    __table_args__ = (
+        db.CheckConstraint("starts_at < ends_at", name="ck_amb_duty_window"),
+        db.CheckConstraint("er_staff_id != dispatcher_staff_id", name="ck_amb_duty_distinct"),
+        db.Index("ix_amb_duty_clinic_window", "clinic_id", "starts_at", "ends_at"),
+    )

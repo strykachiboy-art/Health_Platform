@@ -671,6 +671,9 @@ def _mark_submission_success(
     )
     submission.error_message = None
     submission.submitted_at = _utcnow()
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit("hie_submission_succeeded", submission.clinic_id, submission.id)
 
 
 @transactional
@@ -709,6 +712,9 @@ def _mark_submission_failure(
     ) + 1
 
     submission.submitted_at = _utcnow()
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit("hie_submission_failed", submission.clinic_id, submission.id)
 
 
 @transactional

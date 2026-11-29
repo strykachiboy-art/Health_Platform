@@ -859,6 +859,9 @@ def complete_clinical_discharge(
         idempotency_record.entity_type = "DischargeSummary"
         idempotency_record.entity_id = summary.id
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('ward_discharge', clinic_id, admission.id, patient_id=admission.patient_id)
     return admission, summary
 
 

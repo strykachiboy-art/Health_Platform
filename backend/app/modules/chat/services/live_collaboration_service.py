@@ -55,8 +55,7 @@ def discover(clinic_id, user_id, *, limit=20, before_id=None):
             raise ServiceUnavailableError('Collaboration discovery requires reconciliation')
         if s.kind == 'call' and s.ring_deadline is not None and now >= s.ring_deadline and (s.status == 'ringing' or m.status == 'invited'):
             continue
-        if s.kind=='meeting' and ((s.status=='scheduled' and now>=s.scheduled_at+7200) or
-                (s.status=='open' and now>=s.opened_at+14400)):
+        if live.gpolicy.expired(s, now):
             continue
         if not eligible(s,user_id):
             continue
@@ -109,10 +108,11 @@ def manage(clinic_id, user_id, session_id, *, target_user_id, action, expected_v
         # Only existing accepted conversation members; specialist admission
         # is deliberately NOT implemented by granting implicit membership.
         live.context(clinic_id, s.conversation_id, target_user_id)
-        if target is not None or len(members) >= live.MAX_PARTICIPANTS:
+        if target is not None or len(members) >= live.gpolicy.staff_capacity():
             raise ConflictError('Meeting invitation unavailable')
         target = LiveSessionParticipant(session_id=s.id, user_id=target_user_id, status='invited')
         db.session.add(target)
+        live.gnotify.live_invited(s, target_user_id, user_id)
     else:
         if target is None or target.status not in ('invited', 'accepted'):
             raise NotFoundError('Collaboration unavailable')

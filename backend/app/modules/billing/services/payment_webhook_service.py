@@ -631,6 +631,9 @@ def _mark_payment_successful(
             ),
         },
     )
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('payment_recorded', invoice.clinic_id, payment.id, patient_id=invoice.patient_id)
 
 
 def _mark_payment_failed(

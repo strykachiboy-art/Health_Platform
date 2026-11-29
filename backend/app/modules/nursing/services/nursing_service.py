@@ -1375,6 +1375,9 @@ def create_care_task(
         },
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('care_task', clinic_id, task.id, staff_ids=(task.assigned_to_staff_id,))
     return task
 
 
@@ -2837,6 +2840,9 @@ def mark_handoff_ready(
         },
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('nursing_handoff', clinic_id, handoff.id, staff_ids=(handoff.incoming_staff_id,))
     return handoff
 
 

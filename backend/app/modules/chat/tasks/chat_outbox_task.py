@@ -33,6 +33,10 @@ def _utcnow() -> datetime:
 
 
 def _emit_outbox_event(event) -> None:
+    from app.core.notifications.services import live_notification_service
+    if event.event_type == live_notification_service.EVENT:
+        live_notification_service.deliver(event)
+        return
     event_name = EVENT_NAME_MAP.get(
         event.event_type,
     )

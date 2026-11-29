@@ -187,6 +187,9 @@ class ChatSecurityService:
         user_id: int,
         conversation: Conversation,
     ) -> ConversationParticipant:
+        from app.modules.ambulance.services import ambulance_call_service as ambulance
+        if ambulance.room_for_conversation(conversation.id) is not None:
+            raise NotFoundError("Conversation not found")
         user = cls.get_active_user(
             user_id
         )

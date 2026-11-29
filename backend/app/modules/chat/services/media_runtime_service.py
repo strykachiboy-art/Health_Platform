@@ -24,9 +24,10 @@ from app.core.enums.audit_enums import AuditAction
 from app.modules.chat.services.case_meeting_service import reconcile_due
 
 LEASE_MS=8000
-MAX_PEERS=32
+MAX_PEERS=100  # hard experimental native ceiling; effective admission below
 TICK_SECONDS=1
-MAX_SDP_BYTES=65536
+MAX_SDP_BYTES=524288
+MAX_PIPE_BYTES=1100000
 EXTENSION='chat_staged_media_runtime'
 
 
@@ -50,8 +51,8 @@ class NativePipe:
     def _read(self):
         try:
             while True:
-                line=self.proc.stdout.readline(140001)
-                if not line or len(line)>140000 or not line.endswith(b'\n'):break
+                line=self.proc.stdout.readline(MAX_PIPE_BYTES+1)
+                if not line or len(line)>MAX_PIPE_BYTES or not line.endswith(b'\n'):break
                 self.results.put(line,timeout=2)
         except (OSError,ValueError,queue.Full):pass
         finally:
@@ -61,7 +62,7 @@ class NativePipe:
     def call(self,*parts):
         if not parts or any(not isinstance(p,str) or not p or any(c.isspace() for c in p) for p in parts):raise EngineError('Invalid internal command')
         data=(' '.join(parts)+'\n').encode('ascii')
-        if len(data)>140000:raise EngineError('Internal command too large')
+        if len(data)>MAX_PIPE_BYTES:raise EngineError('Internal command too large')
         with self.lock:
             if self.proc.poll() is not None:raise EngineError('Native engine stopped')
             errors=[]
@@ -236,22 +237,29 @@ class Runtime:
         except Exception:
             db.session.rollback();self._finish(lease,'revoked');raise ServiceUnavailableError('Media authority unavailable') from None
 
-    def offer(self,kind,clinic,user,sid,claims):
+    def offer(self,kind,clinic,user,sid,claims,video_user_ids=None):
         with self.lock:
             self._assert_owner();claims_current(claims,clinic,user)
             try:a=auth.authorize(kind,clinic,user,sid);db.session.commit()
             except Exception:db.session.rollback();raise
             # A user cannot occupy more than one live native connection.
-            if len(self.leases)>=MAX_PEERS or any(p.admission.user_id==user for p in self.leases.values()):raise ConflictError('Existing connection must be released or expire')
+            if len(self.leases)>=auth.live.gpolicy.global_capacity() or any(p.admission.user_id==user for p in self.leases.values()):raise ConflictError('Existing connection must be released or expire')
+            selected=auth.live.gpolicy.video_slots(a,video_user_ids)
             ice_servers=self.transport.ice_servers(a,claims)
             ident=secrets.token_hex(16);lease=Lease(ident,a,dict(claims),time.monotonic())
             try:
-                raw=self.pipe.call('OPEN',ident,a.room,str(a.slot),str(len(a.roster)),str(int(a.video)),duration(a,claims))
+                args=(ident,a.room,str(a.slot),str(len(a.roster)),str(int(a.video)),duration(a,claims))
+                raw=self.pipe.call('OPEN',*args) if selected is None else self.pipe.call('OPEN_SELECTED',*args,','.join(map(str,selected)) or '-')
                 text,tracks=raw.split(' ',1);sdp=bytes.fromhex(text).decode('utf-8')
                 parsed={}
                 for part in tracks.split(','):
                     slot,am,vm=part.split(':');parsed[slot]={'audio':am,'video':None if vm=='-' else vm}
                 if set(parsed)!={'up'}|{str(i) for i in range(len(a.roster)) if i!=a.slot} or not sdp.startswith('v=0') or len(sdp.encode())>MAX_SDP_BYTES:raise EngineError('Invalid native offer')
+                expected_video=set(range(len(a.roster)))-{a.slot} if a.video and selected is None else set(selected or ())
+                if (parsed['up']['video'] is not None)!=a.video or any((parsed[str(i)]['video'] is not None)!=(i in expected_video) for i in range(len(a.roster)) if i!=a.slot):
+                    raise EngineError('Unexpected native video mapping')
+            except EngineRejected:
+                raise ConflictError('Media capacity or room unavailable') from None
             except (EngineError,ValueError,UnicodeError):
                 self.pipe.stop();raise ServiceUnavailableError('Media engine unavailable') from None
             self.leases[ident]=lease

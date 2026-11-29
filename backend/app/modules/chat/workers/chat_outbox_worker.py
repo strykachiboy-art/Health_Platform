@@ -416,6 +416,9 @@ def create_outbox_event(
     )
 
     db.session.flush()
+    if event_type == 'message.created' and message_id is not None:
+        from app.modules.chat.services.chat_g_notifications import message_created
+        message_created(clinic_id, message_id)
 
     return event
 

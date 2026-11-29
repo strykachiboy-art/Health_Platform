@@ -615,7 +615,7 @@ def change_staff_status(
             StaffStatus.TERMINATED,
         )
     ):
-        revoke_user_tokens(staff.user_id)
+        revoke_user_tokens(staff.user_id, reason="staff_access_revoked")
 
     create_audit_log(
         action=AuditAction.STATUS_CHANGE,
@@ -1064,6 +1064,9 @@ def approve_leave_request(
         },
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('leave_approved', clinic_id, leave.id, staff_ids=(leave.staff_id,))
     return leave
 
 
@@ -1164,6 +1167,9 @@ def reject_leave_request(
         },
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('leave_rejected', clinic_id, leave.id, staff_ids=(leave.staff_id,))
     return leave
 
 
@@ -1703,6 +1709,9 @@ def mark_payroll_paid(
         },
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('payroll_paid', clinic_id, record.id, staff_ids=(record.staff_id,))
     return record
 
 

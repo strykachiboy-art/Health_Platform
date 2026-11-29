@@ -1976,6 +1976,9 @@ def create_prescription(
         idempotency_record.entity_type = "Prescription"
         idempotency_record.entity_id = prescription.id
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('prescription_issued', prescription.clinic_id, prescription.id, patient_id=prescription.patient_id)
     return prescription, warnings
 
 
@@ -2091,6 +2094,9 @@ def cancel_prescription(
         },
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('prescription_cancelled', prescription.clinic_id, prescription.id, patient_id=prescription.patient_id)
     return prescription
 
 

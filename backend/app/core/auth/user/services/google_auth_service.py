@@ -655,6 +655,8 @@ def authenticate_google_user(
         user
     )
 
+    from app.core.auth.user.services.login_installation_service import record_successful_signin
+    record_successful_signin(user)
     user.last_login_at = db.func.now()
 
     create_audit_log(

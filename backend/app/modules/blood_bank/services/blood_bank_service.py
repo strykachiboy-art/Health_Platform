@@ -1057,6 +1057,10 @@ def expire_stale_blood_units(
             new_value={"status": unit.status, "version": unit.version},
         )
     db.session.flush()
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        for unit in stale:
+            notify_events.emit("blood_expired", clinic_id, unit.id)
     return stale
 
 

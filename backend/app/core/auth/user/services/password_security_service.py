@@ -573,6 +573,9 @@ def change_password(
     _clear_change_password_failures(
         user.id
     )
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.credential_changed(user)
 
 
 def _password_reset_public_url() -> str:
@@ -1698,6 +1701,9 @@ def confirm_password_reset(
             ip_address=ip_address,
         )
 
+        from app.core.notifications.services import business_event_service as notify_events
+        if notify_events.enabled():
+            notify_events.credential_changed(user)
         db.session.commit()
         committed = True
 

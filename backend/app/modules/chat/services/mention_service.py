@@ -636,6 +636,9 @@ def create_mention(
         },
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.ordinary_mention(message, mention, actor_user_id)
     return mention
 
 
@@ -790,6 +793,10 @@ def create_mentions(
             },
         )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        for mention in created_mentions:
+            notify_events.ordinary_mention(message, mention, actor_user_id)
     return created_mentions
 
 

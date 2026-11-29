@@ -50,7 +50,7 @@ def authorize(kind, clinic_id, user_id, session_id):
             if s.status!='open' or m.status!='accepted' or s.opened_at is None:
                 raise NotFoundError('Media unavailable')
             roster=tuple(sorted(p.user_id for p in members if p.status=='accepted'))
-            remaining=s.opened_at+14400-live.now()
+            remaining=120 if live.gpolicy.long_sessions() else s.opened_at+14400-live.now()
             # Specialist expiry can be shorter than the meeting window.
             grant=live.specialist_grant(s,user_id)
             if grant is not None:remaining=min(remaining,grant.expires_at-live.now())
@@ -60,7 +60,7 @@ def authorize(kind, clinic_id, user_id, session_id):
             s=db.session.get(PatientSession,session_id)
             roster=tuple(sorted([s.patient_user_id,s.host_user_id]+[p.user_id for p in patient.members(s) if p.status=='accepted']))
             remaining=proof['not_after']-patient.now();version,media=proof['version'],proof['media_kind']
-        if remaining<=0 or not 1<=len(roster)<=8 or len(set(roster))!=len(roster) or user_id not in roster:
+        if remaining<=0 or not 1<=len(roster)<=(live.gpolicy.staff_capacity() if kind=='staff' else 8) or len(set(roster))!=len(roster) or user_id not in roster:
             raise NotFoundError('Media unavailable')
         return Admission(kind,clinic_id,session_id,user_id,version,roster,media=='video',remaining)
     except DomainError:

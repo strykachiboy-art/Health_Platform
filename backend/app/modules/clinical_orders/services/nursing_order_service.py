@@ -504,6 +504,9 @@ def create_nursing_order(
         },
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('nursing_order', clinic_id, order.id, staff_ids=(order.assigned_to_staff_id,))
     return order
 
 

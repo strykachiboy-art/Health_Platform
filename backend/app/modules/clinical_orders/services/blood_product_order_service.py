@@ -403,6 +403,9 @@ def create_blood_product_order(
             "version": order.version,
         },
     )
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('blood_request', clinic_id, order.id)
     return order
 
 
@@ -577,6 +580,9 @@ def verify_blood_product_compatibility(
             "version": order.version,
         },
     )
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('blood_compatibility', clinic_id, order.id, staff_ids=(order.ordered_by_staff_id,))
     return order
 
 

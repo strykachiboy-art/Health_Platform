@@ -348,6 +348,10 @@ def register_device(
         },
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled() and user.clinic_id is not None:
+        notify_events.emit("device_registered", user.clinic_id, device.id, user_id=user.id)
+
     return device
 
 

@@ -615,6 +615,9 @@ def create_appointment(
         idempotency_record.entity_type = "Appointment"
         idempotency_record.entity_id = appointment.id
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('appointment_booked', appointment.clinic_id, appointment.id, staff_ids=(appointment.staff_id,), patient_id=appointment.patient_id)
     return appointment
 
 
@@ -709,7 +712,7 @@ def reschedule_appointment(
     appointment.scheduled_end = new_end
     appointment.reminder_sent = False
 
-    create_audit_log(
+    notification_audit = create_audit_log(
         action=AuditAction.UPDATE,
         entity_type="Appointment",
         entity_id=appointment.id,
@@ -725,6 +728,10 @@ def reschedule_appointment(
         },
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled() and (old_value["scheduled_start"] != new_start.isoformat() or old_value["scheduled_end"] != new_end.isoformat()):
+        db.session.flush()
+        notify_events.emit("appointment_rescheduled", appointment.clinic_id, notification_audit.id, staff_ids=(appointment.staff_id,), patient_id=appointment.patient_id)
     return appointment
 
 
@@ -784,6 +791,9 @@ def confirm_appointment(
         },
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('appointment_confirmed', appointment.clinic_id, appointment.id, staff_ids=(appointment.staff_id,), patient_id=appointment.patient_id)
     return appointment
 
 
@@ -839,6 +849,9 @@ def cancel_appointment(
         },
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.enabled():
+        notify_events.emit('appointment_cancelled', appointment.clinic_id, appointment.id, staff_ids=(appointment.staff_id,), patient_id=appointment.patient_id)
     return appointment
 
 
