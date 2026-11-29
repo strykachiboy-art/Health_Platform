@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/core/currency/clinic_currency.dart';
+
 import 'package:clinic_system_pro/core/networking/api_client.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
@@ -188,7 +190,8 @@ class Wd05AdministrationReadRemoteDataSource {
       Wd05AdministrationSection.inventory =>
         'On hand: ${_quantity(json['quantity_on_hand'])} · Reorder level: ${_quantity(json['reorder_level'])}',
       Wd05AdministrationSection.settings =>
-        'Language: ${_text(json['language'])} · Date: ${_text(json['date_format'])} · Time: ${_text(json['time_format'])}',
+        'Language: ${_text(json['language'])} · Date: ${_text(json['date_format'])} · Time: ${_text(json['time_format'])}'
+        '${json.containsKey('default_currency') ? " · Default currency: ${isClinicCurrency(json['default_currency']) ? json['default_currency'] : 'Not recorded'}" : ''}',
     };
     return Wd05AdministrationItem(
       id: id,

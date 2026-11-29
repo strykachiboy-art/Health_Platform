@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/core/currency/currency_search.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -138,7 +140,7 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
     for (final field in action.fields) {
       _fields[field.key] = TextEditingController(
         text:
-            field.key != 'currency' &&
+            field.key != 'currency' && field.key != 'default_currency' &&
                 field.kind == Wd09cfInputKind.choice &&
                 field.values.isNotEmpty
             ? field.values.first
@@ -289,12 +291,39 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(field.label),
+          if (field.key == 'currency' || field.key == 'default_currency')
+            TextButton.icon(
+              onPressed: _busy ? null : () async {
+                final generation = _generation;
+                final source = widget.source;
+                final action = _action;
+                try {
+                  await source.verifyLiveCurrencies();
+                  if (!mounted || _busy || generation != _generation ||
+                      !identical(source, widget.source) || action != _action || !identical(_fields[field.key], controller)) {
+                    return;
+                  }
+                  final selected = await showClinicCurrencySearch(context);
+                  if (!mounted || _busy || generation != _generation ||
+                      !identical(source, widget.source) || action != _action || !identical(_fields[field.key], controller) || selected == null) {
+                    return;
+                  }
+                  setState(() => controller.text = selected);
+                } on Object {
+                  if (mounted && generation == _generation && identical(source, widget.source)) {
+                    setState(() => _message = 'Live currency catalogue unavailable. No selection changed.');
+                  }
+                }
+              },
+              icon: const Icon(Icons.search), label: const Text('Search live currencies'),
+            ),
           DropdownButton<String>(
             key: ValueKey('wd09cf-field-${field.key}'),
             isExpanded: true,
             value: controller.text.isEmpty ? null : controller.text,
             hint: const Text('Choose explicitly'),
             items: [
+              if (!field.required) const DropdownMenuItem<String>(value: '', child: Text('Keep existing')),
               for (final choice in field.values)
                 DropdownMenuItem<String>(value: choice, child: Text(choice)),
             ],

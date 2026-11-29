@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/core/currency/clinic_currency.dart';
+
 import 'payroll_currency.dart';
 
 /// Source-pinned WD09C-F Flask request contracts. A field whitelist is safer
@@ -393,6 +395,8 @@ extension Wd09cfActionDetails on Wd09cfAction {
         kind: Wd09cfInputKind.choice,
         values: <String>['12h', '24h'],
       ),
+      Wd09cfField('default_currency', 'Default currency (optional)',
+        kind: Wd09cfInputKind.choice, values: clinicPayrollCurrencies),
     ],
     Wd09cfAction.reportGenerate => const <Wd09cfField>[
       Wd09cfField(
@@ -510,7 +514,7 @@ extension Wd09cfActionDetails on Wd09cfAction {
           }
           result[field.key] = n;
         case Wd09cfInputKind.decimal:
-          if (!RegExp(r'^\d+(?:\.\d{1,2})?$').hasMatch(input) ||
+          if (!RegExp(r'^\d+(?:\.\d{1,3})?$').hasMatch(input) ||
               double.tryParse(input) == null) {
             throw FormatException('Invalid ${field.label}.');
           }
@@ -551,10 +555,14 @@ extension Wd09cfActionDetails on Wd09cfAction {
         result['bonuses'],
         result['deductions'],
       ]);
-      final base = double.parse(result['base_salary'] as String);
-      final bonuses = double.tryParse(result['bonuses'] as String? ?? '0') ?? 0;
-      final deductions =
-          double.tryParse(result['deductions'] as String? ?? '0') ?? 0;
+      final code = result['currency'];
+      final base = currencyUnits(code, result['base_salary'], integerDigits: 10);
+      final bonuses = currencyUnits(code, result['bonuses'] ?? '0', integerDigits: 10);
+      final deductions = currencyUnits(code, result['deductions'] ?? '0', integerDigits: 10);
+      final scale = clinicCurrencyCatalogue[code]!.minorUnits;
+      if (base + bonuses >= BigInt.from(10).pow(10 + scale)) {
+        throw const FormatException('Payroll earnings exceed range.');
+      }
       if (deductions > base + bonuses) {
         throw const FormatException('Deductions exceed earnings.');
       }

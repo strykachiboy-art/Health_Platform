@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/core/currency/clinic_currency.dart';
+
 import 'package:clinic_system_pro/core/networking/api_client.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
@@ -112,6 +114,18 @@ class Wd09cfOperationsRemoteDataSource {
       throw const Wd09cfUnavailable();
     }
     return user;
+  }
+
+  Future<void> verifyLiveCurrencies() async {
+    final revision = sessionNavigationGuard.revision;
+    final before = await authorizedSession();
+    final response = await apiClient.getJson('api/v1/settings/currencies',
+        bearerToken: before.accessToken);
+    final after = await authorizedSession();
+    if (!_current(revision) || !_same(before, after)) {
+      throw const Wd09cfUnavailable();
+    }
+    verifyCurrencyCatalogue(response);
   }
 
   static Map<String, dynamic> _object(Object? obj) {
@@ -303,6 +317,11 @@ class Wd09cfOperationsRemoteDataSource {
       if (paidAt is! String || DateTime.tryParse(paidAt) == null) {
         throw const FormatException('Payroll payment status is not confirmed.');
       }
+    }
+    if (action == Wd09cfAction.settingsUpdate &&
+        values.containsKey('default_currency') &&
+        row['default_currency'] != values['default_currency']) {
+      throw const FormatException('Default currency receipt mismatch.');
     }
     final code = row['currency'];
     return Wd09cfReceipt(

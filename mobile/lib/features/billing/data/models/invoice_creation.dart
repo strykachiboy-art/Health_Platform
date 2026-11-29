@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/core/currency/clinic_currency.dart';
+
 /// P23I.S03 — strictly server-owned invoice creation request/confirmation.
 /// Money is decimal text: no floating-point financial calculations.
 class InvoiceDraftItem {
@@ -54,13 +56,20 @@ class InvoiceDraft {
     if (appointmentId != null) {
       InvoiceCreationValidation.id(appointmentId!, 'appointmentId');
     }
-    if (!RegExp(r'^[A-Z]{3}$').hasMatch(currency)) {
+    if (!isClinicCurrency(currency)) {
       throw const FormatException(
-        'Currency must be three uppercase ASCII letters.',
+        'Choose a supported currency explicitly.',
       );
     }
     if (items.isEmpty || items.length > 25) {
       throw const FormatException('Invoice requires 1–25 items.');
+    }
+    var total = BigInt.zero;
+    for (final item in items) {
+      total += currencyUnits(currency, item.unitPrice, integerDigits: 8) * BigInt.from(item.quantity);
+    }
+    if (total >= BigInt.from(10).pow(8 + clinicCurrencyCatalogue[currency]!.minorUnits)) {
+      throw const FormatException('Invoice total exceeds supported range.');
     }
     if (dueDate != null) InvoiceCreationValidation.date(dueDate!);
     if (isInsuranceClaim &&
@@ -206,6 +215,8 @@ class CreatedInvoice {
       row['amount_paid'],
       allowZero: true,
     );
+    currencyUnits(currency, amount, integerDigits: 8);
+    currencyUnits(currency, paid, integerDigits: 8);
     if (_scaled(paid, amount) > 0) {
       throw const FormatException('Invalid confirmed invoice amount.');
     }
@@ -228,6 +239,8 @@ class CreatedInvoice {
       }
       InvoiceCreationValidation.decimal(entry['unit_price'], allowZero: true);
       InvoiceCreationValidation.decimal(entry['subtotal'], allowZero: true);
+      currencyUnits(currency, entry['unit_price'], integerDigits: 8);
+      currencyUnits(currency, entry['subtotal'], integerDigits: 8);
     }
     return CreatedInvoice(
       id: InvoiceCreationValidation.requiredId(row, 'id'),

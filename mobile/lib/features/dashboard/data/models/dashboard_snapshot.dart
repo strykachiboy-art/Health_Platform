@@ -271,6 +271,10 @@ class DashboardOverview {
     final values = <String, DashboardNumber>{};
     for (final key in _requiredFields[family]!) {
       final value = json[key];
+      if (decimalFields.contains(key)) {
+        final breakdown = DashboardCurrencyBreakdown.fromOverview(json, key);
+        if (breakdown != null) continue; // Never expose ambiguous scalar totals as overview numbers.
+      }
       if (!decimalFields.contains(key)) {
         // Pydantic Field(ge=0) with an int annotation must not silently
         // accept a string or fractional count from a drifting backend.
@@ -319,7 +323,9 @@ class DashboardMetric {
   factory DashboardMetric.fromJson(Map<String, dynamic> json) {
     return DashboardMetric(
       key: _string(json['key'], 'metric.key', maxLength: 100),
-      label: _string(json['label'], 'metric.label', maxLength: 150),
+      label: monetaryDashboardFields.contains(json['key']) && json['unit'] == 'currency'
+          ? '${_string(json['label'], 'metric.label', maxLength: 150)} (legacy, currency unspecified)'
+          : _string(json['label'], 'metric.label', maxLength: 150),
       value: DashboardNumber.fromJson(json['value'], allowNegative: true),
       unit: _optionalString(json['unit'], 'metric.unit', maxLength: 50),
       trend: json['trend'] == null

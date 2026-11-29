@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/core/currency/currency_search.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -253,6 +255,22 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(f.label),
+          if (f.key == 'currency')
+            TextButton.icon(
+              onPressed: !enabled ? null : () async {
+                final session = _session;
+                final generation = _generation;
+                final operation = _operation;
+                if (session == null || !_valid(generation, session)) return;
+                final selected = await showClinicCurrencySearch(context);
+                if (selected == null || !_valid(generation, session) ||
+                    _busy || _review != null || operation != _operation) {
+                  return;
+                }
+                setState(() => _choices[f.key] = selected);
+              },
+              icon: const Icon(Icons.search), label: const Text('Search pinned currencies'),
+            ),
           DropdownButton<String>(
             key: ValueKey('sa-field-${f.key}'),
             isExpanded: true,

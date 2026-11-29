@@ -539,7 +539,7 @@ extension SaOperationContract on SaOperation {
                 id > 2147483647 ||
                 id.toString() != entry.key ||
                 salary is! String ||
-                !RegExp(r'^\d{1,12}(?:\.\d{1,2})?$').hasMatch(salary)) {
+                !RegExp(r'^\d{1,12}(?:\.\d{1,3})?$').hasMatch(salary)) {
               throw const FormatException(
                 'Salary entries require positive staff IDs and decimal strings.',
               );
