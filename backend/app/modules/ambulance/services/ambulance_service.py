@@ -653,6 +653,10 @@ def request_trip(
     _assert_authenticated_clinic(clinic_id)
     ensure_clinic_active(clinic_id)
 
+    from app.modules.ambulance.services.ambulance_tracking_service import coordinate_pair
+    pickup_lat, pickup_lng = coordinate_pair(pickup_lat, pickup_lng)
+    destination_lat, destination_lng = coordinate_pair(destination_lat, destination_lng)
+
     trip_type = _normalize_enum(
         trip_type,
         TripType,
@@ -1059,6 +1063,8 @@ def complete_trip(
     old_status = trip.status.value
 
     trip.status = TripStatus.COMPLETED
+    from app.modules.ambulance.services.ambulance_tracking_service import clear_tracking
+    clear_tracking(trip.id)
     trip.completed_at = db.func.now()
 
     if vehicle is not None:
@@ -1225,6 +1231,8 @@ def cancel_trip(
     old_status = trip.status.value
 
     trip.status = TripStatus.CANCELLED
+    from app.modules.ambulance.services.ambulance_tracking_service import clear_tracking
+    clear_tracking(trip.id)
     trip.cancelled_at = db.func.now()
     trip.cancellation_reason = reason
 

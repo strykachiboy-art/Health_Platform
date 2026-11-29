@@ -111,7 +111,7 @@ def _payload(schema):
                 {
                     "success": False,
                     "error": "Invalid request payload",
-                    "details": exc.errors(),
+                    "details": exc.errors(include_context=False, include_input=False, include_url=False),
                 }
             ),
             422,
@@ -755,3 +755,63 @@ def set_ambulance_requester_contact(trip_id):
 @active_staff_required
 def get_ambulance_requester_contact(trip_id):
     return _call_get(calls.requester_contact,trip_id)
+
+
+# GPS responses are non-cacheable; never echo invalid coordinate payloads.
+from app.modules.ambulance.services import ambulance_tracking_service as gps
+
+
+def _gps_response(action, trip_id, *args):
+    try:
+        result = action(_current_clinic_id(), trip_id, _current_user().id, *args)
+        response = jsonify({"success": True, "data": result})
+    except DomainError as exc:
+        response = jsonify({"success": False, "error": str(exc)})
+        response.status_code = exc.status_code
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _gps_invalid():
+    response = jsonify({"success": False, "error": "Invalid tracking payload"})
+    response.status_code = 422
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@trip_bp.post("/<int:trip_id>/tracking/start")
+@role_required(Role.DRIVER)
+@active_staff_required
+def start_tracking(trip_id):
+    if request.get_json(silent=True) != {}:
+        return _gps_invalid()
+    return _gps_response(gps.start, trip_id)
+
+
+@trip_bp.post("/<int:trip_id>/tracking/point")
+@role_required(Role.DRIVER)
+@active_staff_required
+def submit_tracking_point(trip_id):
+    try:
+        sample = gps.Sample.model_validate(request.get_json(silent=True))
+    except PydanticValidationError:
+        return _gps_invalid()
+    return _gps_response(gps.update, trip_id, sample)
+
+
+@trip_bp.post("/<int:trip_id>/tracking/stop")
+@role_required(Role.DRIVER)
+@active_staff_required
+def stop_tracking(trip_id):
+    import re
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or set(body) != {"lease"} or not isinstance(body["lease"], str) or not re.fullmatch(r"[0-9a-f]{32}", body["lease"]):
+        return _gps_invalid()
+    return _gps_response(gps.stop, trip_id, body["lease"])
+
+
+@trip_bp.get("/<int:trip_id>/tracking")
+@role_required(*TRIP_VIEW_ROLES, Role.DOCTOR)
+@active_staff_required
+def read_tracking(trip_id):
+    return _gps_response(gps.read, trip_id)

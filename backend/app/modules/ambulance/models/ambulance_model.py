@@ -398,3 +398,24 @@ class AmbulanceDutyCoverage(db.Model):
         db.CheckConstraint("er_staff_id != dispatcher_staff_id", name="ck_amb_duty_distinct"),
         db.Index("ix_amb_duty_clinic_window", "clinic_id", "starts_at", "ends_at"),
     )
+
+
+class AmbulanceTrackingState(db.Model):
+    """One current trip-bound GPS lease. No accumulated route history."""
+    __tablename__ = "ambulance_tracking_states"
+    __table_args__ = (
+        db.CheckConstraint("latitude IS NULL OR latitude BETWEEN -90 AND 90", name="ck_amb_gps_lat"),
+        db.CheckConstraint("longitude IS NULL OR longitude BETWEEN -180 AND 180", name="ck_amb_gps_lng"),
+        db.CheckConstraint("accuracy_m IS NULL OR accuracy_m BETWEEN 0 AND 10000", name="ck_amb_gps_accuracy"),
+        db.CheckConstraint("(latitude IS NULL AND longitude IS NULL AND accuracy_m IS NULL AND captured_ms IS NULL) OR (latitude IS NOT NULL AND longitude IS NOT NULL AND accuracy_m IS NOT NULL AND captured_ms IS NOT NULL)", name="ck_amb_gps_point_pair"),
+    )
+    trip_id = db.Column(db.Integer, db.ForeignKey("ambulance_trips.id", ondelete="CASCADE"), primary_key=True)
+    vehicle_id = db.Column(db.Integer, db.ForeignKey("ambulance_vehicles.id"), nullable=False)
+    driver_id = db.Column(db.Integer, db.ForeignKey("staff.id"), nullable=False)
+    lease = db.Column(db.String(32), nullable=False)
+    driver_token_version = db.Column(db.Integer, nullable=False)
+    received_ms = db.Column(db.BigInteger, nullable=False)
+    latitude = db.Column(db.Numeric(9, 6), nullable=True)
+    longitude = db.Column(db.Numeric(9, 6), nullable=True)
+    accuracy_m = db.Column(db.Numeric(7, 2), nullable=True)
+    captured_ms = db.Column(db.BigInteger, nullable=True)

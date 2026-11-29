@@ -5,6 +5,7 @@ from pydantic import (
     ConfigDict,
     Field,
     field_validator,
+    model_validator,
 )
 
 from app.core.enums.ambulance_enums import (
@@ -40,6 +41,25 @@ class AmbulanceTripRequestSchema(BaseModel):
         default=None,
         max_length=MAX_ADDRESS_LENGTH,
     )
+
+    pickup_lat: Optional[float] = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
+    pickup_lng: Optional[float] = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
+    destination_lat: Optional[float] = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
+    destination_lng: Optional[float] = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
+
+    @field_validator("pickup_lat", "pickup_lng", "destination_lat", "destination_lng", mode="before")
+    @classmethod
+    def reject_non_numeric_coordinate(cls, value):
+        if value is not None and type(value) not in (int, float):
+            raise ValueError("Coordinate must be numeric")
+        return value
+
+    @model_validator(mode="after")
+    def coordinate_pairs(self):
+        for lat, lng in ((self.pickup_lat, self.pickup_lng), (self.destination_lat, self.destination_lng)):
+            if (lat is None) != (lng is None):
+                raise ValueError("Both coordinates are required")
+        return self
 
     notes: Optional[str] = Field(
         default=None,
