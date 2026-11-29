@@ -1,5 +1,6 @@
 import '../../../core/networking/api_client.dart';
 import 'models/auth_token_response.dart';
+import 'login_installation.dart';
 
 /// Current clinic context is read from a backend-authenticated GET.
 class ClinicContextDetails {
@@ -89,12 +90,17 @@ class MfaEnrollmentStatus {
 }
 
 class AuthRemoteDataSource {
-  const AuthRemoteDataSource({required ApiClient apiClient})
-    : this._(apiClient);
-
-  const AuthRemoteDataSource._(this._apiClient);
+  const AuthRemoteDataSource({required this._apiClient, this.installation});
 
   final ApiClient _apiClient;
+  final LoginInstallation? installation;
+
+  Future<String?> _installationId() async {
+    if (installation == null) return null;
+    final uri = _apiClient.config.baseUri;
+    if (uri.scheme != 'https' && !const ['127.0.0.1', 'localhost', '::1'].contains(uri.host)) return null;
+    return installation?.get();
+  }
 
   static const String _loginPath = 'api/v1/auth/login';
   static const String _googleMobileLoginPath = 'api/v1/auth/google/mobile';
@@ -118,6 +124,7 @@ class AuthRemoteDataSource {
     }
     final result = await _apiClient.postJson(
       _googleDesktopCodeLoginPath,
+      loginInstallationId: await _installationId(),
       body: <String, dynamic>{
         'code': code,
         'code_verifier': codeVerifier,
@@ -139,6 +146,7 @@ class AuthRemoteDataSource {
     }
     final response = await _apiClient.postJson(
       _googleDesktopLoginPath,
+      loginInstallationId: await _installationId(),
       body: {'id_token': idToken, 'nonce': nonce},
     );
     return AuthTokenResponse.fromEnvelope(response);
@@ -153,6 +161,7 @@ class AuthRemoteDataSource {
   }) async {
     final response = await _apiClient.postJson(
       _loginPath,
+      loginInstallationId: await _installationId(),
       body: {'email': email, 'password': password},
     );
 
@@ -232,6 +241,7 @@ class AuthRemoteDataSource {
 
     final response = await _apiClient.postJson(
       _googleMobileLoginPath,
+      loginInstallationId: await _installationId(),
       body: {'id_token': idToken},
     );
 

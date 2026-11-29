@@ -115,9 +115,25 @@ class ApiClient {
     required Map<String, dynamic> body,
     String? bearerToken,
     String? idempotencyKey,
+    String? loginInstallationId,
   }) {
+    if (loginInstallationId != null &&
+        (!const {'api/v1/auth/login', 'api/v1/auth/google/mobile',
+          'api/v1/auth/google/desktop', 'api/v1/auth/google/desktop/code'}.contains(path) ||
+        bearerToken != null || idempotencyKey != null ||
+        !RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$').hasMatch(loginInstallationId))) {
+      throw ArgumentError('Invalid installation header scope.');
+    }
+    if (loginInstallationId != null) {
+      final origin = config.baseUri;
+      if (origin.scheme != 'https' &&
+          !(origin.scheme == 'http' && const ['127.0.0.1', 'localhost', '::1'].contains(origin.host))) {
+        throw ArgumentError('Secure installation transport required.');
+      }
+    }
     return _requestJson(
       method: 'POST',
+      additionalHeaders: loginInstallationId == null ? null : {'X-CSP-Installation-ID': loginInstallationId},
       path: path,
       body: body,
       bearerToken: bearerToken,
@@ -282,6 +298,13 @@ class ApiClient {
         response = await _client
             .get(uri, headers: headers)
             .timeout(requestTimeout);
+      } else if (method == 'POST' && normalizedAdditionalHeaders.isNotEmpty) {
+        final request = http.Request('POST', uri)
+          ..followRedirects = false
+          ..headers.addAll(headers)
+          ..body = jsonEncode(body);
+        response = await _client.send(request)
+            .then(http.Response.fromStream).timeout(requestTimeout);
       } else if (method == 'POST') {
         response = await _client
             .post(uri, headers: headers, body: jsonEncode(body))

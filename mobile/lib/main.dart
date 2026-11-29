@@ -9,6 +9,11 @@ import 'package:clinic_system_pro/firebase_options.dart';
 import 'package:clinic_system_pro/features/devices/data/device_token_provider.dart';
 import 'package:clinic_system_pro/features/devices/data/firebase_installation_token_provider.dart';
 import 'package:clinic_system_pro/features/notifications/data/fcm_notification_receiver.dart';
+import 'package:clinic_system_pro/features/notifications/data/notification_remote_data_source.dart';
+import 'package:clinic_system_pro/features/notifications/presentation/staged_notification_panel.dart';
+import 'package:clinic_system_pro/features/chat/data/chat_f_scoped_client.dart';
+import 'package:clinic_system_pro/features/chat/data/clinic_chat_read_remote_data_source.dart';
+import 'package:clinic_system_pro/features/chat/presentation/chat_f_live_room.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
@@ -40,6 +45,7 @@ import 'package:clinic_system_pro/features/appointments/data/appointment_create_
 import 'package:clinic_system_pro/features/appointments/presentation/appointment_create_sync_status_panel.dart';
 import 'package:clinic_system_pro/core/security/secure_key_value_storage.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_remote_data_source.dart';
+import 'package:clinic_system_pro/features/auth/data/login_installation.dart';
 import 'package:clinic_system_pro/features/auth/data/clinic_context_switch_coordinator.dart';
 import 'package:clinic_system_pro/features/auth/data/authenticated_sign_out_coordinator.dart';
 import 'package:clinic_system_pro/features/profile/data/profile_remote_data_source.dart';
@@ -100,8 +106,11 @@ Future<void> main() async {
   final connectivitySource = ConnectivityPlusDeviceConnectivitySource();
 
   final healthDataSource = BackendHealthRemoteDataSource(apiClient: apiClient);
-  final authRemoteDataSource = AuthRemoteDataSource(apiClient: apiClient);
   final secureStorage = FlutterSecureKeyValueStorage();
+  final authRemoteDataSource = AuthRemoteDataSource(
+    apiClient: apiClient,
+    installation: chatFStaged ? LoginInstallation(secureStorage) : null,
+  );
   final sessionStore = AuthSessionStore(storage: secureStorage);
   final sessionCoordinator = AuthSessionCoordinator(
     sessionStore: sessionStore,
@@ -566,6 +575,13 @@ class ClinicSystemProApp extends StatefulWidget {
 
 class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
   late final GoRouter _router;
+  NotificationRemoteDataSource? _notifications;
+  ClinicChatReadRemoteDataSource? _chat;
+  final _notificationHints = ValueNotifier<int>(0);
+
+  void _refreshNotifications() {
+    if (mounted && chatFStaged) _notificationHints.value++;
+  }
 
   @override
   void initState() {
@@ -599,11 +615,20 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
       appointmentCreateSyncPageLoader: widget.appointmentCreateSyncPageLoader,
       pendingWorkSource: widget.pendingWorkSource,
       bloodBankFence: widget.bloodBankFence,
+      onNotificationRead: _refreshNotifications,
     );
 
+    final guard = widget.sessionNavigationGuard;
+    final loader = widget.loadHomeSession;
+    if (chatFStaged && guard != null && loader != null) {
+      final api = widget.healthDataSource.apiClient;
+      _notifications = NotificationRemoteDataSource(apiClient: api, loadSession: loader, sessionNavigationGuard: guard);
+      _chat = ClinicChatReadRemoteDataSource(apiClient: api, loadSession: loader, sessionNavigationGuard: guard);
+    }
     widget.pushReceiver?.start(
       router: _router,
       guard: widget.sessionNavigationGuard,
+      onForegroundHint: _refreshNotifications,
     );
     unawaited(widget.operationReplayScheduler?.start());
   }
@@ -618,6 +643,7 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
       );
     }
     _router.dispose();
+    _notificationHints.dispose();
     unawaited(_disposeReplayResources());
     super.dispose();
   }
@@ -650,7 +676,20 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
         routerConfig: _router,
         builder: (context, child) => DeviceConnectivityBanner(
           apiClient: widget.healthDataSource.apiClient,
-          child: child ?? const SizedBox.shrink(),
+          child: _notifications == null || _chat == null
+              ? child ?? const SizedBox.shrink()
+              : StagedNotificationPanel(
+                  source: _notifications!, chat: _chat!,
+                  openInbox: () => _router.go('/notifications'),
+                  refreshHints: _notificationHints,
+                  openCall: (id, video) {
+                    final navigator = _router.routerDelegate.navigatorKey.currentState;
+                    if (navigator != null && widget.sessionNavigationGuard?.canAccessProtectedRoutes == true) {
+                      unawaited(navigator.push<void>(MaterialPageRoute<void>(builder: (_) => ChatFLiveRoom(read: _chat!, kind: 'staff', sessionId: id, video: video))));
+                    }
+                  },
+                  child: child ?? const SizedBox.shrink(),
+                ),
         ),
       ),
     );

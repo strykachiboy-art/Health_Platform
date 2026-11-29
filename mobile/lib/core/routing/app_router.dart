@@ -181,6 +181,7 @@ GoRouter createAppRouter({
   SessionNavigationGuard? sessionNavigationGuard,
   DeviceTokenProvider? deviceTokenProvider,
   DeviceConnectivitySource? deviceRegistrationConnectivitySource,
+  void Function()? onNotificationRead,
 }) {
   final SearchSource? searchSource =
       dashboardDataSource != null &&
@@ -487,7 +488,7 @@ GoRouter createAppRouter({
   final NotificationReadActions? notificationActions =
       notificationSource == null
       ? null
-      : NotificationReadActions(notificationSource);
+      : NotificationReadActions(notificationSource, onConfirmedRead: onNotificationRead);
   // P24B: no push SDK is installed. P24D supplies the verified provider.
   // Keep registration one-shot state alive across route revisits.
   final DeviceRegistrationCoordinator? registrationCoordinator =
@@ -1190,6 +1191,7 @@ GoRouter createAppRouter({
                 );
               }
               return NotificationInboxScreen(
+                enableCategoryFilter: chatFStaged,
                 source: source,
                 actions: actions,
                 onOpenLink: (id) async {
