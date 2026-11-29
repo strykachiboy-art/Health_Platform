@@ -1,24 +1,29 @@
 """Explicit payroll denomination; no inference or foreign exchange."""
 from decimal import Decimal
+from app.core.currency_catalogue import CURRENCIES, currency_minor_units, normalize_currency
 
-# Initial supported denominations; the persisted monetary scale is two decimals.
-SUPPORTED_PAYROLL_CURRENCIES = frozenset({"NGN", "USD", "GBP", "EUR", "GHS", "XOF"})
+SUPPORTED_PAYROLL_CURRENCIES = frozenset(CURRENCIES)
 
 
 def normalize_payroll_currency(value):
-    if not isinstance(value, str):
-        raise ValueError("Payroll currency must be explicitly specified")
-    value = value.strip().upper()
-    if value not in SUPPORTED_PAYROLL_CURRENCIES:
-        raise ValueError("Unsupported payroll currency")
-    return value
+    return normalize_currency(value)
 
 
 def validate_payroll_amounts(currency, *amounts):
+    unit = Decimal(1).scaleb(-currency_minor_units(currency))
     for value in amounts:
         if not isinstance(value, Decimal) or not value.is_finite():
             raise ValueError("Payroll amount must be finite")
-        # Existing payroll storage is NUMERIC(12, 2); never round silently.
-        unit = Decimal("1") if currency == "XOF" else Decimal("0.01")
+        # Preserve the historical ten-integer-digit range; no rounding.
         if abs(value) >= Decimal("10000000000") or value != value.quantize(unit):
             raise ValueError("Payroll amount exceeds supported precision or range")
+
+
+def payroll_decimal_string(currency, value):
+    if currency is None:
+        # Preserve legacy denomination uncertainty and historical two-decimal scale.
+        if not isinstance(value, Decimal) or not value.is_finite() or value != value.quantize(Decimal("0.01")):
+            raise ValueError("Invalid undenominated payroll amount")
+        return format(value, ".2f")
+    validate_payroll_amounts(currency, value)
+    return format(value, f".{currency_minor_units(currency)}f")

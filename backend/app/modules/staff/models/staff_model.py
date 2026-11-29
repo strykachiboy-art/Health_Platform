@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from app.extensions import db
+from app.core.currency_catalogue import nullable_currency_constraint
 from app.modules.staff.models.staff_department_model import StaffDepartment
 
 from app.core.enums.staff_enums import (
@@ -254,7 +255,7 @@ class PayrollRecord(db.Model):
     __tablename__ = "payroll_records"
 
     __table_args__ = (
-        db.CheckConstraint("currency IS NULL OR currency IN ('NGN','USD','GBP','EUR','GHS','XOF')", name="ck_payroll_currency_supported"),
+        db.CheckConstraint(nullable_currency_constraint("currency"), name="ck_payroll_currency_supported"),
         db.UniqueConstraint(
             "staff_id",
             "pay_period_start",
@@ -308,24 +309,24 @@ class PayrollRecord(db.Model):
     currency = db.Column(db.String(3), nullable=True)
 
     base_salary = db.Column(
-        db.Numeric(12, 2),
+        db.Numeric(13, 3),
         nullable=False,
     )
 
     bonuses = db.Column(
-        db.Numeric(12, 2),
+        db.Numeric(13, 3),
         nullable=False,
         default=0,
     )
 
     deductions = db.Column(
-        db.Numeric(12, 2),
+        db.Numeric(13, 3),
         nullable=False,
         default=0,
     )
 
     net_pay = db.Column(
-        db.Numeric(12, 2),
+        db.Numeric(13, 3),
         nullable=False,
     )
 

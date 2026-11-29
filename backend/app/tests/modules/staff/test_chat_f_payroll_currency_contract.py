@@ -16,14 +16,14 @@ from app.modules.staff.models.staff_model import PayrollRecord
 
 DATES = dict(pay_period_start=date(2026, 1, 1), pay_period_end=date(2026, 1, 31))
 
-@pytest.mark.parametrize("currency", ["NGN", "USD", "GBP", "EUR", "GHS", "XOF"])
+@pytest.mark.parametrize("currency", ["NGN", "USD", "GBP", "EUR", "GHS", "XOF", "JPY", "KWD", "ZAR", "KES"])
 def test_create_and_bulk_currency(currency):
     row = PayrollCreateSchema(staff_id=1, base_salary="200", currency=currency.lower(), **DATES)
     bulk = PayrollGenerateSchema(salary_lookup={1: "200"}, currency=currency, **DATES)
     assert row.currency == bulk.currency == currency
     assert row.base_salary == Decimal("200")
 
-@pytest.mark.parametrize("currency", [None, "", "US", "ZZZ", 123, "US$", "JPY", True])
+@pytest.mark.parametrize("currency", [None, "", "US", "ZZZ", 123, "US$", "XTS", "XXX", "XAU", True])
 def test_invalid_currency(currency):
     with pytest.raises(ValidationError):
         PayrollCreateSchema(staff_id=1, base_salary="200", currency=currency, **DATES)
@@ -37,7 +37,7 @@ def test_missing_currency():
     with pytest.raises(ValidationError):
         PayrollGenerateSchema(salary_lookup={1: "200"}, **DATES)
 
-@pytest.mark.parametrize("currency,amount", [("XOF","1.01"),("USD","1.001"),("NGN","10000000000"),("USD","NaN")])
+@pytest.mark.parametrize("currency,amount", [("XOF","1.01"),("USD","1.001"),("NGN","10000000000"),("USD","NaN"),("JPY","1.1"),("KWD","1.0001")])
 def test_amount_precision(currency, amount):
     with pytest.raises(ValidationError):
         PayrollCreateSchema(staff_id=1, base_salary=amount, currency=currency, **DATES)

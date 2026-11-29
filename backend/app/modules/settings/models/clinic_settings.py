@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from app.extensions import db
+from app.core.currency_catalogue import nullable_currency_constraint
 
 
 def _utcnow() -> datetime:
@@ -22,6 +23,7 @@ class ClinicSettings(db.Model):
     __tablename__ = "clinic_settings"
 
     __table_args__ = (
+        db.CheckConstraint(nullable_currency_constraint("default_currency"), name="ck_clinic_settings_default_currency"),
         db.CheckConstraint(
             "version >= 1",
             name="ck_clinic_settings_version_positive",
@@ -47,6 +49,9 @@ class ClinicSettings(db.Model):
     # ---------------------------------------------------------
     # General application preferences
     # ---------------------------------------------------------
+
+    # Optional preference only; never changes historical records.
+    default_currency = db.Column(db.String(3), nullable=True)
 
     language = db.Column(
         db.String(20),

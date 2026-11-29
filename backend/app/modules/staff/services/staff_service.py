@@ -1691,7 +1691,8 @@ def mark_payroll_paid(
             "is already marked paid"
         )
 
-    _payroll_currency(record.currency)
+    currency = _payroll_currency(record.currency)
+    _payroll_amounts(currency, record.base_salary, record.bonuses, record.deductions, record.net_pay)
     record.paid_at = _utcnow()
 
     create_audit_log(

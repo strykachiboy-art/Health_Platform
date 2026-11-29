@@ -5,6 +5,7 @@ from flask_jwt_extended import get_jwt_identity, jwt_required
 from pydantic import ValidationError as PydanticValidationError
 
 from app.extensions import db
+from app.modules.staff.payroll_currency import payroll_decimal_string
 
 from app.core.auth.user.models.user_model import User
 from app.core.enums.role_enums import Role
@@ -469,18 +470,10 @@ def _serialize_payroll(
             else None
         ),
         "currency": record.currency,
-        "base_salary": str(
-            record.base_salary
-        ),
-        "bonuses": str(
-            record.bonuses
-        ),
-        "deductions": str(
-            record.deductions
-        ),
-        "net_pay": str(
-            record.net_pay
-        ),
+        "base_salary": payroll_decimal_string(record.currency, record.base_salary),
+        "bonuses": payroll_decimal_string(record.currency, record.bonuses),
+        "deductions": payroll_decimal_string(record.currency, record.deductions),
+        "net_pay": payroll_decimal_string(record.currency, record.net_pay),
         "paid_at": (
             paid_at.isoformat()
             if paid_at

@@ -39,13 +39,15 @@ def _ensure_active_clinic(clinic: Clinic) -> None:
         )
 
 
-def _get_settings(clinic_id: int) -> ClinicSettings:
+def _get_settings(clinic_id: int, *, lock: bool = False) -> ClinicSettings:
     statement = select(
         ClinicSettings
     ).where(
         ClinicSettings.clinic_id == clinic_id
     )
 
+    if lock:
+        statement = statement.with_for_update().execution_options(populate_existing=True)
     settings = db.session.execute(
         statement
     ).scalar_one_or_none()
@@ -123,7 +125,10 @@ def update_clinic_settings(
     clinic = _get_clinic(clinic_id)
     _ensure_active_clinic(clinic)
 
-    settings = _get_settings(clinic_id)
+    settings = _get_settings(clinic_id, lock=True)
+
+    if "default_currency" in payload.model_fields_set and expected_version is None:
+        raise ValidationError("Currency preference requires expected_version")
 
     if expected_version is not None:
         if expected_version < 1:

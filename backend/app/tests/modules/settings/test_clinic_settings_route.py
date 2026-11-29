@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+import pytest
 from cryptography.fernet import Fernet
+from app.core.auth.user.services.user_service import issue_auth_tokens
+from app.modules.clinic.models.clinic_model import Clinic
+from app.modules.clinic.services.session_authority import TenantContextDenied
+from app.tests.modules.chat.test_chat_management_boundary import grant, headers
 
 from app.core.auth.user.models.user_model import User
 from app.core.enums.clinic_enums import ClinicStatus
@@ -20,6 +25,34 @@ INTEGRATIONS_URL = "/api/v1/settings/integrations"
 
 
 class TestClinicSettingsRoutes:
+    @pytest.fixture
+    def auth_headers_for(self, app, db):
+        # Only this legacy class: provision explicit synthetic grants and use
+        # the actual token issuer. No production or shared fixture fallback.
+        issued = {}
+
+        def bound(user):
+            if user.id not in issued:
+                clinic = db.session.get(Clinic, user.clinic_id)
+                assert clinic is not None and clinic.status == ClinicStatus.ACTIVE
+                grant(db, clinic, user)
+                db.session.commit()
+                issued[user.id] = headers(app, user)
+            return issued[user.id]
+
+        return bound
+
+    def test_unscoped_session_cannot_create_settings(self, app, client, clinic, user):
+        with app.test_request_context():
+            tokens = issue_auth_tokens(user, auto_assign_clinic=False)
+        assert tokens['clinic_context_id'] is None
+        response = client.post(SETTINGS_URL, json={}, headers={
+            'Authorization': 'Bearer ' + tokens['access_token'],
+        })
+        assert response.status_code == 422
+        assert response.get_json()['error'] == 'Clinic context is required'
+        assert db.session.query(ClinicSettings).filter_by(clinic_id=clinic.id).count() == 0
+
     def test_get_settings_success(
         self,
         client,
@@ -223,35 +256,21 @@ class TestClinicSettingsRoutes:
         assert data["error"] == "Validation failed"
 
     def test_create_settings_rejects_inactive_clinic(
-        self,
-        client,
-        make_clinic,
-        make_user,
-        auth_headers_for,
+        self, app, client, make_clinic, make_user, auth_headers_for,
     ):
-        inactive_clinic = make_clinic(
-            status=ClinicStatus.INACTIVE,
-        )
-
-        inactive_clinic_user = make_user(
-            clinic=inactive_clinic,
-            role=Role.ADMIN,
-        )
-
-        response = client.post(
-            SETTINGS_URL,
-            json={},
-            headers=auth_headers_for(inactive_clinic_user),
-        )
-
-        assert response.status_code == 422
-
-        data = response.get_json()
-
-        assert data["success"] is False
-        assert data["error"] == (
-            "Assigned clinic is not active"
-        )
+        clinic = make_clinic(status=ClinicStatus.ACTIVE)
+        user = make_user(clinic=clinic, role=Role.ADMIN)
+        bound_headers = auth_headers_for(user)
+        clinic.status = ClinicStatus.INACTIVE
+        db.session.commit()
+        # The current security contract rejects issuance and previously
+        # issued bound JWTs before the settings route is entered.
+        with app.test_request_context():
+            with pytest.raises(TenantContextDenied, match='Clinic unavailable'):
+                issue_auth_tokens(user, clinic_context_id=clinic.id)
+        response = client.post(SETTINGS_URL, json={}, headers=bound_headers)
+        assert response.status_code == 401
+        assert db.session.query(ClinicSettings).filter_by(clinic_id=clinic.id).count() == 0
 
     def test_update_settings_success(
         self,

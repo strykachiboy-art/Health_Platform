@@ -1,6 +1,7 @@
 """Server-owned payroll snapshot for the existing Rust printing pipeline."""
 from decimal import Decimal
-from app.modules.staff.payroll_currency import normalize_payroll_currency, validate_payroll_amounts
+from app.modules.staff.payroll_currency import normalize_payroll_currency, validate_payroll_amounts, payroll_decimal_string
+from app.core.currency_catalogue import currency_minor_units
 from app.modules.printing.services.print_policy import PrintDenied
 
 SYMBOLS={'NGN':'₦','USD':'$','GBP':'£','EUR':'€','GHS':'GH₵','XOF':'CFA '}
@@ -11,6 +12,10 @@ def payroll_amount(currency, value):
         raise PrintDenied('Invalid payroll amount')
     if currency is None:
         # Never invent a code or symbol for an historical balance.
+        try:
+            payroll_decimal_string(None, value)
+        except ValueError as exc:
+            raise PrintDenied('Invalid legacy payroll amount') from exc
         return format(value,',.2f')
     try:
         code=normalize_payroll_currency(currency)
@@ -18,7 +23,7 @@ def payroll_amount(currency, value):
         validate_payroll_amounts(code,value)
     except ValueError as exc:
         raise PrintDenied('Invalid payroll currency') from exc
-    return SYMBOLS[code]+format(value,',.0f' if code=='XOF' else ',.2f')
+    return SYMBOLS.get(code, code+' ')+format(value, f',.{currency_minor_units(code)}f')
 
 
 def snapshot_fields(row):

@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from app.core.currency_catalogue import normalize_currency
 
 
 class ClinicSettingsBaseSchema(BaseModel):
@@ -14,6 +15,13 @@ class ClinicSettingsBaseSchema(BaseModel):
         extra="forbid",
         str_strip_whitespace=True,
     )
+
+    default_currency: str | None = None
+
+    @field_validator("default_currency", mode="before")
+    @classmethod
+    def validate_default_currency(cls, value):
+        return None if value is None else normalize_currency(value)
 
     language: str = Field(
         default="en",
@@ -136,6 +144,13 @@ class ClinicSettingsUpdateSchema(BaseModel):
         str_strip_whitespace=True,
     )
 
+    default_currency: str | None = None
+
+    @field_validator("default_currency", mode="before")
+    @classmethod
+    def validate_default_currency(cls, value):
+        return normalize_currency(value)
+
     language: str | None = Field(
         default=None,
         min_length=2,
@@ -229,6 +244,7 @@ class ClinicSettingsResponseSchema(BaseModel):
     id: int
     clinic_id: int
 
+    default_currency: str | None = None
     language: str
     date_format: str
     time_format: str

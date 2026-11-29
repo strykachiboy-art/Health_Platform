@@ -27,14 +27,14 @@ def extract(pdf):
     p=subprocess.run([exe,'-','-'],input=pdf,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True);return p.stdout.decode('utf-8')
 
 
-@pytest.mark.parametrize('currency,symbol',[('NGN','₦'),('USD','$'),('GBP','£'),('EUR','€'),('GHS','GH₵'),('XOF','CFA '),(None,'')])
+@pytest.mark.parametrize('currency,symbol',[('NGN','₦'),('USD','$'),('GBP','£'),('EUR','€'),('GHS','GH₵'),('XOF','CFA '),('JPY','JPY '),('KWD','KWD '),(None,'')])
 def test_branded_rust_payroll_actual_pdf_currency(currency,symbol):
     r=SimpleNamespace(staff_id=7,pay_period_start=date(2026,2,1),pay_period_end=date(2026,2,28),base_salary=Decimal('100000'),bonuses=Decimal('5000'),deductions=Decimal('2000'),net_pay=Decimal('103000'),paid_at=None,currency=currency)
     d=build_document(kind='payroll',clinic_id=1,record_id=1,source_version=0,source=snapshot_fields(r))
     brand=PrintBranding(clinic_id=1,lines=('Organisation: Synthetic Hospital','Clinic: Synthetic Clinic'),branding_sha256='a'*64,logo_sha256=None,logo_source='none',organization_version=1,clinic_version=1,rgb=None)
     pdf=render_pdf(d,branding=brand);assert pdf.startswith(b'%PDF-') and pdf.rstrip().endswith(b'%%EOF')
     t=extract(pdf);assert (currency or 'NOT RECORDED') in t and 'Net Pay' in t
-    assert symbol+('103,000' if currency=='XOF' else '103,000.00') in t
+    assert symbol+('103,000' if currency in ('XOF','JPY') else '103,000.000' if currency=='KWD' else '103,000.00') in t
     assert 'NOT PROOF OF PAYMENT' in t
     if currency is None:assert all(x not in t for x in ('₦','GH₵','€','£','$','CFA '))
 

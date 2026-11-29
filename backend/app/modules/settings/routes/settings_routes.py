@@ -171,6 +171,20 @@ def _serialize_integration(
     )
 
 
+@settings_bp.get("/currencies")
+@role_required(*SETTINGS_VIEW_ROLES)
+def get_currency_catalogue():
+    from app.core.currency_catalogue import CATALOGUE_VERSION, catalogue_items
+    try:
+        _get_current_clinic_id(_get_current_user())
+        if request.args:
+            raise ValidationError("Currency catalogue does not accept query parameters")
+        return jsonify({"success": True, "data": {"version": CATALOGUE_VERSION,
+                        "scope": "payroll", "items": catalogue_items()}}), 200
+    except Exception as exc:
+        return _handle_route_error(exc)
+
+
 @settings_bp.get("/clinic")
 @role_required(*SETTINGS_VIEW_ROLES)
 def get_settings():
