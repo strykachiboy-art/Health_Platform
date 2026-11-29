@@ -6,6 +6,7 @@ import '../../chat/data/chat_f_scoped_client.dart';
 import '../../chat/data/clinic_chat_read_remote_data_source.dart';
 import '../../chat/presentation/chat_f_screen_protection.dart';
 import '../data/ambulance_gps_client.dart';
+import 'ambulance_street_map.dart';
 
 /// Staged foreground-only GPS. No public map requests, storage or offline replay.
 class AmbulanceGpsScreen extends StatefulWidget {
@@ -142,11 +143,13 @@ class _AmbulanceGpsScreenState extends State<AmbulanceGpsScreen> with WidgetsBin
     final stale = (s?.stale ?? false) || age > 30000;
     return Scaffold(appBar: AppBar(title: Text('Trip ${widget.tripId} GPS (staged)')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('Foreground only. Keep this workspace visible while sharing. Do not handle the phone while driving. No street map, route or ETA.'),
+        const Text('Foreground only. Keep this workspace visible while sharing. Do not handle the phone while driving. Road routes are advisory; no verified traffic.'),
         Text(_message),
         if (s != null) ...[
           Text(point == null ? 'Vehicle location unavailable' : stale ? 'STALE — last known position' : 'Recent server-confirmed position'),
           if (point != null) Text('Accuracy ${point.accuracy.toStringAsFixed(1)} m · age ${(age / 1000).floor()} s'),
+          if (ambulanceMapStaged && !_closed)
+            AmbulanceStreetMap(gps:_api,snapshot:s,point:point,stale:stale,invalidate:_invalidate),
           SizedBox(height: 240, child: CustomPaint(painter: _CoordinatePlot(s.pickup, s.destination, point?.coordinate, stale))),
           const Text('Coordinate plot, not a road map. P = pickup; D = destination; V = vehicle. Distances and routes not inferred.'),
         ],

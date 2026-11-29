@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb, listEquals;
 import 'package:http/http.dart' as http;
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
@@ -14,6 +14,10 @@ const chatFStaged =
     kDebugMode &&
     !kIsWeb &&
     bool.fromEnvironment('CSP_CHAT_F_STAGED', defaultValue: false);
+
+const ambulanceMapStaged = kDebugMode && !kIsWeb &&
+    bool.fromEnvironment('CSP_AMB_GPS_STAGED') &&
+    bool.fromEnvironment('CSP_AMB_MAP_STAGED');
 
 class ChatFRejected implements Exception {
   const ChatFRejected(this.status);
@@ -89,7 +93,12 @@ class ChatFScopedClient {
         ((body != null) == path.endsWith('/tracking')) || bytes != null || grant != null)) {
       throw const FormatException('Invalid staged GPS operation');
     }
-    if (!(gps || path.startsWith('api/v1/chat/') ||
+    final map = RegExp(r'^api/v1/ambulance/trips/[1-9][0-9]*/map(?:/route)?$').hasMatch(path);
+    if (map && (!ambulanceMapStaged || bytes != null || grant != null ||
+        (path.endsWith('/route') ? body == null || body.isNotEmpty : body != null))) {
+      throw const FormatException('Invalid staged map operation');
+    }
+    if (!(map || gps || path.startsWith('api/v1/chat/') ||
             RegExp(r'^api/v1/ambulance/trips/(?:call-duty-coverage|[1-9][0-9]*/(?:call-team|calls|requester-contact|verbal-order|verbal-orders/[1-9][0-9]*(?:/confirm)?))$').hasMatch(path)) ||
         (path.startsWith('api/v1/ambulance/') && (bytes != null || grant != null)) ||
         (body != null && bytes != null) ||
@@ -154,6 +163,51 @@ class ChatFScopedClient {
     } on Object {
       throw const ChatFUnconfirmed();
     }
+  }
+
+  Future<Uint8List> mapTile(String path) async {
+    if (!ambulanceMapStaged || !RegExp(r'^api/v1/ambulance/trips/[1-9][0-9]*/map/tiles/(?:[5-9]|1[0-8])/[0-9]{1,6}/[0-9]{1,6}\.png$').hasMatch(path)) {
+      throw const FormatException('Invalid map tile operation');
+    }
+    final a = await check();
+    final uri = read.apiClient.config.endpoint(path);
+    if (!protectedEndpoint(uri)) throw const ClinicChatSessionUnavailable();
+    final req = http.Request('GET',uri)
+      ..followRedirects = false
+      ..headers['Authorization'] = 'Bearer ${a.accessToken}'
+      ..headers['Accept'] = 'image/png'
+      ..headers['Cache-Control'] = 'no-store';
+    await check();
+    const timeout = Duration(seconds: 10);
+    const limit = 512*1024;
+    final watch = Stopwatch()..start();
+    final response = await _client.send(req).timeout(timeout);
+    if (response.statusCode == 401) {
+      read.apiClient.onAuthenticationRejected?.call();
+    }
+    if (response.statusCode != 200) throw ChatFRejected(response.statusCode);
+    if (response.headers['content-type']?.split(';').first.trim() != 'image/png' ||
+        (response.contentLength ?? 0) > limit) {
+      throw const FormatException('Invalid tile reply');
+    }
+    final buffer = BytesBuilder(copy: true);
+    await for (final chunk in response.stream.timeout(timeout)) {
+      if (!current || watch.elapsed > timeout || buffer.length+chunk.length > limit) {
+        throw const ChatFUnconfirmed();
+      }
+      buffer.add(chunk);
+    }
+    final raw = buffer.takeBytes();
+    const header = [137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82];
+    const end = [0,0,0,0,73,69,78,68,174,66,96,130];
+    if (raw.length < 45 || !listEquals(raw.sublist(0,16),header) ||
+        !listEquals(raw.sublist(raw.length-12),end) ||
+        ByteData.sublistView(raw).getUint32(16) != 256 ||
+        ByteData.sublistView(raw).getUint32(20) != 256) {
+      throw const FormatException('Invalid PNG tile envelope');
+    }
+    await check();
+    return raw;
   }
 
   void dispose() {
