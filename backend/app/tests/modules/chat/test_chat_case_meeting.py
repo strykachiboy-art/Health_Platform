@@ -63,7 +63,7 @@ def test_http_specialist_invitation_explicit_accept_and_no_chat(client,app,db,ca
     i,t=case_setup;s=meeting(case_setup);hd,hs=(headers(app,db.session.get(User,i[k])) for k in ('doctor_user','specialist'))
     base=ROOT+f'/live-sessions/{s["id"]}'
     v=data(client.post(base+'/specialists',headers=hd,json={'target_user_id':i['specialist'],'expires_at':t[0]+3600,'reason':'Synthetic medication review','expected_version':s['version']}))
-    pending=data(client.get(ROOT+'/live-sessions/incoming',headers=hs))['items'][0]
+    pending=data(client.get(ROOT+'/live-sessions/discovery',headers=hs))['items'][0]
     assert pending['id']==s['id'] and pending['meeting_only'] is True and 'conversation_id' not in pending and 'agenda' not in pending
     pre=data(client.get(base,headers=hs));assert 'agenda' not in pre and 'conversation_id' not in pre
     assert client.get(base+'/participants',headers=hs).status_code==404

@@ -20,7 +20,7 @@ def register_live_collaboration_routes(blueprint, current_user_id, current_clini
             return jsonify({'success': False, 'error': 'Invalid collaboration input'}), 422
         return jsonify({'success': False, 'error': str(exc)}), exc.status_code
 
-    @blueprint.get('/live-sessions/incoming')
+    @blueprint.get('/live-sessions/discovery')
     @login_required
     def discover_chat_live_sessions():
         try:

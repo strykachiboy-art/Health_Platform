@@ -9,7 +9,7 @@ from app.tests.modules.chat.test_chat_management_boundary import context, data, 
 
 
 def incoming(client, r, actor=1, query=''):
-    return client.get(ROOT+'/live-sessions/incoming'+query, headers=r[2][actor])
+    return client.get(ROOT+'/live-sessions/discovery'+query, headers=r[2][actor])
 
 
 def roster(client, r, s, actor=0):
