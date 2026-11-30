@@ -101,7 +101,9 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       if (!mounted || g != _generation || !widget.source.current(s)) return;
       setState(() {
         _session = s;
-        _operation = widget.source.pharmacistMode
+        _operation = widget.source.nurseMode
+            ? SaOperation.adminReservations
+            : widget.source.pharmacistMode
             ? SaOperation.adminLowStock
             : widget.source.accountantMode
             ? SaOperation.payroll
@@ -114,7 +116,9 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       if (mounted && g == _generation) {
         setState(() {
           _busy = false;
-          _error = widget.source.pharmacistMode
+          _error = widget.source.nurseMode
+              ? 'An authorized clinic Nurse session is required.'
+              : widget.source.pharmacistMode
               ? 'An authorized clinic Pharmacist session is required.'
               : widget.source.accountantMode
               ? 'An authorized clinic Accountant session is required.'
@@ -138,7 +142,9 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     });
   }
 
-  String get _workspaceTitle => widget.source.pharmacistMode
+  String get _workspaceTitle => widget.source.nurseMode
+      ? 'Nurse ward and reservation resources'
+      : widget.source.pharmacistMode
       ? 'Pharmacist hospital inventory'
       : widget.source.accountantMode
       ? 'Accountant payroll and asset records'
@@ -362,6 +368,10 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
           const Text(
             'Online only. Flask authorizes every request. Use existing directories and list operations for identifiers; confirm server records before changes.',
           ),
+          if (widget.source.nurseMode)
+            const Text(
+              'Ward resources and reservations only. New writes require approved native debug staging. Admission, transfer and care workflows remain in their existing workspaces; discharge authority is not granted here.',
+            ),
           if (widget.source.pharmacistMode)
             const Text(
               'Hospital inventory only. Drug dispensing remains in its own workspace. New inventory writes require approved native debug staging; supplier editing and activation remain Admin-only.',

@@ -207,6 +207,17 @@ List<Wd05AdministrationLink> wd05AdministrationLinks({
       ),
     );
   }
+  if (normalized == 'nurse') {
+    links.add(
+      const Wd05AdministrationLink(
+        id: 'nurse_ward_workspace',
+        title: 'Ward and bed resources',
+        path: '/administration/nurse-ward-workspace',
+        description: 'Authorized ward resources and reservation records',
+        icon: Icons.bed_outlined,
+      ),
+    );
+  }
   if (normalized == 'pharmacist') {
     links.add(
       const Wd05AdministrationLink(

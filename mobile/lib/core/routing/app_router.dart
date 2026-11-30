@@ -1758,6 +1758,35 @@ GoRouter createAppRouter({
               );
             },
           ),
+          // Nurse ward resources only; no general Admin authority.
+          GoRoute(
+            path: '/administration/nurse-ward-workspace',
+            name: 'nurse-ward-workspace',
+            builder: (context, state) {
+              final guard = sessionNavigationGuard;
+              final dashboard = dashboardDataSource;
+              if (guard == null ||
+                  dashboard == null ||
+                  !guard.canAccessProtectedRoutes ||
+                  !identical(dashboard.sessionNavigationGuard, guard)) {
+                return const Scaffold(
+                  body: Center(child: Text('Ward workspace unavailable.')),
+                );
+              }
+              return SaWorkspaceScreen(
+                source: SaWorkspaceRemote(
+                  apiClient: dashboard.apiClient,
+                  loadSession: dashboard.loadSession,
+                  guard: guard,
+                  gate: wd09cfOneShotGate,
+                  nurseMode: true,
+                  staging: kDebugMode && !kIsWeb && const bool.fromEnvironment(
+                    'CSP_NURSE_WARD_STAGED',
+                  ),
+                ),
+              );
+            },
+          ),
           // Doctor-specific allowlist; never open the Admin workspace.
           GoRoute(
             path: '/administration/doctor-workspace',
