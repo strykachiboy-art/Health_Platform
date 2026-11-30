@@ -37,7 +37,7 @@ class Wd09cfReceipt {
   final String label;
 }
 
-/// All 19 actions bind to pinned Flask paths and schemas. No user-provided
+/// All 20 actions bind to pinned Flask paths and schemas. No user-provided
 /// endpoint, actor/clinic ID or arbitrary JSON is accepted. Server is final
 /// authorization/ownership authority. This adapter never retries mutations.
 class Wd09cfOperationsRemoteDataSource {
@@ -169,6 +169,28 @@ class Wd09cfOperationsRemoteDataSource {
       '${actor.userId}|${actor.tenantId ?? ''}|'
       '${actor.clinicContextId}|${action.name}|${id ?? 'create'}';
 
+  static Map<String, Object> _legacyIdentity(
+    Map<String, dynamic> row, Object? currency,
+  ) {
+    if (!row.containsKey('paid_at') || row['paid_at'] != null) {
+      throw const FormatException('Only unpaid payroll can be annotated.');
+    }
+    final start = row['pay_period_start'];
+    final end = row['pay_period_end'];
+    if (start is! String || end is! String ||
+        DateTime.tryParse(start) == null || DateTime.tryParse(end) == null ||
+        end.compareTo(start) < 0) {
+      throw const FormatException('Invalid payroll period.');
+    }
+    return <String, Object>{
+      'staff_id': _id(row['staff_id']),
+      'pay_period_start': start,
+      'pay_period_end': end,
+      for (final field in ['base_salary', 'bonuses', 'deductions', 'net_pay'])
+        field: currencyUnits(currency, row[field], integerDigits: 10),
+    };
+  }
+
   /// A fresh server read binds writes to the selected record and clinic.
   /// For settings, the caller must provide the backend's exact version.
   /// This is not a database compare-and-swap for endpoints without one.
@@ -178,6 +200,7 @@ class Wd09cfOperationsRemoteDataSource {
     required int revision,
     required int? recordId,
     required Map<String, dynamic> body,
+    required Map<String, Object> legacySnapshot,
   }) async {
     final base = action.recordReadPrefix;
     if (base == null && action != Wd09cfAction.settingsUpdate) {
@@ -214,6 +237,12 @@ class Wd09cfOperationsRemoteDataSource {
     } else if (row['id'] != recordId) {
       throw const FormatException('Record identity changed.');
     }
+    if (action == Wd09cfAction.payrollAnnotateCurrency) {
+      if (!row.containsKey('currency') || row['currency'] != null) {
+        throw const FormatException('Payroll already has a denomination.');
+      }
+      legacySnapshot.addAll(_legacyIdentity(row, body['currency']));
+    }
     if (action == Wd09cfAction.payrollMarkPaid) {
       final currency = row['currency'];
       if (currency is! String || !clinicPayrollCurrencies.contains(currency)) {
@@ -247,12 +276,23 @@ class Wd09cfOperationsRemoteDataSource {
     if (gate.contains(key)) {
       throw const Wd09cfAlreadyAttempted();
     }
+    final legacySnapshot = <String, Object>{};
+    if (action == Wd09cfAction.payrollAnnotateCurrency) {
+      final catalogue = await apiClient.getJson('api/v1/settings/currencies',
+        bearerToken: before.accessToken);
+      final current = await _authorized(action, revision);
+      if (!_current(revision) || !_same(before, current)) {
+        throw const Wd09cfUnavailable();
+      }
+      verifyCurrencyCatalogue(catalogue);
+    }
     final reviewedCurrency = await _preRead(
       action: action,
       actor: before,
       revision: revision,
       recordId: recordId,
       body: values,
+      legacySnapshot: legacySnapshot,
     );
     final checked = await _authorized(action, revision);
     if (!_current(revision) || !_same(before, checked)) {
@@ -308,6 +348,16 @@ class Wd09cfOperationsRemoteDataSource {
     if (action == Wd09cfAction.payrollCreate &&
         row['currency'] != values['currency']) {
       throw const FormatException('Payroll currency receipt mismatch.');
+    }
+    if (action == Wd09cfAction.payrollAnnotateCurrency) {
+      if (row['currency'] != values['currency']) {
+        throw const FormatException('Payroll annotation currency mismatch.');
+      }
+      final confirmed = _legacyIdentity(row, values['currency']);
+      if (legacySnapshot.isEmpty || legacySnapshot.entries.any(
+          (entry) => confirmed[entry.key] != entry.value)) {
+        throw const FormatException('Payroll annotation changed record identity or amounts.');
+      }
     }
     if (action == Wd09cfAction.payrollMarkPaid) {
       final paidAt = row['paid_at'];

@@ -72,7 +72,7 @@ Map<String, String> _staff() => <String, String>{
 
 void main() {
   test('WD09C-F action matrix includes all 15 roles without escalation', () {
-    expect(Wd09cfAction.values, hasLength(19));
+    expect(Wd09cfAction.values, hasLength(20));
     const roles = <String>{
       'super_admin',
       'admin',

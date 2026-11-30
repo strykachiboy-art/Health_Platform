@@ -24,6 +24,7 @@ enum Wd09cfAction {
   payrollCreate,
   payrollMarkPaid,
   leaveRequest,
+  payrollAnnotateCurrency,
 }
 
 enum Wd09cfInputKind { text, positiveId, nonNegativeInt, decimal, date, choice }
@@ -146,6 +147,7 @@ extension Wd09cfActionDetails on Wd09cfAction {
     Wd09cfAction.payrollCreate => 'Create payroll record',
     Wd09cfAction.payrollMarkPaid => 'Mark payroll as paid',
     Wd09cfAction.leaveRequest => 'Request my staff leave',
+    Wd09cfAction.payrollAnnotateCurrency => 'Record legacy payroll currency',
   };
 
   Set<String> get roles => switch (this) {
@@ -168,6 +170,7 @@ extension Wd09cfActionDetails on Wd09cfAction {
     Wd09cfAction.payrollCreate ||
     Wd09cfAction.payrollMarkPaid => wd09cfPayrollRoles,
     Wd09cfAction.leaveRequest => wd09cfStaffRoles,
+    Wd09cfAction.payrollAnnotateCurrency => const <String>{'admin'},
   };
 
   bool allowedFor(String role, int? clinic) =>
@@ -184,7 +187,8 @@ extension Wd09cfActionDetails on Wd09cfAction {
     Wd09cfAction.assetDispose ||
     Wd09cfAction.assetAssign ||
     Wd09cfAction.assetReturn ||
-    Wd09cfAction.payrollMarkPaid => true,
+    Wd09cfAction.payrollMarkPaid ||
+    Wd09cfAction.payrollAnnotateCurrency => true,
     _ => false,
   };
 
@@ -222,6 +226,7 @@ extension Wd09cfActionDetails on Wd09cfAction {
       Wd09cfAction.reportGenerate => 'api/v1/reports',
       Wd09cfAction.payrollCreate => 'api/v1/staff/payroll',
       Wd09cfAction.payrollMarkPaid => 'api/v1/staff/payroll/$id/pay',
+      Wd09cfAction.payrollAnnotateCurrency => 'api/v1/staff/payroll/$id/currency',
       Wd09cfAction.leaveRequest => 'api/v1/staff/leave',
     };
   }
@@ -236,7 +241,8 @@ extension Wd09cfActionDetails on Wd09cfAction {
     Wd09cfAction.assetDispose ||
     Wd09cfAction.assetAssign ||
     Wd09cfAction.assetReturn => 'api/v1/assets',
-    Wd09cfAction.payrollMarkPaid => 'api/v1/staff/payroll',
+    Wd09cfAction.payrollMarkPaid ||
+    Wd09cfAction.payrollAnnotateCurrency => 'api/v1/staff/payroll',
     _ => null,
   };
 
@@ -450,6 +456,13 @@ extension Wd09cfActionDetails on Wd09cfAction {
       Wd09cfField('deductions', 'Deductions', kind: Wd09cfInputKind.decimal),
     ],
     Wd09cfAction.payrollMarkPaid => const <Wd09cfField>[],
+    Wd09cfAction.payrollAnnotateCurrency => const <Wd09cfField>[
+      Wd09cfField('currency', 'Documented original payroll currency',
+        required: true, kind: Wd09cfInputKind.choice,
+        values: clinicPayrollCurrencies),
+      Wd09cfField('reason', 'Evidence for original currency (not a conversion)',
+        required: true, maxLength: 250),
+    ],
     Wd09cfAction.leaveRequest => const <Wd09cfField>[
       Wd09cfField(
         'leave_type',
@@ -565,6 +578,12 @@ extension Wd09cfActionDetails on Wd09cfAction {
       }
       if (deductions > base + bonuses) {
         throw const FormatException('Deductions exceed earnings.');
+      }
+    }
+    if (this == Wd09cfAction.payrollAnnotateCurrency) {
+      final reason = result['reason'] as String;
+      if (reason.length < 8 || reason.codeUnits.any((c) => c < 32)) {
+        throw const FormatException('Documented currency evidence is required.');
       }
     }
     if (this == Wd09cfAction.settingsUpdate) {

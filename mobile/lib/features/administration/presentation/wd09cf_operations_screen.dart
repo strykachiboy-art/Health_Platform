@@ -415,6 +415,8 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
                 labelText: 'Existing record ID (from verified directory)',
               ),
             ),
+          if (action == Wd09cfAction.payrollAnnotateCurrency)
+            const Text('Use only documented original currency for unpaid legacy payroll. This does not convert money or mark payroll paid.'),
           for (final field in action.fields) _entry(field),
           const SizedBox(height: 12),
           FilledButton.icon(
@@ -430,7 +432,8 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
         ],
         if (_receipt != null &&
             (action == Wd09cfAction.payrollCreate ||
-                action == Wd09cfAction.payrollMarkPaid)) ...[
+                action == Wd09cfAction.payrollMarkPaid ||
+                action == Wd09cfAction.payrollAnnotateCurrency)) ...[
           Text(payrollCurrencyLabel(_receipt!.currency)),
           if (actor != null &&
               ClinicPrintSource.payroll.allowsRole(actor.role) &&
