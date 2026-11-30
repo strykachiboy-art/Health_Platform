@@ -38,6 +38,7 @@ enum SaOperation {
   adminClinicProfile,
   adminClinicStatus,
   adminClinicBranchCreate,
+  adminClinicBranchConfiguration,
   adminLowStock,
   adminItemDeactivate,
   adminItemReactivate,
@@ -495,6 +496,7 @@ extension SaOperationContract on SaOperation {
                 'is_emergency_contact',
                 'is_active',
                 'under_maintenance',
+                'is_headquarters',
               }.contains(field.key)
               ? value == 'true'
               : value;

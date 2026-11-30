@@ -174,7 +174,7 @@ extension _AdminOperationalRemote on SaWorkspaceRemote {
   ) {
     _adminTarget(s, q);
     final spec = q.operation.adminSpec!;
-    return _adminParse(
+    final result = _adminParse(
       s,
       q,
       raw,
@@ -183,6 +183,23 @@ extension _AdminOperationalRemote on SaWorkspaceRemote {
       spec.keys,
       spec.match,
     );
+    if (adminMode && q.operation == SaOperation.adminClinicDetail &&
+        q.values['id'] == s.clinic) {
+      final row = SaWorkspaceRemote._object(raw['data']);
+      final credits = row['ai_credits'];
+      final requests = row['ai_requests_this_month'];
+      final present = row.containsKey('ai_credits') ||
+          row.containsKey('ai_requests_this_month');
+      if (present) {
+        SaWorkspaceRemote._require(credits is int && credits >= 0 &&
+            requests is int && requests >= 0);
+        result.rows.single.addAll({
+          'ai_credits': credits,
+          'ai_requests_this_month': requests,
+        });
+      }
+    }
+    return result;
   }
 
   Future<List<Map<String, dynamic>>> _adminPreflight(
@@ -211,6 +228,16 @@ extension _AdminOperationalRemote on SaWorkspaceRemote {
       final row = parsed.rows.single;
       for (final e in a.state.entries) {
         SaWorkspaceRemote._require(e.value.contains(row[e.key]));
+      }
+      if (q.operation == SaOperation.adminClinicBranchConfiguration) {
+        SaWorkspaceRemote._require(row.containsKey('parent_clinic_id') &&
+            row['is_headquarters'] is bool);
+        final parent = row['parent_clinic_id'];
+        SaWorkspaceRemote._require(parent == null || (parent is int && parent > 0));
+        if (a.path == 'clinics/{id}') {
+          SaWorkspaceRemote._require(parent != q.body['parent_clinic_id'] ||
+              row['is_headquarters'] != q.body['is_headquarters']);
+        }
       }
       if (q.operation == SaOperation.adminBedMaintenance &&
           a.shape == 'raw' &&
@@ -266,6 +293,11 @@ extension _AdminOperationalRemote on SaWorkspaceRemote {
       spec.match,
     );
     final row = result.rows.single;
+    if (q.operation == SaOperation.adminClinicBranchConfiguration) {
+      SaWorkspaceRemote._require(row.containsKey('parent_clinic_id') &&
+          row['is_headquarters'] is bool &&
+          raw['message'] == 'Clinic branch configuration updated successfully');
+    }
     for (final e in spec.expected.entries) {
       SaWorkspaceRemote._require(row[e.key] == e.value);
     }

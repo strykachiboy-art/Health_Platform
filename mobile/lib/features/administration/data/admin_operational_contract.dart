@@ -103,6 +103,18 @@ class SaAdminSpec {
             0) {
       throw const FormatException('Coverage end precedes start.');
     }
+    if (op == SaOperation.adminClinicBranchConfiguration) {
+      final parent = values['parent_clinic_id'];
+      final attach = values['parent_action'] == 'attach';
+      if ((attach && (parent == null || parent == values['id'] ||
+              values['is_headquarters'] == true)) ||
+          (!attach && parent != null)) {
+        throw const FormatException('Choose a distinct parent for a non-HQ branch, or explicitly detach.');
+      }
+      if (!attach) {
+        values['parent_clinic_id'] = null;
+      }
+    }
     final body = Map<String, dynamic>.of(values);
     for (final m in _parameter.allMatches(path)) {
       body.remove(m.group(1));
@@ -489,6 +501,36 @@ const _adminSpecs = <SaOperation, SaAdminSpec>{
         state: {},
         select: false,
       ),
+    ],
+  ),
+  SaOperation.adminClinicBranchConfiguration: SaAdminSpec(
+    'Change branch configuration (staging)',
+    'Clinic registry',
+    'PATCH',
+    'clinics/{id}/branch-configuration',
+    'clinicObject',
+    ['id', 'name', 'status', 'parent_clinic_id', 'is_headquarters', 'updated_at'],
+    'registry',
+    [
+      SaField('id', 'Selected clinic ID', SaKind.id),
+      SaField('parent_action', 'Parent action', SaKind.choice, choices: ['attach', 'detach']),
+      SaField('parent_clinic_id', 'Parent clinic ID (attach only)', SaKind.id, required: false),
+      SaField('is_headquarters', 'Headquarters', SaKind.choice, choices: ['true', 'false']),
+    ],
+    match: {'id': 'id'},
+    echo: ['parent_clinic_id', 'is_headquarters'],
+    expected: {'status': 'active'},
+    omit: ['parent_action'],
+    staging: true,
+    selected: true,
+    nonempty: true,
+    anchors: [
+      SaAdminAnchor('clinics/{id}', 'clinicObject',
+        ['id', 'name', 'status', 'parent_clinic_id', 'is_headquarters', 'updated_at'],
+        'registry', match: {'id': 'id'}, state: {'status': ['active']}),
+      SaAdminAnchor('clinics/{parent_clinic_id}', 'clinicObject',
+        ['id', 'name', 'status', 'parent_clinic_id', 'is_headquarters', 'updated_at'],
+        'registry', match: {'id': 'parent_clinic_id'}, skip: 'parent_clinic_id', state: {'status': ['active']}),
     ],
   ),
   SaOperation.adminLowStock: SaAdminSpec(

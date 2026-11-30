@@ -47,6 +47,7 @@ class SaWorkspaceRemote {
     this.adminMode = false,
     this.doctorMode = false,
     this.accountantMode = false,
+    this.branchConfigurationStaged = false,
   });
   final ApiClient apiClient;
   final Future<AuthSessionState> Function() loadSession;
@@ -56,6 +57,7 @@ class SaWorkspaceRemote {
   final bool adminMode;
   final bool doctorMode;
   final bool accountantMode;
+  final bool branchConfigurationStaged;
 
   static const adminOperations = <SaOperation>{
     SaOperation.staffMemberships,
@@ -82,6 +84,7 @@ class SaWorkspaceRemote {
     SaOperation.adminClinicProfile,
     SaOperation.adminClinicStatus,
     SaOperation.adminClinicBranchCreate,
+    SaOperation.adminClinicBranchConfiguration,
     SaOperation.adminLowStock,
     SaOperation.adminItemDeactivate,
     SaOperation.adminItemReactivate,
@@ -207,7 +210,9 @@ class SaWorkspaceRemote {
           : adminMode
           ? adminOperations.contains(op)
           : !op.isExtendedAdmin) &&
-      op.allowed(s.clinic, staging);
+      op.allowed(s.clinic, staging) &&
+      (op != SaOperation.adminClinicBranchConfiguration ||
+          branchConfigurationStaged);
 
   bool current(SaSession s) =>
       guard.canAccessProtectedRoutes && guard.revision == s.revision;

@@ -404,6 +404,14 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             const Text(
               'Requires an actual linked staff profile in the selected clinic. Platform context alone does not create that profile.',
             ),
+          if (widget.source.adminMode && _operation == SaOperation.adminClinicDetail)
+            const Text(
+              'AI credit balance and monthly request count appear only for the selected clinic when reported by Flask. Credit purchases, grants and API-token rotation are not available here.',
+            ),
+          if (_operation == SaOperation.adminClinicBranchConfiguration)
+            const Text(
+              'Staging only. Changes affect clinic hierarchy, not organization ownership or subscription quota. Enter the selected clinic ID, explicitly attach or detach, and confirm the reviewed records. Flask validates parent authority and cycles.',
+            ),
           if (_operation == SaOperation.payrollGenerate)
             const Text(
               'Staging only. Enter approved exact salary amounts. Existing records may be skipped; this does not send payments.',

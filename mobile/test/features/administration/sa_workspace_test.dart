@@ -722,7 +722,7 @@ void main() {
       );
       expect(
         SaWorkspaceRemote.adminOperations.where((op) => op.isExtendedAdmin),
-        hasLength(63),
+        hasLength(64),
       );
       for (final op in held) {
         expect(source.allows(s, op), isFalse);

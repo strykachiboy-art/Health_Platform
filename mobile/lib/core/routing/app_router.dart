@@ -1694,6 +1694,8 @@ GoRouter createAppRouter({
                   staging: const bool.fromEnvironment(
                     'CSP_ADMIN_STAGING_WRITES',
                   ),
+                  branchConfigurationStaged: kDebugMode && !kIsWeb &&
+                      const bool.fromEnvironment('CSP_CLINIC_HIERARCHY_STAGED'),
                 ),
               );
             },
