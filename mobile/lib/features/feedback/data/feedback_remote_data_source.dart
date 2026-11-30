@@ -351,6 +351,7 @@ class FeedbackRemoteDataSource {
   static bool _same(AuthTokenResponse a, AuthTokenResponse b) =>
       a.userId == b.userId &&
       a.clinicContextId == b.clinicContextId &&
+      a.tenantId == b.tenantId &&
       a.role == b.role &&
       a.accessToken == b.accessToken &&
       a.refreshToken == b.refreshToken;
@@ -380,9 +381,14 @@ class FeedbackRemoteDataSource {
   Future<(Map<String, dynamic>, AuthTokenResponse)> _get(
     String suffix, {
     Map<String, String>? query,
+    AuthTokenResponse? boundActor,
+    int? boundRevision,
   }) async {
-    final revision = sessionNavigationGuard.revision;
+    final revision = boundRevision ?? sessionNavigationGuard.revision;
     final before = await _session(revision);
+    if (boundActor != null && !_same(boundActor, before)) {
+      throw const FeedbackSessionUnavailable();
+    }
     final json = await apiClient.getJson(
       _path(before, suffix, query: query),
       bearerToken: before.accessToken,
@@ -421,9 +427,15 @@ class FeedbackRemoteDataSource {
     return result;
   }
 
-  Future<FeedbackRecord> detail(int feedbackId) async {
+  Future<FeedbackRecord> detail(int feedbackId) => _detail(feedbackId);
+
+  Future<FeedbackRecord> _detail(int feedbackId, {
+    AuthTokenResponse? actor,
+    int? revision,
+  }) async {
     _id(feedbackId);
-    final (json, session) = await _get('/$feedbackId');
+    final (json, session) = await _get('/$feedbackId',
+        boundActor: actor, boundRevision: revision);
     if (json['success'] != true) {
       throw const FormatException('Feedback detail not confirmed.');
     }
@@ -441,31 +453,46 @@ class FeedbackRemoteDataSource {
   }) async {
     _id(feedbackId);
     _page(page, perPage);
-    // Always recheck feedback visibility before exposing comments.
-    await detail(feedbackId);
+    // Parent visibility and comments must use the same actor and revision.
+    final revision = sessionNavigationGuard.revision;
+    final actor = await _session(revision);
+    await _detail(feedbackId, actor: actor, revision: revision);
     final (json, _) = await _get(
       '/$feedbackId/comments',
       query: {'page': '$page', 'per_page': '$perPage'},
+      boundActor: actor, boundRevision: revision,
     );
-    return FeedbackPage.parse<FeedbackComment>(
+    final result = FeedbackPage.parse<FeedbackComment>(
       json,
       (row) => FeedbackComment.fromJson(row, feedbackId: feedbackId),
       expectedPage: page,
       expectedPerPage: perPage,
     );
+    final seen = <int>{};
+    for (final comment in result.items) {
+      if (!seen.add(comment.id)) {
+        throw const FormatException('Duplicate feedback comment IDs.');
+      }
+    }
+    return result;
   }
 
   Future<T> _write<T>(
-    Future<T> Function(AuthTokenResponse actor, int revision) operation,
-  ) async {
+    Future<T> Function(AuthTokenResponse actor, int revision) operation, {
+    required AuthTokenResponse boundActor,
+    required int boundRevision,
+  }) async {
     if (writeLocked) {
       throw const FeedbackWriteLocked();
     }
     _inFlight = true;
     var sent = false;
     try {
-      final revision = sessionNavigationGuard.revision;
+      final revision = boundRevision;
       final actor = await _session(revision);
+      if (!_same(boundActor, actor)) {
+        throw const FeedbackSessionUnavailable();
+      }
       // Each operation performs any additional preflight before invoking the
       // HTTP write. Once the callback is entered, assume the write was sent.
       sent = true;
@@ -504,8 +531,9 @@ class FeedbackRemoteDataSource {
     final content = _body(message, 10000, 'message');
     // The existing POST route does not accept a selected clinic_id for
     // super_admin; fail closed rather than guess an implicit global scope.
-    if ((await _session(sessionNavigationGuard.revision)).role.toLowerCase() ==
-        'super_admin') {
+    final revision = sessionNavigationGuard.revision;
+    final actor = await _session(revision);
+    if (actor.role.toLowerCase() == 'super_admin') {
       throw const FeedbackPreflightChanged();
     }
     return _write((actor, revision) async {
@@ -530,7 +558,7 @@ class FeedbackRemoteDataSource {
       if (!_same(actor, after)) {
         throw const FeedbackSessionUnavailable();
       }
-      final confirmed = await detail(record.id);
+      final confirmed = await _detail(record.id, actor: actor, revision: revision);
       if (confirmed.id != record.id ||
           confirmed.submittedByUserId != actor.userId ||
           confirmed.type != type ||
@@ -540,13 +568,15 @@ class FeedbackRemoteDataSource {
         throw const FormatException('Feedback create readback mismatch.');
       }
       return confirmed;
-    });
+    }, boundActor: actor, boundRevision: revision);
   }
 
   Future<FeedbackComment> addComment(int feedbackId, String body) async {
     _id(feedbackId);
     final content = _body(body, 10000, 'body');
-    await detail(feedbackId);
+    final revision = sessionNavigationGuard.revision;
+    final actor = await _session(revision);
+    await _detail(feedbackId, actor: actor, revision: revision);
     return _write((actor, revision) async {
       final json = await apiClient.postJson(
         _path(actor, '/$feedbackId/comments'),
@@ -565,6 +595,7 @@ class FeedbackRemoteDataSource {
       }
       final (readback, after) = await _get(
         '/$feedbackId/comments/${comment.id}',
+        boundActor: actor, boundRevision: revision,
       );
       if (!_same(actor, after) ||
           sessionNavigationGuard.revision != revision ||
@@ -581,7 +612,7 @@ class FeedbackRemoteDataSource {
         throw const FormatException('Comment readback mismatch.');
       }
       return confirmed;
-    });
+    }, boundActor: actor, boundRevision: revision);
   }
 
   Future<FeedbackRecord> changeStatus(
@@ -590,7 +621,9 @@ class FeedbackRemoteDataSource {
     String? resolutionNote,
   }) async {
     _id(feedbackId);
-    final before = await detail(feedbackId);
+    final revision = sessionNavigationGuard.revision;
+    final actor = await _session(revision);
+    final before = await _detail(feedbackId, actor: actor, revision: revision);
     final transitions = <String, Set<String>>{
       'open': {'triaged', 'rejected'},
       'triaged': {'in_progress', 'rejected'},
@@ -606,12 +639,11 @@ class FeedbackRemoteDataSource {
     final note = status == 'resolved'
         ? _body(resolutionNote ?? '', 10000, 'resolutionNote')
         : null;
-    final actor = await _session(sessionNavigationGuard.revision);
     if (!_admin(actor) || actor.clinicContextId != before.clinicId) {
       throw const FeedbackPreflightChanged();
     }
     return _write((approved, revision) async {
-      final fresh = await detail(feedbackId);
+      final fresh = await _detail(feedbackId, actor: approved, revision: revision);
       if (fresh.status != before.status || fresh.clinicId != before.clinicId) {
         throw const FeedbackPreflightChanged();
       }
@@ -632,13 +664,13 @@ class FeedbackRemoteDataSource {
       if (!_same(approved, after)) {
         throw const FeedbackSessionUnavailable();
       }
-      final confirmed = await detail(feedbackId);
+      final confirmed = await _detail(feedbackId, actor: approved, revision: revision);
       if (updated.status != status ||
           confirmed.status != status ||
           (note != null && confirmed.resolutionNote != note)) {
         throw const FormatException('Feedback status readback mismatch.');
       }
       return confirmed;
-    });
+    }, boundActor: actor, boundRevision: revision);
   }
 }

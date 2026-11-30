@@ -74,6 +74,7 @@ class AppointmentMutationRemoteDataSource {
   bool _sameSession(AuthTokenResponse first, AuthTokenResponse next) =>
       first.userId == next.userId &&
       first.clinicContextId == next.clinicContextId &&
+      first.tenantId == next.tenantId &&
       first.role.trim().toLowerCase() == next.role.trim().toLowerCase() &&
       first.accessToken == next.accessToken &&
       first.refreshToken == next.refreshToken;

@@ -16,6 +16,7 @@ AuthSessionState _ready({
   String role = 'DOCTOR',
   int? clinicId = 3,
   String token = 's04d-token',
+  String? tenant,
 }) => AuthSessionState.ready(
   AuthTokenResponse(
     accessToken: token,
@@ -23,6 +24,7 @@ AuthSessionState _ready({
     userId: 42,
     role: role,
     clinicContextId: clinicId,
+    tenantId: tenant,
   ),
 );
 
@@ -104,6 +106,33 @@ class _Rig {
 }
 
 void main() {
+  test('W5 appointment tenant changes before dispatch block POST', () async {
+    var loads = 0;
+    var hits = 0;
+    final rig = _Rig((_) async { hits++; return _ok(_row(status: 'confirmed')); },
+      loader: () async => _ready(tenant: ++loads == 1
+        ? '12345678-1234-1234-1234-123456789abc'
+        : '22345678-1234-1234-1234-123456789abc'));
+    addTearDown(rig.close);
+    expect((await rig.source.confirm(appointment: _record())).outcome,
+        AppointmentMutationOutcome.sessionUnavailable);
+    expect(hits, 0);
+  });
+  test('W5 appointment tenant changes after dispatch leave outcome uncertain', () async {
+    var tenant = '12345678-1234-1234-1234-123456789abc';
+    var hits = 0;
+    final rig = _Rig((_) async {
+      hits++;
+      tenant = '22345678-1234-1234-1234-123456789abc';
+      return _ok(_row(status: 'confirmed'));
+    }, loader: () async => _ready(tenant: tenant));
+    addTearDown(rig.close);
+    expect((await rig.source.confirm(appointment: _record())).outcome,
+        AppointmentMutationOutcome.reconciliationRequired);
+    expect((await rig.source.confirm(appointment: _record())).outcome,
+        AppointmentMutationOutcome.reconciliationRequired);
+    expect(hits, 1);
+  });
   test(
     'confirm only scheduled: authenticated one-shot POST and validated row',
     () async {

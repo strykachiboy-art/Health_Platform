@@ -59,6 +59,7 @@ FeedbackRemoteDataSource _source(
   SessionNavigationGuard guard, {
   String role = 'patient',
   int clinic = 3,
+  Future<AuthSessionState> Function()? loader,
 }) => FeedbackRemoteDataSource(
   apiClient: ApiClient(
     config: const BackendConfig(
@@ -67,7 +68,7 @@ FeedbackRemoteDataSource _source(
     ),
     client: client,
   ),
-  loadSession: () async => AuthSessionState.ready(
+  loadSession: loader ?? () async => AuthSessionState.ready(
     AuthTokenResponse(
       accessToken: 'feedback-token',
       refreshToken: 'refresh-token',
@@ -80,6 +81,78 @@ FeedbackRemoteDataSource _source(
 );
 
 void main() {
+  AuthSessionState actor(String tenant, {String role = 'admin'}) =>
+      AuthSessionState.ready(AuthTokenResponse(
+        accessToken: 'feedback-token', refreshToken: 'refresh-token',
+        userId: 42, role: role, clinicContextId: 3, tenantId: tenant,
+      ));
+  const a = '12345678-1234-1234-1234-123456789abc';
+  const b = '22345678-1234-1234-1234-123456789abc';
+  test('W5 feedback detail rejects tenant drift with unchanged bearer', () async {
+    var tenant = a;
+    final client = MockClient((_) async {
+      tenant = b;
+      return _success(_record());
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final source = _source(client, guard, loader: () async => actor(tenant));
+    await expectLater(source.detail(11), throwsA(isA<FeedbackSessionUnavailable>()));
+  });
+  test('W5 feedback comments cannot adopt a new tenant after parent read', () async {
+    var loads = 0;
+    var calls = 0;
+    final client = MockClient((_) async { calls++; return _success(_record()); });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final source = _source(client, guard, loader: () async => actor(++loads <= 3 ? a : b));
+    await expectLater(source.comments(11), throwsA(isA<FeedbackSessionUnavailable>()));
+    expect(calls, 1);
+  });
+  test('W5 feedback comment write cannot adopt a different tenant', () async {
+    var loads = 0;
+    var calls = 0;
+    final client = MockClient((_) async { calls++; return _success(_record()); });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final source = _source(client, guard, loader: () async => actor(++loads <= 3 ? a : b));
+    await expectLater(source.addComment(11, 'Additional details'), throwsA(isA<FeedbackSessionUnavailable>()));
+    expect(calls, 1);
+    expect(source.writeLocked, isFalse);
+  });
+  test('W5 feedback create cannot switch to super admin before POST', () async {
+    var loads = 0;
+    var calls = 0;
+    final client = MockClient((_) async { calls++; return _success(_record()); });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final source = _source(client, guard, loader: () async => actor(a, role: ++loads == 1 ? 'patient' : 'super_admin'));
+    await expectLater(source.create(type: 'bug_report', category: 'usability', subject: 'Issue with chart', message: 'The chart does not refresh.'), throwsA(isA<FeedbackSessionUnavailable>()));
+    expect(calls, 0);
+  });
+  test('W5 feedback status recheck cannot read or write as another tenant', () async {
+    var loads = 0;
+    var calls = 0;
+    final client = MockClient((_) async { calls++; return _success(_record()); });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final source = _source(client, guard, loader: () async => actor(++loads <= 4 ? a : b));
+    await expectLater(source.changeStatus(11, status: 'triaged'), throwsA(isA<FeedbackOutcomeUnconfirmed>()));
+    expect(calls, 1);
+    expect(source.outcomeUnconfirmed, isTrue);
+  });
+  test('W5 feedback comments reject duplicate record identities', () async {
+    final client = MockClient((r) async => r.url.path.endsWith('/comments') ? _page([_comment(), _comment()]) : _success(_record()));
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    await expectLater(_source(client, guard).comments(11), throwsFormatException);
+  });
   test('server-authorized feedback list, bearer and pagination', () async {
     final client = MockClient((req) async {
       expect(req.method, 'GET');
