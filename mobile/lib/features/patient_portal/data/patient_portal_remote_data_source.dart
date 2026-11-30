@@ -48,7 +48,32 @@ class BackendPatientPortalDataSource
 
   final DashboardRemoteDataSource dashboard;
 
-  Future<AuthTokenResponse> _session() async {
+  // Bind every request to the same authorized guard revision, including all
+  // five requests in a dashboard load. Never reacquire a different actor
+  // between sections. The server still owns enrollment and clinic scope.
+  bool _current(int revision) {
+    final guard = dashboard.sessionNavigationGuard;
+    return guard != null && guard.canAccessProtectedRoutes &&
+        guard.revision == revision;
+  }
+
+  int _revision() {
+    final revision = dashboard.sessionNavigationGuard?.revision;
+    if (revision == null || !_current(revision)) {
+      throw const DashboardSessionMismatchException();
+    }
+    return revision;
+  }
+
+  bool _same(AuthTokenResponse a, AuthTokenResponse b) =>
+      a.userId == b.userId && a.role == b.role &&
+      a.accessToken == b.accessToken && a.refreshToken == b.refreshToken &&
+      a.clinicContextId == b.clinicContextId && a.tenantId == b.tenantId;
+
+  Future<AuthTokenResponse> _session(int revision) async {
+    if (!_current(revision)) {
+      throw const DashboardSessionMismatchException();
+    }
     final state = await dashboard.loadSession();
     final session = state.session;
     if (state.disposition != AuthSessionDisposition.ready ||
@@ -57,7 +82,8 @@ class BackendPatientPortalDataSource
         session.userId <= 0 ||
         (session.clinicContextId != null && session.clinicContextId! <= 0) ||
         session.accessToken.isEmpty ||
-        dashboard.sessionNavigationGuard?.canAccessProtectedRoutes == false) {
+        session.accessToken.trim() != session.accessToken ||
+        !_current(revision)) {
       throw const DashboardSessionMismatchException();
     }
     return session;
@@ -67,9 +93,14 @@ class BackendPatientPortalDataSource
     String endpoint, {
     Map<String, dynamic>? body,
     String? key,
+    AuthTokenResponse? bound,
+    int? boundRevision,
   }) async {
-    final revision = dashboard.sessionNavigationGuard?.revision;
-    final before = await _session();
+    final revision = boundRevision ?? _revision();
+    final before = await _session(revision);
+    if ((bound != null && !_same(bound, before)) || !_current(revision)) {
+      throw const DashboardSessionMismatchException();
+    }
     final response = body == null
         ? await dashboard.apiClient.getJson(
             'api/v1/patient-portal/$endpoint',
@@ -81,21 +112,22 @@ class BackendPatientPortalDataSource
             body: body,
             idempotencyKey: key,
           );
-    final after = await _session();
-    if (revision != dashboard.sessionNavigationGuard?.revision ||
-        before.userId != after.userId ||
-        before.role != after.role ||
-        before.accessToken != after.accessToken ||
-        before.clinicContextId != after.clinicContextId ||
-        before.tenantId != after.tenantId) {
+    final after = await _session(revision);
+    if (!_same(before, after) || !_current(revision)) {
       throw const DashboardSessionMismatchException();
     }
-    if (response['success'] != true ||
+    if (response['success'] != true || response['error'] != null ||
         response['data'] is! Map<String, dynamic>) {
       throw const FormatException('Patient response is invalid.');
     }
     return response['data'] as Map<String, dynamic>;
   }
+
+  static bool _validId(Object? value) =>
+      value is int && value > 0 && value <= 2147483647;
+
+  static bool _validKey(String value) =>
+      RegExp(r'^[A-Za-z0-9_-]{16,128}$').hasMatch(value);
 
   List<Map<String, dynamic>> _items(Map<String, dynamic> data) {
     final raw = data['items'];
@@ -103,8 +135,10 @@ class BackendPatientPortalDataSource
       throw const FormatException('Patient result list is invalid.');
     }
     final items = <Map<String, dynamic>>[];
+    final ids = <int>{};
     for (final row in raw) {
-      if (row is! Map<String, dynamic>) {
+      if (row is! Map<String, dynamic> || !_validId(row['id']) ||
+          !ids.add(row['id'] as int)) {
         throw const FormatException('Patient result row is invalid.');
       }
       items.add(Map<String, dynamic>.unmodifiable(row));
@@ -114,18 +148,17 @@ class BackendPatientPortalDataSource
 
   @override
   Future<PatientPortalView> load() async {
-    final revision = dashboard.sessionNavigationGuard?.revision;
-    final before = await _session();
-    final me = await _request('me');
-    final clinicians = await _request('clinicians');
-    final appointments = await _request('appointments');
-    final prescriptions = await _request('prescriptions');
-    final invoices = await _request('invoices');
-    final after = await _session();
-    if (revision != dashboard.sessionNavigationGuard?.revision ||
-        before.userId != after.userId ||
-        before.accessToken != after.accessToken ||
-        before.clinicContextId != after.clinicContextId) {
+    final revision = _revision();
+    final before = await _session(revision);
+    Future<Map<String, dynamic>> read(String endpoint) =>
+        _request(endpoint, bound: before, boundRevision: revision);
+    final me = await read('me');
+    final clinicians = await read('clinicians');
+    final appointments = await read('appointments');
+    final prescriptions = await read('prescriptions');
+    final invoices = await read('invoices');
+    final after = await _session(revision);
+    if (!_same(before, after) || !_current(revision)) {
       throw const DashboardSessionMismatchException();
     }
     final first = me['first_name'];
@@ -152,7 +185,8 @@ class BackendPatientPortalDataSource
     required String appointmentType,
     required String idempotencyKey,
   }) async {
-    if (staffId <= 0 ||
+    if (!_validId(staffId) ||
+        !_validKey(idempotencyKey) ||
         !startUtc.isUtc ||
         !const {
           'in_person',
@@ -173,42 +207,51 @@ class BackendPatientPortalDataSource
       },
       key: idempotencyKey,
     );
-    if (result['id'] is! int || result['status'] != 'scheduled') {
+    if (!_validId(result['id']) || result['status'] != 'scheduled' ||
+        result['staff_id'] != staffId ||
+        result['appointment_type'] != appointmentType) {
       throw const FormatException(
         'Booking result was not confirmed by the backend.',
       );
     }
   }
 
-  @override
-  Future<Map<String, dynamic>> prescriptionDetail(int id) {
-    if (id <= 0) {
+  Future<Map<String, dynamic>> _detail(String collection, int id) async {
+    if (!_validId(id)) {
       throw ArgumentError.value(id, 'id');
     }
-    return _request('prescriptions/$id');
+    final result = await _request('$collection/$id');
+    if (!_validId(result['id']) || result['id'] != id) {
+      throw const FormatException('Patient record identity mismatch.');
+    }
+    return result;
   }
 
   @override
-  Future<Map<String, dynamic>> invoiceDetail(int id) {
-    if (id <= 0) {
-      throw ArgumentError.value(id, 'id');
-    }
-    return _request('invoices/$id');
-  }
+  Future<Map<String, dynamic>> prescriptionDetail(int id) =>
+      _detail('prescriptions', id);
 
   @override
-  Future<Map<String, dynamic>> checkout(int invoiceId, String idempotencyKey) {
-    if (invoiceId <= 0) {
+  Future<Map<String, dynamic>> invoiceDetail(int id) =>
+      _detail('invoices', id);
+
+  @override
+  Future<Map<String, dynamic>> checkout(int invoiceId, String idempotencyKey) async {
+    if (!_validId(invoiceId)) {
       throw ArgumentError.value(invoiceId, 'invoiceId');
     }
-    if (!RegExp(r'^[A-Za-z0-9_-]{16,128}$').hasMatch(idempotencyKey)) {
+    if (!_validKey(idempotencyKey)) {
       throw ArgumentError.value(idempotencyKey, 'idempotencyKey');
     }
-    return _request(
+    final result = await _request(
       'invoices/$invoiceId/checkout',
       body: {'gateway': 'paystack'},
       key: idempotencyKey,
     );
+    if (!_validId(result['payment_id'])) {
+      throw const FormatException('Checkout receipt is invalid.');
+    }
+    return result;
   }
 
   @override
@@ -217,7 +260,7 @@ class BackendPatientPortalDataSource
 
   @override
   Future<List<Map<String, dynamic>>> careMessages(int conversationId) async {
-    if (conversationId <= 0) {
+    if (!_validId(conversationId)) {
       throw ArgumentError.value(conversationId, 'conversationId');
     }
     return _items(await _request('conversations/$conversationId/messages'));
@@ -225,7 +268,7 @@ class BackendPatientPortalDataSource
 
   @override
   Future<void> sendCareMessage(int conversationId, String content) async {
-    if (conversationId <= 0 ||
+    if (!_validId(conversationId) ||
         content.trim().isEmpty ||
         content.length > 2000) {
       throw const FormatException('Invalid care message');
@@ -234,21 +277,23 @@ class BackendPatientPortalDataSource
       'conversations/$conversationId/messages',
       body: {'content': content.trim()},
     );
-    if (result['id'] is! int || result['status'] is! String) {
+    if (!_validId(result['id']) || result['status'] is! String ||
+        (result['status'] as String).isEmpty) {
       throw const FormatException('Care message acknowledgement invalid');
     }
   }
 
   @override
   Future<void> cancel(int appointmentId) async {
-    if (appointmentId <= 0) {
+    if (!_validId(appointmentId)) {
       throw const FormatException('Appointment selection is invalid.');
     }
     final result = await _request(
       'appointments/$appointmentId/cancel',
       body: {'cancellation_reason': 'Cancelled by patient through portal'},
     );
-    if (result['id'] != appointmentId || result['status'] != 'cancelled') {
+    if (!_validId(result['id']) || result['id'] != appointmentId ||
+        result['status'] != 'cancelled') {
       throw const FormatException('Cancellation outcome was not confirmed.');
     }
   }
