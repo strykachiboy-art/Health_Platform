@@ -47,6 +47,7 @@ class SaWorkspaceRemote {
     this.adminMode = false,
     this.doctorMode = false,
     this.accountantMode = false,
+    this.pharmacistMode = false,
     this.branchConfigurationStaged = false,
   });
   final ApiClient apiClient;
@@ -57,6 +58,7 @@ class SaWorkspaceRemote {
   final bool adminMode;
   final bool doctorMode;
   final bool accountantMode;
+  final bool pharmacistMode;
   final bool branchConfigurationStaged;
 
   static const adminOperations = <SaOperation>{
@@ -188,11 +190,34 @@ class SaWorkspaceRemote {
     SaOperation.payrollGenerate,
   };
 
+  static const pharmacistOperations = <SaOperation>{
+    SaOperation.adminLowStock,
+    SaOperation.adminSuppliers,
+    SaOperation.adminSupplierDetail,
+    SaOperation.adminSupplierCreate,
+    SaOperation.adminBatches,
+    SaOperation.adminBatchDetail,
+    SaOperation.adminBatchCreate,
+    SaOperation.adminBatchUpdate,
+    SaOperation.adminExpiringBatches,
+    SaOperation.adminStockMovements,
+    SaOperation.adminStockMovement,
+    SaOperation.adminTransfers,
+    SaOperation.adminTransferDetail,
+    SaOperation.adminTransferCreate,
+    SaOperation.adminTransferApprove,
+    SaOperation.adminTransferComplete,
+    SaOperation.adminTransferCancel,
+  };
+
   bool get _modeConflict =>
       (adminMode && doctorMode) ||
-      (accountantMode && (adminMode || doctorMode));
+      (accountantMode && (adminMode || doctorMode)) ||
+      (pharmacistMode && (adminMode || doctorMode || accountantMode));
 
-  String get requiredRole => accountantMode
+  String get requiredRole => pharmacistMode
+      ? 'pharmacist'
+      : accountantMode
       ? 'accountant'
       : doctorMode
       ? 'doctor'
@@ -203,7 +228,9 @@ class SaWorkspaceRemote {
   bool allows(SaSession s, SaOperation op) =>
       !_modeConflict &&
       s.actor.role.trim().toLowerCase() == requiredRole &&
-      (accountantMode
+      (pharmacistMode
+          ? pharmacistOperations.contains(op) && (!op.writes || staging)
+          : accountantMode
           ? accountantOperations.contains(op)
           : doctorMode
           ? doctorOperations.contains(op) && !op.releaseHeld
@@ -225,7 +252,7 @@ class SaWorkspaceRemote {
         a == null ||
         a.role.trim().toLowerCase() != requiredRole ||
         _modeConflict ||
-        ((adminMode || doctorMode || accountantMode) &&
+        ((adminMode || doctorMode || accountantMode || pharmacistMode) &&
             ((a.clinicContextId ?? 0) <= 0 ||
                 !RegExp(
                   r'^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$',
@@ -522,7 +549,7 @@ class SaWorkspaceRemote {
     Map<String, String> fields,
   ) async {
     if (op.writes) throw const SaUnavailable();
-    if (accountantMode) {
+    if (accountantMode || pharmacistMode) {
       await _check(s, op);
     }
     if (doctorMode) {
@@ -768,7 +795,7 @@ class SaWorkspaceRemote {
     Map<String, String> fields,
   ) async {
     if (!op.writes) throw const SaUnavailable();
-    if (doctorMode || accountantMode) {
+    if (doctorMode || accountantMode || pharmacistMode) {
       await _check(s, op);
     }
     final q = op.prepare(fields);

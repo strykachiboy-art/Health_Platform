@@ -1905,6 +1905,9 @@ SaWorkspaceRemote _source(
   bool admin = true,
   bool staging = true,
   bool doctor = false,
+  bool pharmacist = false,
+  int? clinic = 7,
+  String? tenant = _tenant,
   String role = 'admin',
 }) => SaWorkspaceRemote(
   apiClient: ApiClient(
@@ -1920,14 +1923,15 @@ SaWorkspaceRemote _source(
       refreshToken: 'refresh',
       userId: 41,
       role: role,
-      clinicContextId: 7,
-      tenantId: _tenant,
+      clinicContextId: clinic,
+      tenantId: tenant,
     ),
   ),
   guard: guard,
   gate: Wd09cfOneShotGate(),
   adminMode: admin,
   doctorMode: doctor,
+  pharmacistMode: pharmacist,
   staging: staging,
 );
 http.Response _reply(Map<String, dynamic> raw) => http.Response(
@@ -1937,6 +1941,152 @@ http.Response _reply(Map<String, dynamic> raw) => http.Response(
 );
 
 void main() {
+  const pharmacistExpected = <SaOperation>{
+    SaOperation.adminLowStock,
+    SaOperation.adminSuppliers,
+    SaOperation.adminSupplierDetail,
+    SaOperation.adminSupplierCreate,
+    SaOperation.adminBatches,
+    SaOperation.adminBatchDetail,
+    SaOperation.adminBatchCreate,
+    SaOperation.adminBatchUpdate,
+    SaOperation.adminExpiringBatches,
+    SaOperation.adminStockMovements,
+    SaOperation.adminStockMovement,
+    SaOperation.adminTransfers,
+    SaOperation.adminTransferDetail,
+    SaOperation.adminTransferCreate,
+    SaOperation.adminTransferApprove,
+    SaOperation.adminTransferComplete,
+    SaOperation.adminTransferCancel,
+  };
+  for (final op in pharmacistExpected) {
+    test('pharmacist inventory contract ${op.name}', () async {
+      final c = _cases[op]!;
+      var finalCalls = 0;
+      var preReads = 0;
+      final client = MockClient((r) async {
+        expect(r.headers['authorization'], 'Bearer token');
+        final path = r.url.path + (r.url.hasQuery ? '?${r.url.query}' : '');
+        if (r.method == c.verb && path == c.path) {
+          finalCalls++;
+          if (c.verb == 'GET') {
+            expect(r.body, isEmpty);
+          } else {
+            expect(jsonDecode(r.body), c.body);
+          }
+          return _reply(c.response);
+        }
+        expect(r.method, 'GET');
+        expect(c.reads.containsKey(path), isTrue, reason: path);
+        preReads++;
+        return _reply(c.reads[path]!);
+      });
+      addTearDown(client.close);
+      final guard = SessionNavigationGuard()..markSessionAvailable();
+      addTearDown(guard.dispose);
+      final source = _source(client, guard, admin: false,
+          pharmacist: true, role: 'pharmacist');
+      final actor = await source.session();
+      expect(source.allows(actor, op), isTrue);
+      final SaResult result;
+      if (op.writes) {
+        final review = await source.review(actor, op, c.fields);
+        expect(finalCalls, 0);
+        expect(preReads, c.reads.length);
+        result = await source.submit(review);
+        expect(preReads, 2 * c.reads.length);
+        await expectLater(source.submit(review),
+            throwsA(isA<Wd09cfAlreadyAttempted>()));
+      } else {
+        result = await source.read(actor, op, c.fields);
+        expect(preReads, 0);
+      }
+      expect(finalCalls, 1);
+      expect(result.rows, hasLength(1));
+    });
+  }
+  test('pharmacist exact inventory allowlist and all writes staged', () async {
+    var calls = 0;
+    final client = MockClient((_) async {
+      calls++;
+      throw StateError('Unexpected HTTP');
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    for (final staging in [false, true]) {
+      final source = _source(client, guard, admin: false, pharmacist: true,
+          role: 'pharmacist', staging: staging);
+      final actor = await source.session();
+      final expected = pharmacistExpected.where((op) => staging || !op.writes).toSet();
+      expect(SaOperation.values.where((op) => source.allows(actor, op)).toSet(), expected);
+      for (final op in SaOperation.values.where((op) => !expected.contains(op))) {
+        await expectLater(op.writes ? source.review(actor, op, {}) : source.read(actor, op, {}),
+            throwsA(isA<SaUnavailable>()));
+      }
+    }
+    expect(calls, 0);
+  });
+  test('pharmacist rejects foreign roles missing scope and mixed modes', () async {
+    final client = MockClient((_) async => throw StateError('Unexpected HTTP'));
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    for (final role in ['admin', 'super_admin', 'doctor', 'nurse', 'accountant', 'patient', 'lab_technician', 'receptionist', 'driver', 'paramedic', 'emt', 'ambulance_dispatcher', 'ambulance_coordinator', 'other']) {
+      await expectLater(_source(client, guard, admin: false, pharmacist: true, role: role).session(), throwsA(isA<SaUnavailable>()));
+    }
+    for (final source in [
+      _source(client, guard, admin: false, pharmacist: true, role: 'pharmacist', clinic: null),
+      _source(client, guard, admin: false, pharmacist: true, role: 'pharmacist', tenant: null),
+      _source(client, guard, admin: true, pharmacist: true, role: 'pharmacist'),
+      _source(client, guard, admin: false, doctor: true, pharmacist: true, role: 'pharmacist'),
+    ]) {
+      await expectLater(source.session(), throwsA(isA<SaUnavailable>()));
+    }
+  });
+  test('pharmacist late inventory response is discarded', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final c = _cases[SaOperation.adminLowStock]!;
+    var calls = 0;
+    final client = MockClient((_) async {
+      calls++;
+      guard.invalidate();
+      return _reply(c.response);
+    });
+    addTearDown(client.close);
+    final source = _source(client, guard, admin: false, pharmacist: true, role: 'pharmacist', staging: false);
+    final actor = await source.session();
+    await expectLater(source.read(actor, SaOperation.adminLowStock, c.fields), throwsA(isA<SaUnavailable>()));
+    expect(calls, 1);
+  });
+  test('pharmacist foreign transfer receipt is rejected and never replayed', () async {
+    final c = _cases[SaOperation.adminTransferApprove]!;
+    var writes = 0;
+    final client = MockClient((r) async {
+      final path = r.url.path + (r.url.hasQuery ? '?${r.url.query}' : '');
+      if (r.method == 'POST') {
+        writes++;
+        expect(path, c.path);
+        final row = Map<String, dynamic>.of(c.response['data'] as Map<String, dynamic>);
+        row['source_clinic_id'] = 999;
+        return _reply({...c.response, 'data': row});
+      }
+      expect(r.method, 'GET');
+      return _reply(c.reads[path]!);
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final source = _source(client, guard, admin: false, pharmacist: true, role: 'pharmacist');
+    final actor = await source.session();
+    final review = await source.review(actor, SaOperation.adminTransferApprove, c.fields);
+    expect(writes, 0);
+    await expectLater(source.submit(review), throwsFormatException);
+    await expectLater(source.submit(review), throwsA(isA<Wd09cfAlreadyAttempted>()));
+    expect(writes, 1);
+  });
   const doctorExtended = <SaOperation>{
     SaOperation.adminClinics,
     SaOperation.adminClinicDetail,

@@ -101,7 +101,9 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       if (!mounted || g != _generation || !widget.source.current(s)) return;
       setState(() {
         _session = s;
-        _operation = widget.source.accountantMode
+        _operation = widget.source.pharmacistMode
+            ? SaOperation.adminLowStock
+            : widget.source.accountantMode
             ? SaOperation.payroll
             : (widget.source.adminMode || widget.source.doctorMode)
             ? SaOperation.staffMemberships
@@ -112,7 +114,9 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       if (mounted && g == _generation) {
         setState(() {
           _busy = false;
-          _error = widget.source.accountantMode
+          _error = widget.source.pharmacistMode
+              ? 'An authorized clinic Pharmacist session is required.'
+              : widget.source.accountantMode
               ? 'An authorized clinic Accountant session is required.'
               : widget.source.doctorMode
               ? 'An authorized Doctor session is required.'
@@ -134,7 +138,9 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     });
   }
 
-  String get _workspaceTitle => widget.source.accountantMode
+  String get _workspaceTitle => widget.source.pharmacistMode
+      ? 'Pharmacist hospital inventory'
+      : widget.source.accountantMode
       ? 'Accountant payroll and asset records'
       : widget.source.doctorMode
       ? 'Doctor clinic resources and personal records'
@@ -356,6 +362,10 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
           const Text(
             'Online only. Flask authorizes every request. Use existing directories and list operations for identifiers; confirm server records before changes.',
           ),
+          if (widget.source.pharmacistMode)
+            const Text(
+              'Hospital inventory only. Drug dispensing remains in its own workspace. New inventory writes require approved native debug staging; supplier editing and activation remain Admin-only.',
+            ),
           if (widget.source.accountantMode)
             const Text(
               'Only payroll records and authorized asset activity are offered. Payroll batch generation remains release-held; legacy currency annotation is Admin-only.',

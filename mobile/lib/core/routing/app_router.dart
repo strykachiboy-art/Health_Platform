@@ -1729,6 +1729,35 @@ GoRouter createAppRouter({
               );
             },
           ),
+          // Pharmacist inventory only; no Admin or platform authority.
+          GoRoute(
+            path: '/administration/pharmacist-inventory-workspace',
+            name: 'pharmacist-inventory-workspace',
+            builder: (context, state) {
+              final guard = sessionNavigationGuard;
+              final dashboard = dashboardDataSource;
+              if (guard == null ||
+                  dashboard == null ||
+                  !guard.canAccessProtectedRoutes ||
+                  !identical(dashboard.sessionNavigationGuard, guard)) {
+                return const Scaffold(
+                  body: Center(child: Text('Inventory workspace unavailable.')),
+                );
+              }
+              return SaWorkspaceScreen(
+                source: SaWorkspaceRemote(
+                  apiClient: dashboard.apiClient,
+                  loadSession: dashboard.loadSession,
+                  guard: guard,
+                  gate: wd09cfOneShotGate,
+                  pharmacistMode: true,
+                  staging: kDebugMode && !kIsWeb && const bool.fromEnvironment(
+                    'CSP_PHARMACIST_INVENTORY_STAGED',
+                  ),
+                ),
+              );
+            },
+          ),
           // Doctor-specific allowlist; never open the Admin workspace.
           GoRoute(
             path: '/administration/doctor-workspace',

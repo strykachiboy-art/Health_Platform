@@ -31,6 +31,15 @@ List<String> _ids(String role, {int? clinic = 7}) => wd05AdministrationLinks(
 ).map((item) => item.id).toList();
 
 void main() {
+  test('Pharmacist inventory workspace navigation is selected clinic only', () {
+    for (final role in ['super_admin', 'admin', 'doctor', 'nurse', 'pharmacist', 'lab_technician', 'receptionist', 'accountant', 'patient', 'paramedic', 'emt', 'driver', 'ambulance_dispatcher', 'ambulance_coordinator', 'other']) {
+      for (final clinic in <int?>[null, 0, -1, 7]) {
+        final links = wd05AdministrationLinks(role: role, clinicContextId: clinic);
+        expect(links.where((link) => link.path == '/administration/pharmacist-inventory-workspace'),
+            hasLength(role == 'pharmacist' && clinic == 7 ? 1 : 0));
+      }
+    }
+  });
   test('Doctor-only shared workspace navigation requires a clinic', () {
     const roles = <String>['super_admin', 'admin', 'doctor', 'nurse',
       'pharmacist', 'lab_technician', 'receptionist', 'accountant', 'patient',

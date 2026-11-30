@@ -207,6 +207,17 @@ List<Wd05AdministrationLink> wd05AdministrationLinks({
       ),
     );
   }
+  if (normalized == 'pharmacist') {
+    links.add(
+      const Wd05AdministrationLink(
+        id: 'pharmacist_inventory_workspace',
+        title: 'Hospital inventory operations',
+        path: '/administration/pharmacist-inventory-workspace',
+        description: 'Authorized inventory suppliers, batches, movements and transfers',
+        icon: Icons.inventory_2_outlined,
+      ),
+    );
+  }
   if (normalized == 'admin' || normalized == 'pharmacist') {
     links.addAll(const <Wd05AdministrationLink>[
       Wd05AdministrationLink(
