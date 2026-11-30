@@ -320,6 +320,72 @@ class AuthSessionCoordinator {
     return AuthSessionState.ready(replacement);
   }
 
+  /// Uses the existing exclusive context-transition slot. Mark the saved
+  /// token pair pending before sending credentials. On ambiguity retain the
+  /// pending marker; on a verified receipt clear only the local auth record.
+  Future<AuthSessionState> changePassword({
+    required AuthTokenResponse expected,
+    required String currentPassword,
+    required String newPassword,
+    required String confirmPassword,
+    required bool Function() active,
+  }) {
+    if (!AuthRemoteDataSource.validPasswordChange(
+          currentPassword, newPassword, confirmPassword) ||
+        !active() || _logoutRequested || _logoutInFlight != null ||
+        _refreshInFlight != null || _clinicContextInFlight != null ||
+        _sessionEstablishmentInFlight ||
+        _authenticationRejectionInvalidationInFlight != null) {
+      return Future.value(const AuthSessionState.recoveryRequired());
+    }
+    final generation = ++_sessionTransitionGeneration;
+    late final Future<AuthSessionState> operation;
+    operation = _changeStoredPassword(
+      expected, currentPassword, newPassword, confirmPassword, active,
+      generation,
+    ).whenComplete(() {
+      if (identical(_clinicContextInFlight, operation)) {
+        _clinicContextInFlight = null;
+      }
+    });
+    _clinicContextInFlight = operation;
+    return operation;
+  }
+
+  Future<AuthSessionState> _changeStoredPassword(
+    AuthTokenResponse expected, String current, String next, String confirm,
+    bool Function() active, int generation,
+  ) async {
+    try {
+      final stored = await _sessionStore.readRecord();
+      final actor = stored?.session;
+      if (stored == null || stored.refreshPending || actor == null ||
+          actor.userId != expected.userId || actor.role != expected.role ||
+          actor.tenantId != expected.tenantId ||
+          actor.clinicContextId != expected.clinicContextId ||
+          actor.accessToken != expected.accessToken ||
+          actor.refreshToken != expected.refreshToken ||
+          !active() || _logoutRequested ||
+          generation != _sessionTransitionGeneration) {
+        return const AuthSessionState.recoveryRequired();
+      }
+      await _sessionStore.save(actor, refreshPending: true);
+      if (!active() || _logoutRequested ||
+          generation != _sessionTransitionGeneration) {
+        return const AuthSessionState.recoveryRequired();
+      }
+      await _remoteDataSource.changePassword(
+        accessToken: actor.accessToken, currentPassword: current,
+        newPassword: next, confirmPassword: confirm,
+      );
+      await _sessionStore.clear();
+      return const AuthSessionState.signedOut();
+    } on Object {
+      // Never attach raw transport errors or password values to UI state.
+      return const AuthSessionState.recoveryRequired();
+    }
+  }
+
   /// GAP-B membership-authorized hospital/clinic context transitions.
   /// Reuses the same single-flight transition as legacy super-admin switching.
   Future<AuthSessionState> changeTenantContext({

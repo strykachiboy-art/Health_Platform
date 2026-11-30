@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
+import 'package:clinic_system_pro/features/auth/data/auth_remote_data_source.dart';
 import 'package:clinic_system_pro/features/devices/data/device_registration_remote_data_source.dart';
 
 /// P24F: one current-session sign-out surface. It never claims that changing
@@ -18,6 +19,7 @@ class SessionSecurityScreen extends StatefulWidget {
     required this.performSignOut,
     this.deviceManagementConfigured = false,
     this.mfaEnrollmentConfigured = false,
+    this.performPasswordChange,
   });
 
   final Future<AuthSessionState> Function() loadSession;
@@ -25,6 +27,8 @@ class SessionSecurityScreen extends StatefulWidget {
   final Future<AuthLogoutResult> Function() performSignOut;
   final bool deviceManagementConfigured;
   final bool mfaEnrollmentConfigured;
+  final Future<AuthSessionState> Function(int, int, String, String, String)?
+      performPasswordChange;
 
   @override
   State<SessionSecurityScreen> createState() => _SessionSecurityScreenState();
@@ -39,6 +43,17 @@ class _SessionSecurityScreenState extends State<SessionSecurityScreen> {
   String? _message;
   bool _loading = true;
   bool _busy = false;
+  bool _showPasswordChange = false;
+  final _currentPassword = TextEditingController();
+  final _newPassword = TextEditingController();
+  final _confirmPassword = TextEditingController();
+
+  void _clearPasswords() {
+    _currentPassword.clear();
+    _newPassword.clear();
+    _confirmPassword.clear();
+    _showPasswordChange = false;
+  }
 
   @override
   void initState() {
@@ -51,10 +66,14 @@ class _SessionSecurityScreenState extends State<SessionSecurityScreen> {
   void dispose() {
     widget.sessionNavigationGuard.removeListener(_sessionChanged);
     _generation++;
+    _currentPassword.dispose();
+    _newPassword.dispose();
+    _confirmPassword.dispose();
     super.dispose();
   }
 
   void _clear() {
+    _clearPasswords();
     _userId = null;
     _clinicContextId = null;
     _sessionRevision = null;
@@ -225,6 +244,52 @@ class _SessionSecurityScreenState extends State<SessionSecurityScreen> {
     }
   }
 
+  Future<void> _changePassword() async {
+    final action = widget.performPasswordChange;
+    final user = _userId;
+    final revision = _sessionRevision;
+    if (_busy || _loading || action == null || user == null || revision == null) {
+      return;
+    }
+    final current = _currentPassword.text;
+    final next = _newPassword.text;
+    final confirm = _confirmPassword.text;
+    if (!AuthRemoteDataSource.validPasswordChange(current, next, confirm)) {
+      setState(() => _message = 'Enter the current password and matching, different new passwords (8–128 characters).');
+      return;
+    }
+    final generation = ++_generation;
+    setState(() {
+      _busy = true;
+      _clearPasswords();
+      _message = null;
+    });
+    if (!await _stillSameSession()) {
+      if (generation == _generation) {
+        _unavailable();
+      }
+      return;
+    }
+    if (!_current(generation, revision)) {
+      return;
+    }
+    try {
+      await action(user, revision, current, next, confirm);
+    } on Object {
+      // Do not expose exceptions containing credentials or server content.
+    }
+    if (_current(generation, revision)) {
+      _unavailable();
+    }
+  }
+
+  Widget _passwordField(TextEditingController controller, String label) =>
+      TextField(
+        controller: controller, obscureText: true, autocorrect: false,
+        enableSuggestions: false, enabled: !_busy, maxLength: 128,
+        decoration: InputDecoration(labelText: label),
+      );
+
   @override
   Widget build(BuildContext context) {
     final active =
@@ -274,6 +339,31 @@ class _SessionSecurityScreenState extends State<SessionSecurityScreen> {
                 'it, move it to another account, or authorize its replay.',
                 key: ValueKey('p24f-queue-ownership'),
               ),
+              if (widget.performPasswordChange != null) ...[
+                const SizedBox(height: 16),
+                OutlinedButton(
+                  key: const ValueKey('w3-open-password-change'),
+                  onPressed: _busy ? null : () => setState(() {
+                    if (_showPasswordChange) {
+                      _clearPasswords();
+                    } else {
+                      _showPasswordChange = true;
+                    }
+                  }),
+                  child: Text(_showPasswordChange ? 'Cancel password change' : 'Change password'),
+                ),
+                if (_showPasswordChange) ...[
+                  const Text('For password-based accounts. The server checks the current password. A submitted change locks this session even if the response is uncertain. Sign in again or use account recovery; no automatic retry.'),
+                  _passwordField(_currentPassword, 'Current password'),
+                  _passwordField(_newPassword, 'New password'),
+                  _passwordField(_confirmPassword, 'Confirm new password'),
+                  FilledButton(
+                    key: const ValueKey('w3-confirm-password-change'),
+                    onPressed: _busy ? null : _changePassword,
+                    child: const Text('Change password and require sign-in'),
+                  ),
+                ],
+              ],
               if (_role == 'super_admin' && widget.mfaEnrollmentConfigured) ...[
                 const SizedBox(height: 16),
                 OutlinedButton.icon(

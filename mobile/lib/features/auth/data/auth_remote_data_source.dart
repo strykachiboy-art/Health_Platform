@@ -168,6 +168,38 @@ class AuthRemoteDataSource {
     return AuthTokenResponse.fromEnvelope(response);
   }
 
+  static bool validPasswordChange(String current, String next, String confirm) =>
+      current.isNotEmpty && current.runes.length <= 128 &&
+      next.runes.length >= 8 && next.runes.length <= 128 &&
+      next.trim().isNotEmpty && next == confirm && current != next;
+
+  /// Single authenticated request. No automatic retry or credential storage.
+  Future<void> changePassword({
+    required String accessToken,
+    required String currentPassword,
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    if (accessToken.isEmpty || accessToken.trim() != accessToken ||
+        !validPasswordChange(currentPassword, newPassword, confirmPassword)) {
+      throw ArgumentError('Valid current and matching new passwords required.');
+    }
+    final response = await _apiClient.postJson(
+      'api/v1/auth/change-password',
+      bearerToken: accessToken,
+      body: {
+        'current_password': currentPassword,
+        'new_password': newPassword,
+        'confirm_password': confirmPassword,
+      },
+    );
+    final data = response['data'];
+    if (response['success'] != true || data is! Map<String, dynamic> ||
+        data['reauthentication_required'] != true) {
+      throw const FormatException('Password change not confirmed.');
+    }
+  }
+
   static const String _passwordResetRequestPath =
       'api/v1/auth/password-reset/request';
   static const String _passwordResetConfirmPath =

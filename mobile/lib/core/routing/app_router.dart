@@ -1145,6 +1145,10 @@ GoRouter createAppRouter({
                 performSignOut: signOut.signOut,
                 deviceManagementConfigured: managementSource != null,
                 mfaEnrollmentConfigured: authRemoteDataSource != null,
+                performPasswordChange: authRemoteDataSource != null &&
+                        identical(signOut.sessionNavigationGuard, guard)
+                    ? signOut.changePassword
+                    : null,
               );
             },
           ),

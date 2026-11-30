@@ -298,11 +298,13 @@ class ApiClient {
         response = await _client
             .get(uri, headers: headers)
             .timeout(requestTimeout);
-      } else if (method == 'POST' && normalizedAdditionalHeaders.isNotEmpty) {
+      } else if (method == 'POST' &&
+          (normalizedAdditionalHeaders.isNotEmpty ||
+              path == 'api/v1/auth/change-password')) {
         final request = http.Request('POST', uri)
           ..followRedirects = false
           ..headers.addAll(headers)
-          ..body = jsonEncode(body);
+          ..bodyBytes = utf8.encode(jsonEncode(body));
         response = await _client.send(request)
             .then(http.Response.fromStream).timeout(requestTimeout);
       } else if (method == 'POST') {
