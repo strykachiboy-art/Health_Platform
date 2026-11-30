@@ -9,6 +9,7 @@ import '../data/chat_collaboration_discovery.dart';
 import '../../ambulance/presentation/ambulance_call_workspace.dart';
 import '../data/clinic_chat_read_remote_data_source.dart';
 import 'chat_f_live_room.dart';
+import 'chat_meeting_workspace.dart';
 import 'chat_f_screen_protection.dart';
 import 'clinic_chat_text_conversation_screen.dart';
 
@@ -513,6 +514,37 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
     maxLength: max,
     decoration: InputDecoration(labelText: label),
   );
+  Widget _meetingManagement(Map<String, dynamic> row) => OutlinedButton(
+    onPressed: _canAct ? () async {
+      if (!await ChatFScreenProtection.verified()) {
+        return;
+      }
+      if (!mounted || !_canAct || !identical(_selected, row)) {
+        return;
+      }
+      await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+        builder: (_) => ChatMeetingWorkspace(
+          api: _api,
+          sessionId: row['id'] as int,
+          onUnconfirmed: () {
+            if (mounted && _current) {
+              setState(() {
+                _locked = true;
+                _rows = [];
+                _selected = null;
+                _notice = 'Meeting outcome unconfirmed. Do not resend.';
+              });
+            }
+          },
+        ),
+      ));
+      if (_current && !_locked) {
+        await _load();
+      }
+    } : null,
+    child: const Text('Meeting participants and entries'),
+  );
+
   Widget _details() {
     final row = _selected;
     if (_section == 'contacts') {
@@ -611,6 +643,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
           if (row['meeting_only'] == true)
             const Text('Meeting-only access. No parent chart or conversation access.'),
           const Text('Discovery does not ring or grant media access.'),
+          if (meeting && row['my_status'] == 'accepted') _meetingManagement(row),
           if (!meeting)
             const Text('Use Incoming calls for call invitations.')
           else
@@ -680,6 +713,9 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
         if (consentNotice is String) Text(consentNotice),
         if (named.isNotEmpty) Text('Named clinicians: $named'),
         const Text('Session state is not proof of connected media.'),
+        if (!patient && row['kind'] == 'meeting' && row['my_status'] == 'accepted' &&
+            ['scheduled', 'open', 'ended'].contains(row['status']))
+          _meetingManagement(row),
         Wrap(
           spacing: 8,
           runSpacing: 8,
