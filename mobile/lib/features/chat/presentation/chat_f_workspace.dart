@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../data/chat_f_scoped_client.dart';
 import '../data/chat_g_incoming.dart';
+import '../data/chat_collaboration_discovery.dart';
 import '../../ambulance/presentation/ambulance_call_workspace.dart';
 import '../data/clinic_chat_read_remote_data_source.dart';
 import 'chat_f_live_room.dart';
@@ -194,9 +195,15 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
       if (!widget.patientOnly && a.role == 'patient') {
         throw StateError('Staff workspace unavailable');
       }
-      final response = _section == 'sessions' && widget.conversationId == null
-          ? <String, dynamic>{'items': await _incomingAndAccepted()}
-          : await _api.request('api/v1/chat/${_listPath()}');
+      final Map<String, dynamic> response;
+      if (_section == 'discovery') {
+        final page = await ChatCollaborationDiscovery(_api).read(beforeId: _cursor);
+        response = {'items': page.items, 'next_before_id': page.nextBeforeId};
+      } else {
+        response = _section == 'sessions' && widget.conversationId == null
+            ? <String, dynamic>{'items': await _incomingAndAccepted()}
+            : await _api.request('api/v1/chat/${_listPath()}');
+      }
       final items = response['items'];
       if (items is! List || items.length > 50) {
         throw const FormatException('Invalid page');
@@ -224,7 +231,10 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
   }
 
   void _switch(String value) {
-    if (!_canAct || value == _section) return;
+    if (!_canAct || value == _section ||
+        (value == 'discovery' && (_role == 'patient' || _role == 'super_admin'))) {
+      return;
+    }
     setState(() {
       _section = value;
       _page = 1;
@@ -281,6 +291,18 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
           widget.conversationId == null &&
           _selected != null &&
           const ['accept', 'decline'].contains(body['action']);
+      if (_section == 'discovery') {
+        final selected = _selected;
+        if (selected == null || body['action'] is! String) {
+          throw const FormatException('Missing meeting decision');
+        }
+        await ChatCollaborationDiscovery(_api).decide(selected, body['action'] as String);
+        if (_current && g == _generation) {
+          _busy = false;
+          await _load();
+        }
+        return;
+      }
       final result = incomingDecision
           ? await ChatGIncoming(_api).respond(_selected!, body['action'] as String)
           : await _api.request('api/v1/chat/$path', body: body);
@@ -579,6 +601,51 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
         ],
       );
     }
+    if (_section == 'discovery') {
+      final meeting = row['kind'] == 'meeting';
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Discovered ${row['kind']} #${row['id']}'),
+          Text('${row['status']} · ${row['my_status']} · ${row['media_kind']}'),
+          if (row['meeting_only'] == true)
+            const Text('Meeting-only access. No parent chart or conversation access.'),
+          const Text('Discovery does not ring or grant media access.'),
+          if (!meeting)
+            const Text('Use Incoming calls for call invitations.')
+          else
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final action in _actions(row))
+                  OutlinedButton(
+                    onPressed: _canAct
+                        ? () => _write(action, 'live-sessions/${row['id']}/actions', {
+                              'action': action, 'expected_version': row['version'],
+                            })
+                        : null,
+                    child: Text(action),
+                  ),
+                if (row['status'] == 'open' && row['my_status'] == 'accepted')
+                  FilledButton(
+                    onPressed: _canAct ? () async {
+                      if (!await ChatFScreenProtection.verified()) return;
+                      if (!mounted || !_canAct || !identical(_selected, row)) return;
+                      await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                        builder: (_) => ChatFLiveRoom(
+                          read: widget.read, kind: 'staff', sessionId: row['id'] as int,
+                          video: row['media_kind'] == 'video',
+                        ),
+                      ));
+                      if (_current) await _load();
+                    } : null,
+                    child: const Text('Open media room'),
+                  ),
+              ],
+            ),
+        ],
+      );
+    }
     final patient = _section == 'patient';
     final base = patient ? 'patient-communications' : 'live-sessions';
     final clinicians = row['clinicians'];
@@ -775,7 +842,8 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
                         spacing: 8,
                         children: [
                           for (final entry in const {
-                            'sessions': 'Calls and meetings',
+                            'sessions': 'Incoming calls',
+                            'discovery': 'Session discovery',
                             'contacts': 'Staff contacts',
                             'invitations': 'Invitations',
                             'patient': 'Patient consultations',
