@@ -170,7 +170,27 @@ const _clinicalCategory = SaField('category', 'Drug category', SaKind.choice,
 const _clinicalManufacturer = SaField('manufacturer', 'Manufacturer', SaKind.text, required: false, max: 150);
 const _clinicalBarcode = SaField('barcode', 'Barcode', SaKind.text, required: false, max: 80);
 const _clinicalSamples = ['blood', 'urine', 'stool', 'saliva', 'tissue', 'swab', 'other'];
+const _dispenseHistoryKeys = <String>[
+  'id', 'prescription_id', 'dispensed_by_id', 'status', 'dispensed_at',
+  'created_at', 'updated_at',
+];
+const _dispensePrescription = SaField('prescription_id', 'Prescription ID', SaKind.id, max: 2147483647);
+const _dispensePage = SaField('page', 'Page', SaKind.id, max: 1000000);
+const _dispensePerPage = SaField('per_page', 'Page size', SaKind.id, max: 100);
 const _adminSpecs = <SaOperation, SaAdminSpec>{
+  SaOperation.pharmacyDispenseHistory: SaAdminSpec(
+    'Prescription dispensing history', 'Dispensing records (read only)', 'GET',
+    'pharmacy/prescriptions/{prescription_id}/dispense-records', 'dataPage',
+    _dispenseHistoryKeys, 'inherited',
+    [_dispensePrescription, _dispensePage, _dispensePerPage],
+    match: {'prescription_id': 'prescription_id'},
+  ),
+  SaOperation.pharmacyDispenseDetail: SaAdminSpec(
+    'Dispense record details', 'Dispensing records (read only)', 'GET',
+    'pharmacy/dispense/{id}', 'data', _dispenseHistoryKeys, 'inherited',
+    [_clinicalId, _dispensePrescription], omit: ['prescription_id'],
+    match: {'id': 'id', 'prescription_id': 'prescription_id'},
+  ),
   SaOperation.pharmacyBatchDetail: SaAdminSpec(
     'Medication batch details', 'Medication catalogue', 'GET',
     'pharmacy/batches/{id}', 'data', _clinicalBatchKeys, 'clinic',

@@ -162,6 +162,40 @@ extension _AdminOperationalRemote on SaWorkspaceRemote {
         }
       }
       final projected = SaWorkspaceRemote._project(row, keys.toSet());
+      if (q.operation == SaOperation.pharmacyDispenseHistory ||
+          q.operation == SaOperation.pharmacyDispenseDetail) {
+        // Flask scopes these records through the owning prescription; its
+        // serializer does not repeat clinic_id. Never infer patient identity.
+        final prescription = SaWorkspaceRemote._positive(row['prescription_id']);
+        final staff = SaWorkspaceRemote._positive(row['dispensed_by_id']);
+        SaWorkspaceRemote._require(prescription <= 2147483647 && staff <= 2147483647 &&
+            prescription == q.values['prescription_id'] &&
+            const {'pending', 'partially_dispensed', 'dispensed', 'cancelled'}.contains(row['status']));
+        for (final key in const ['created_at', 'updated_at', 'dispensed_at']) {
+          final value = row[key];
+          SaWorkspaceRemote._require(row.containsKey(key) &&
+              ((key == 'dispensed_at' && value == null) ||
+               (value is String && value.length <= 80 && DateTime.tryParse(value) != null)));
+        }
+        final lines = SaWorkspaceRemote._rows(row['items']);
+        SaWorkspaceRemote._require(lines.length <= 100);
+        final lineIds = <int>{};
+        final allocations = <String>[];
+        for (final line in lines) {
+          final lineId = SaWorkspaceRemote._positive(line['id']);
+          final batch = SaWorkspaceRemote._positive(line['batch_id']);
+          final item = line['prescription_item_id'];
+          final quantity = line['quantity_dispensed'];
+          SaWorkspaceRemote._require(lineId <= 2147483647 && lineIds.add(lineId) &&
+              batch <= 2147483647 && line['dispense_record_id'] == id &&
+              line.containsKey('prescription_item_id') &&
+              (item == null || (item is int && item > 0 && item <= 2147483647)) &&
+              quantity is int && quantity >= 0 && quantity <= 2147483647);
+          allocations.add('Line $lineId | item ${item ?? "unlinked legacy"} | batch $batch | quantity $quantity');
+        }
+        projected['allocation_count'] = lines.length;
+        projected['allocations'] = allocations.isEmpty ? 'No allocations reported' : allocations.join('\n');
+      }
       SaWorkspaceRemote._require(
         projected.values.every(
           (v) =>

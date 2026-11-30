@@ -155,6 +155,8 @@ class SaWorkspaceRemote {
     SaOperation.labCatalogueList,
     SaOperation.labCatalogueDetail,
     SaOperation.labCatalogueDraft,
+    SaOperation.pharmacyDispenseHistory,
+    SaOperation.pharmacyDispenseDetail,
   };
 
   // Explicit shared Doctor operations only; never inherit the Admin allowlist.
@@ -224,6 +226,8 @@ class SaWorkspaceRemote {
     SaOperation.pharmacyDrugCreate,
     SaOperation.pharmacyDrugMetadata,
     SaOperation.pharmacyBatchCreate,
+    SaOperation.pharmacyDispenseHistory,
+    SaOperation.pharmacyDispenseDetail,
   };
 
   static const nurseWardOperations = <SaOperation>{

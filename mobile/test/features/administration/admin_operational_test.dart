@@ -2013,7 +2013,136 @@ const _catalogueCases = <SaOperation, _Case>{
     {'success': true, 'data': _catalogueLab}, {}),
 };
 
+Map<String, dynamic> _historyRecord({int prescription = 31, int record = 11,
+    String status = 'partially_dispensed', int lineRecord = 11,
+    bool duplicate = false, int quantity = 2, int? item = 12}) {
+  Map<String, dynamic> line() => {
+    'id': 21, 'dispense_record_id': lineRecord, 'batch_id': 41,
+    'prescription_item_id': item, 'quantity_dispensed': quantity,
+  };
+  return {
+    'id': record, 'prescription_id': prescription, 'dispensed_by_id': 51,
+    'status': status, 'dispensed_at': '2030-01-01T00:00:00Z',
+    'created_at': '2030-01-01T00:00:00Z', 'updated_at': '2030-01-01T00:00:00Z',
+    'notes': 'private clinical text', 'items': [line(), if (duplicate) line()],
+  };
+}
+
 void main() {
+  for (final role in ['admin', 'pharmacist']) {
+    for (final op in [SaOperation.pharmacyDispenseHistory, SaOperation.pharmacyDispenseDetail]) {
+      test('dispense history $role exact ${op.name}', () async {
+        final guard = SessionNavigationGuard()..markSessionAvailable();
+        addTearDown(guard.dispose);
+        final list = op == SaOperation.pharmacyDispenseHistory;
+        var calls = 0;
+        final client = MockClient((r) async {
+          calls++;
+          expect(r.method, 'GET');
+          expect(r.headers['authorization'], 'Bearer token');
+          expect(r.body, isEmpty);
+          expect(r.url.path, list ? '/api/v1/pharmacy/prescriptions/31/dispense-records' : '/api/v1/pharmacy/dispense/11');
+          expect(r.url.queryParameters, list ? {'page': '1', 'per_page': '20'} : <String, String>{});
+          return _reply({'success': true, 'data': list ? {
+            'items': [_historyRecord()], 'total': 1, 'page': 1, 'per_page': 20,
+          } : _historyRecord()});
+        });
+        addTearDown(client.close);
+        final source = _source(client, guard, admin: role == 'admin', pharmacist: role == 'pharmacist', role: role, staging: false);
+        final actor = await source.session();
+        expect(source.allows(actor, op), isTrue);
+        final result = await source.read(actor, op, list ? {
+          'prescription_id': '31', 'page': '1', 'per_page': '20',
+        } : {'id': '11', 'prescription_id': '31'});
+        expect(result.rows.single['id'], 11);
+        expect(result.rows.single['prescription_id'], 31);
+        expect(result.rows.single['allocation_count'], 1);
+        expect(result.rows.single['allocations'], 'Line 21 | item 12 | batch 41 | quantity 2');
+        expect(jsonEncode(result.rows), isNot(contains('private clinical text')));
+        expect(calls, 1);
+        await expectLater(source.review(actor, op, {}), throwsA(isA<SaUnavailable>()));
+        expect(calls, 1);
+      });
+    }
+  }
+  for (final invalid in ['prescription', 'record', 'line', 'duplicate', 'quantity', 'status', 'clinic']) {
+    test('dispense history rejects $invalid', () async {
+      final guard = SessionNavigationGuard()..markSessionAvailable();
+      addTearDown(guard.dispose);
+      final row = _historyRecord(
+        prescription: invalid == 'prescription' ? 99 : 31,
+        record: invalid == 'record' ? 99 : 11,
+        lineRecord: invalid == 'line' ? 99 : 11,
+        duplicate: invalid == 'duplicate', quantity: invalid == 'quantity' ? -1 : 2,
+        status: invalid == 'status' ? 'unknown' : 'partially_dispensed',
+      );
+      if (invalid == 'clinic') row['clinic_id'] = 99;
+      final client = MockClient((_) async => _reply({'success': true, 'data': row}));
+      addTearDown(client.close);
+      final source = _source(client, guard, admin: false, pharmacist: true, role: 'pharmacist');
+      await expectLater(source.read(await source.session(), SaOperation.pharmacyDispenseDetail,
+          {'id': '11', 'prescription_id': '31'}), throwsFormatException);
+    });
+  }
+  test('dispense history preserves explicitly unlinked legacy zero quantity', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final client = MockClient((_) async => _reply({'success': true, 'data': _historyRecord(item: null, quantity: 0)}));
+    addTearDown(client.close);
+    final source = _source(client, guard);
+    final result = await source.read(await source.session(), SaOperation.pharmacyDispenseDetail, {'id': '11', 'prescription_id': '31'});
+    expect(result.rows.single['allocations'], 'Line 21 | item unlinked legacy | batch 41 | quantity 0');
+  });
+  test('dispense history rejects mismatched pagination', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final client = MockClient((_) async => _reply({'success': true, 'data': {
+      'items': [_historyRecord()], 'total': 1, 'page': 2, 'per_page': 20,
+    }}));
+    addTearDown(client.close);
+    final source = _source(client, guard);
+    await expectLater(source.read(await source.session(), SaOperation.pharmacyDispenseHistory,
+        {'prescription_id': '31', 'page': '1', 'per_page': '20'}), throwsFormatException);
+  });
+  test('dispense history rejects repeated record IDs', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final client = MockClient((_) async => _reply({'success': true, 'data': {
+      'items': [_historyRecord(), _historyRecord()], 'total': 2, 'page': 1, 'per_page': 20,
+    }}));
+    addTearDown(client.close);
+    final source = _source(client, guard);
+    await expectLater(source.read(await source.session(), SaOperation.pharmacyDispenseHistory,
+        {'prescription_id': '31', 'page': '1', 'per_page': '20'}), throwsFormatException);
+  });
+  test('dispense history discards late response after session invalidation', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final client = MockClient((_) async {
+      guard.invalidate();
+      return _reply({'success': true, 'data': _historyRecord()});
+    });
+    addTearDown(client.close);
+    final source = _source(client, guard, admin: false, pharmacist: true, role: 'pharmacist');
+    await expectLater(source.read(await source.session(), SaOperation.pharmacyDispenseDetail,
+        {'id': '11', 'prescription_id': '31'}), throwsA(isA<SaUnavailable>()));
+  });
+  test('dispense history denies non-authorized roles before HTTP', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    var calls = 0;
+    final client = MockClient((_) async { calls++; throw StateError('Unexpected HTTP'); });
+    addTearDown(client.close);
+    for (final role in ['doctor', 'nurse', 'super_admin']) {
+      final source = _source(client, guard, admin: false, doctor: role == 'doctor', nurse: role == 'nurse', role: role);
+      final actor = await source.session();
+      for (final op in [SaOperation.pharmacyDispenseHistory, SaOperation.pharmacyDispenseDetail]) {
+        expect(source.allows(actor, op), isFalse);
+        await expectLater(source.read(actor, op, op == SaOperation.pharmacyDispenseHistory ? {'prescription_id': '31', 'page': '1', 'per_page': '20'} : {'id': '11', 'prescription_id': '31'}), throwsA(isA<SaUnavailable>()));
+      }
+    }
+    expect(calls, 0);
+  });
   const pharmacistCatalogue = <SaOperation>{
     SaOperation.pharmacyBatchDetail,
     SaOperation.pharmacyExpiringBatches,
@@ -2407,6 +2536,8 @@ void main() {
         SaOperation.pharmacyDrugCreate,
         SaOperation.pharmacyDrugMetadata,
         SaOperation.pharmacyBatchCreate,
+        SaOperation.pharmacyDispenseHistory,
+        SaOperation.pharmacyDispenseDetail,
       }.where((op) => staging || !op.writes).toSet();
       expect(SaOperation.values.where((op) => source.allows(actor, op)).toSet(), expected);
       for (final op in SaOperation.values.where((op) => !expected.contains(op))) {

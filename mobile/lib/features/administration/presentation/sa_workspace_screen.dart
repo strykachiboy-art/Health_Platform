@@ -374,7 +374,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             ),
           if (widget.source.pharmacistMode)
             const Text(
-              'Hospital inventory and medication catalogue. Drug dispensing remains separate. Catalogue writes require an additional native debug staging flag; drug activation and supplier editing remain Admin-only.',
+              'Hospital inventory, medication catalogue and read-only dispensing history. Dispensing and stock changes remain separate. Catalogue writes require an additional native debug staging flag; drug activation and supplier editing remain Admin-only.',
             ),
           if (widget.source.accountantMode)
             const Text(

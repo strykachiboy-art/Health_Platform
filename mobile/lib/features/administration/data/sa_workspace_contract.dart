@@ -106,6 +106,8 @@ enum SaOperation {
   labCatalogueList,
   labCatalogueDetail,
   labCatalogueDraft,
+  pharmacyDispenseHistory,
+  pharmacyDispenseDetail,
 }
 
 enum SaKind { text, id, integer, choice, date, timestamp, object, salaries }
