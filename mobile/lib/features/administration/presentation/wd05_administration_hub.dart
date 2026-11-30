@@ -278,6 +278,17 @@ List<Wd05AdministrationLink> wd05AdministrationLinks({
       icon: Icons.apartment_outlined,
     ),
   ]);
+  if (normalized == 'accountant') {
+    links.add(
+      const Wd05AdministrationLink(
+        id: 'accountant_workspace',
+        title: 'Payroll and asset activity',
+        path: '/administration/accountant-workspace',
+        description: 'Clinic payroll records, assignment history and maintenance',
+        icon: Icons.receipt_long_outlined,
+      ),
+    );
+  }
   if (normalized == 'admin' || normalized == 'accountant') {
     links.add(
       const Wd05AdministrationLink(

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:clinic_system_pro/core/currency/clinic_currency.dart';
 import 'package:clinic_system_pro/core/networking/api_client.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
@@ -45,6 +46,7 @@ class SaWorkspaceRemote {
     this.staging = false,
     this.adminMode = false,
     this.doctorMode = false,
+    this.accountantMode = false,
   });
   final ApiClient apiClient;
   final Future<AuthSessionState> Function() loadSession;
@@ -53,6 +55,7 @@ class SaWorkspaceRemote {
   final bool staging;
   final bool adminMode;
   final bool doctorMode;
+  final bool accountantMode;
 
   static const adminOperations = <SaOperation>{
     SaOperation.staffMemberships,
@@ -166,16 +169,40 @@ class SaWorkspaceRemote {
     SaOperation.adminReservationCancel,
   };
 
-  String get requiredRole => doctorMode
+  static const accountantOperations = <SaOperation>{
+    SaOperation.adminAssetAssignments,
+    SaOperation.adminAssetAssignmentsDetail,
+    SaOperation.adminAssetHistory,
+    SaOperation.adminAssetHistoryDetail,
+    SaOperation.adminAssetMaintenance,
+    SaOperation.adminAssetMaintenanceDetail,
+    SaOperation.adminMaintenanceSchedule,
+    SaOperation.adminMaintenanceStart,
+    SaOperation.adminMaintenanceComplete,
+    SaOperation.adminMaintenanceCancel,
+    SaOperation.payroll,
+    SaOperation.payrollDetail,
+    SaOperation.payrollGenerate,
+  };
+
+  bool get _modeConflict =>
+      (adminMode && doctorMode) ||
+      (accountantMode && (adminMode || doctorMode));
+
+  String get requiredRole => accountantMode
+      ? 'accountant'
+      : doctorMode
       ? 'doctor'
       : adminMode
       ? 'admin'
       : 'super_admin';
 
   bool allows(SaSession s, SaOperation op) =>
-      !(adminMode && doctorMode) &&
+      !_modeConflict &&
       s.actor.role.trim().toLowerCase() == requiredRole &&
-      (doctorMode
+      (accountantMode
+          ? accountantOperations.contains(op)
+          : doctorMode
           ? doctorOperations.contains(op) && !op.releaseHeld
           : adminMode
           ? adminOperations.contains(op)
@@ -192,8 +219,8 @@ class SaWorkspaceRemote {
     if (state.disposition != AuthSessionDisposition.ready ||
         a == null ||
         a.role.trim().toLowerCase() != requiredRole ||
-        (adminMode && doctorMode) ||
-        ((adminMode || doctorMode) &&
+        _modeConflict ||
+        ((adminMode || doctorMode || accountantMode) &&
             ((a.clinicContextId ?? 0) <= 0 ||
                 !RegExp(
                   r'^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$',
@@ -490,6 +517,9 @@ class SaWorkspaceRemote {
     Map<String, String> fields,
   ) async {
     if (op.writes) throw const SaUnavailable();
+    if (accountantMode) {
+      await _check(s, op);
+    }
     if (doctorMode) {
       await _check(s, op);
       if ((op == SaOperation.excuses || op == SaOperation.leaves) &&
@@ -733,7 +763,9 @@ class SaWorkspaceRemote {
     Map<String, String> fields,
   ) async {
     if (!op.writes) throw const SaUnavailable();
-    if (doctorMode) await _check(s, op);
+    if (doctorMode || accountantMode) {
+      await _check(s, op);
+    }
     final q = op.prepare(fields);
     return SaReview._(
       s,
@@ -900,11 +932,12 @@ class SaWorkspaceRemote {
                     r['pay_period_start'] == q.body['pay_period_start'] &&
                     r['pay_period_end'] == q.body['pay_period_end'] &&
                     r['currency'] == q.body['currency'] &&
-                    _money(r['base_salary']) ==
-                        _money(salaries[r['staff_id'].toString()]) &&
-                    _money(r['net_pay']) == _money(r['base_salary']) &&
-                    _money(r['bonuses']) == '0.00' &&
-                    _money(r['deductions']) == '0.00' &&
+                    currencyUnits(q.body['currency'], r['base_salary'], integerDigits: 10) ==
+                        currencyUnits(q.body['currency'], salaries[r['staff_id'].toString()], integerDigits: 10) &&
+                    currencyUnits(q.body['currency'], r['net_pay'], integerDigits: 10) ==
+                        currencyUnits(q.body['currency'], r['base_salary'], integerDigits: 10) &&
+                    currencyUnits(q.body['currency'], r['bonuses'], integerDigits: 10) == BigInt.zero &&
+                    currencyUnits(q.body['currency'], r['deductions'], integerDigits: 10) == BigInt.zero &&
                     r['paid_at'] == null,
               ),
         );

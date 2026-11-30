@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/features/blood_bank/data/blood_bank_source.dart';
 import 'package:clinic_system_pro/core/sync/run2_blood_bank_fence.dart';
@@ -1692,6 +1693,35 @@ GoRouter createAppRouter({
                   adminMode: true,
                   staging: const bool.fromEnvironment(
                     'CSP_ADMIN_STAGING_WRITES',
+                  ),
+                ),
+              );
+            },
+          ),
+          // Accountant-specific allowlist; no general Admin or platform access.
+          GoRoute(
+            path: '/administration/accountant-workspace',
+            name: 'accountant-workspace',
+            builder: (context, state) {
+              final guard = sessionNavigationGuard;
+              final dashboard = dashboardDataSource;
+              if (guard == null ||
+                  dashboard == null ||
+                  !guard.canAccessProtectedRoutes ||
+                  !identical(dashboard.sessionNavigationGuard, guard)) {
+                return const Scaffold(
+                  body: Center(child: Text('Accountant workspace unavailable.')),
+                );
+              }
+              return SaWorkspaceScreen(
+                source: SaWorkspaceRemote(
+                  apiClient: dashboard.apiClient,
+                  loadSession: dashboard.loadSession,
+                  guard: guard,
+                  gate: wd09cfOneShotGate,
+                  accountantMode: true,
+                  staging: kDebugMode && !kIsWeb && const bool.fromEnvironment(
+                    'CSP_ACCOUNTANT_STAGING_WRITES',
                   ),
                 ),
               );

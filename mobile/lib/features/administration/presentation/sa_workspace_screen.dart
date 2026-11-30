@@ -101,7 +101,9 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       if (!mounted || g != _generation || !widget.source.current(s)) return;
       setState(() {
         _session = s;
-        _operation = (widget.source.adminMode || widget.source.doctorMode)
+        _operation = widget.source.accountantMode
+            ? SaOperation.payroll
+            : (widget.source.adminMode || widget.source.doctorMode)
             ? SaOperation.staffMemberships
             : SaOperation.operations;
         _busy = false;
@@ -110,7 +112,9 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       if (mounted && g == _generation) {
         setState(() {
           _busy = false;
-          _error = widget.source.doctorMode
+          _error = widget.source.accountantMode
+              ? 'An authorized clinic Accountant session is required.'
+              : widget.source.doctorMode
               ? 'An authorized Doctor session is required.'
               : widget.source.adminMode
               ? 'An authorized clinic Admin session is required.'
@@ -130,7 +134,9 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     });
   }
 
-  String get _workspaceTitle => widget.source.doctorMode
+  String get _workspaceTitle => widget.source.accountantMode
+      ? 'Accountant payroll and asset records'
+      : widget.source.doctorMode
       ? 'Doctor clinic resources and personal records'
       : widget.source.adminMode
       ? 'Clinic administration workspace'
@@ -350,6 +356,10 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
           const Text(
             'Online only. Flask authorizes every request. Use existing directories and list operations for identifiers; confirm server records before changes.',
           ),
+          if (widget.source.accountantMode)
+            const Text(
+              'Only payroll records and authorized asset activity are offered. Payroll batch generation remains release-held; legacy currency annotation is Admin-only.',
+            ),
           if (widget.source.doctorMode)
             const Text(
               'Only authorized clinic records, personal staff records and ward resources are offered. HIE management, payroll, staff approvals, inventory and integration configuration remain unavailable here.',
