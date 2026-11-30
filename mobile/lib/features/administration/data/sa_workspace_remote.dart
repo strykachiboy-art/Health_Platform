@@ -50,6 +50,7 @@ class SaWorkspaceRemote {
     this.pharmacistMode = false,
     this.nurseMode = false,
     this.branchConfigurationStaged = false,
+    this.clinicalCatalogueStaged = false,
   });
   final ApiClient apiClient;
   final Future<AuthSessionState> Function() loadSession;
@@ -62,6 +63,7 @@ class SaWorkspaceRemote {
   final bool pharmacistMode;
   final bool nurseMode;
   final bool branchConfigurationStaged;
+  final bool clinicalCatalogueStaged;
 
   static const adminOperations = <SaOperation>{
     SaOperation.staffMemberships,
@@ -146,6 +148,13 @@ class SaWorkspaceRemote {
     SaOperation.adminReservationCancel,
     SaOperation.adminTheatreCreate,
     SaOperation.adminLabCatalogPrice,
+    SaOperation.pharmacyBatchDetail,
+    SaOperation.pharmacyExpiringBatches,
+    SaOperation.pharmacyDrugActivate,
+    SaOperation.pharmacyDrugDeactivate,
+    SaOperation.labCatalogueList,
+    SaOperation.labCatalogueDetail,
+    SaOperation.labCatalogueDraft,
   };
 
   // Explicit shared Doctor operations only; never inherit the Admin allowlist.
@@ -210,6 +219,11 @@ class SaWorkspaceRemote {
     SaOperation.adminTransferApprove,
     SaOperation.adminTransferComplete,
     SaOperation.adminTransferCancel,
+    SaOperation.pharmacyBatchDetail,
+    SaOperation.pharmacyExpiringBatches,
+    SaOperation.pharmacyDrugCreate,
+    SaOperation.pharmacyDrugMetadata,
+    SaOperation.pharmacyBatchCreate,
   };
 
   static const nurseWardOperations = <SaOperation>{
@@ -257,7 +271,15 @@ class SaWorkspaceRemote {
           : !op.isExtendedAdmin) &&
       op.allowed(s.clinic, staging) &&
       (op != SaOperation.adminClinicBranchConfiguration ||
-          branchConfigurationStaged);
+          branchConfigurationStaged) &&
+      (!const {
+        SaOperation.pharmacyDrugCreate,
+        SaOperation.pharmacyDrugMetadata,
+        SaOperation.pharmacyBatchCreate,
+        SaOperation.pharmacyDrugActivate,
+        SaOperation.pharmacyDrugDeactivate,
+        SaOperation.labCatalogueDraft,
+      }.contains(op) || clinicalCatalogueStaged);
 
   bool current(SaSession s) =>
       guard.canAccessProtectedRoutes && guard.revision == s.revision;

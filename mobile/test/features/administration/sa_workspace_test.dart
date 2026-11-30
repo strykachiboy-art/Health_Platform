@@ -715,21 +715,29 @@ void main() {
       final held = SaOperation.values
           .where((op) => !SaWorkspaceRemote.adminOperations.contains(op))
           .toList();
-      expect(held, hasLength(7));
+      expect(held, hasLength(10));
+      const catalogueDenied = <SaOperation, Map<String, String>>{
+        SaOperation.pharmacyDrugCreate: {'name': 'Synthetic', 'generic_name': 'Synthetic',
+          'category': 'other', 'dosage_form': 'tablet', 'strength': 'synthetic', 'is_controlled': 'false'},
+        SaOperation.pharmacyDrugMetadata: {'id': '11', 'manufacturer': 'Synthetic'},
+        SaOperation.pharmacyBatchCreate: {'drug_id': '11', 'batch_number': 'B1',
+          'quantity_on_hand': '2', 'expiry_date': '2099-01-01', 'reorder_level': '1'},
+      };
+      expect(held.where((op) => !_cases.containsKey(op)).toSet(), catalogueDenied.keys.toSet());
       expect(
         SaWorkspaceRemote.adminOperations.where((op) => !op.isExtendedAdmin),
         hasLength(18),
       );
       expect(
         SaWorkspaceRemote.adminOperations.where((op) => op.isExtendedAdmin),
-        hasLength(64),
+        hasLength(71),
       );
       for (final op in held) {
         expect(source.allows(s, op), isFalse);
         await expectLater(
           op.writes
-              ? source.review(s, op, _cases[op]!.fields)
-              : source.read(s, op, _cases[op]!.fields),
+              ? source.review(s, op, _cases[op]?.fields ?? catalogueDenied[op]!)
+              : source.read(s, op, _cases[op]?.fields ?? catalogueDenied[op]!),
           throwsA(isA<SaUnavailable>()),
         );
       }

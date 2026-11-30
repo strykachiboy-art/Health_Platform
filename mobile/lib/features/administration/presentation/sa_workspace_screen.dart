@@ -145,7 +145,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
   String get _workspaceTitle => widget.source.nurseMode
       ? 'Nurse ward and reservation resources'
       : widget.source.pharmacistMode
-      ? 'Pharmacist hospital inventory'
+      ? 'Pharmacist inventory and medication catalogue'
       : widget.source.accountantMode
       ? 'Accountant payroll and asset records'
       : widget.source.doctorMode
@@ -374,7 +374,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             ),
           if (widget.source.pharmacistMode)
             const Text(
-              'Hospital inventory only. Drug dispensing remains in its own workspace. New inventory writes require approved native debug staging; supplier editing and activation remain Admin-only.',
+              'Hospital inventory and medication catalogue. Drug dispensing remains separate. Catalogue writes require an additional native debug staging flag; drug activation and supplier editing remain Admin-only.',
             ),
           if (widget.source.accountantMode)
             const Text(

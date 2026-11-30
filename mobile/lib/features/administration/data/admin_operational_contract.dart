@@ -115,6 +115,15 @@ class SaAdminSpec {
         values['parent_clinic_id'] = null;
       }
     }
+    if (op == SaOperation.pharmacyDrugCreate &&
+        values['category'] == 'controlled_substance' &&
+        values['is_controlled'] != true) {
+      throw const FormatException('Controlled category requires controlled classification.');
+    }
+    if (op == SaOperation.labCatalogueDraft) {
+      // Never expose an unconfigured test to clinical order selection.
+      values['is_active'] = false;
+    }
     final body = Map<String, dynamic>.of(values);
     for (final m in _parameter.allMatches(path)) {
       body.remove(m.group(1));
@@ -138,7 +147,112 @@ class SaAdminSpec {
   }
 }
 
+const _clinicalDrugKeys = <String>[
+  'id', 'clinic_id', 'name', 'generic_name', 'category', 'rxnorm_code',
+  'barcode', 'manufacturer', 'dosage_form', 'strength', 'unit_price',
+  'is_controlled', 'is_active', 'created_at', 'updated_at',
+];
+const _clinicalBatchKeys = <String>[
+  'id', 'clinic_id', 'drug_id', 'supplier_id', 'batch_number',
+  'quantity_on_hand', 'reorder_level', 'expiry_date', 'received_at',
+  'created_at', 'updated_at',
+];
+const _clinicalLabKeys = <String>[
+  'id', 'clinic_id', 'name', 'loinc_code', 'code', 'sample_type',
+  'reference_range', 'unit', 'price', 'critical_low', 'critical_high',
+  'is_active', 'created_at', 'updated_at',
+];
+const _clinicalId = SaField('id', 'Record ID', SaKind.id, max: 2147483647);
+const _clinicalPage = SaField('page', 'Page', SaKind.id, required: false, max: 1000000);
+const _clinicalPer = SaField('per_page', 'Page size', SaKind.id, required: false, max: 100);
+const _clinicalCategory = SaField('category', 'Drug category', SaKind.choice,
+    choices: ['antibiotic', 'analgesic', 'antiviral', 'antihistamine', 'vitamin', 'controlled_substance', 'other']);
+const _clinicalManufacturer = SaField('manufacturer', 'Manufacturer', SaKind.text, required: false, max: 150);
+const _clinicalBarcode = SaField('barcode', 'Barcode', SaKind.text, required: false, max: 80);
+const _clinicalSamples = ['blood', 'urine', 'stool', 'saliva', 'tissue', 'swab', 'other'];
 const _adminSpecs = <SaOperation, SaAdminSpec>{
+  SaOperation.pharmacyBatchDetail: SaAdminSpec(
+    'Medication batch details', 'Medication catalogue', 'GET',
+    'pharmacy/batches/{id}', 'data', _clinicalBatchKeys, 'clinic',
+    [_clinicalId], match: {'id': 'id'},
+  ),
+  SaOperation.pharmacyExpiringBatches: SaAdminSpec(
+    'Expiring medication batches', 'Medication catalogue', 'GET',
+    'pharmacy/batches/expiring', 'dataPage', _clinicalBatchKeys, 'clinic',
+    [_clinicalPage, _clinicalPer, SaField('days', 'Expiry window (days)', SaKind.integer, required: false, max: 3650)],
+  ),
+  SaOperation.pharmacyDrugCreate: SaAdminSpec(
+    'Register medication (staging)', 'Medication catalogue', 'POST',
+    'pharmacy/drugs', 'data', _clinicalDrugKeys, 'clinic',
+    [SaField('name', 'Drug name', SaKind.text, max: 150),
+     SaField('generic_name', 'Generic name', SaKind.text, max: 150),
+     _clinicalCategory,
+     SaField('dosage_form', 'Dosage form', SaKind.text, max: 50),
+     SaField('strength', 'Strength as labelled', SaKind.text, max: 50),
+     SaField('rxnorm_code', 'RxNorm code', SaKind.text, required: false, max: 20),
+     _clinicalManufacturer, _clinicalBarcode,
+     SaField('is_controlled', 'Controlled classification', SaKind.choice, choices: ['true', 'false'])],
+    echo: ['name', 'generic_name', 'category', 'dosage_form', 'strength', 'rxnorm_code', 'manufacturer', 'barcode', 'is_controlled'],
+    expected: {'is_active': true}, createKey: ['name', 'strength', 'dosage_form'], staging: true,
+  ),
+  SaOperation.pharmacyDrugMetadata: SaAdminSpec(
+    'Update local medication metadata (staging)', 'Medication catalogue', 'PATCH',
+    'pharmacy/drugs/{id}', 'data', _clinicalDrugKeys, 'clinic',
+    [_clinicalId, _clinicalManufacturer, _clinicalBarcode],
+    match: {'id': 'id'}, echo: ['manufacturer', 'barcode'], nonempty: true, staging: true,
+    anchors: [SaAdminAnchor('pharmacy/drugs/{id}', 'data', _clinicalDrugKeys, 'clinic',
+        match: {'id': 'id'}, state: {'is_active': [true]})],
+  ),
+  SaOperation.pharmacyBatchCreate: SaAdminSpec(
+    'Register medication batch (staging)', 'Medication catalogue', 'POST',
+    'pharmacy/batches', 'data', _clinicalBatchKeys, 'clinic',
+    [SaField('drug_id', 'Drug ID', SaKind.id, max: 2147483647),
+     SaField('batch_number', 'Batch number', SaKind.text, max: 80),
+     SaField('quantity_on_hand', 'Received quantity', SaKind.integer, max: 2147483647),
+     SaField('expiry_date', 'Expiry date (YYYY-MM-DD)', SaKind.date),
+     SaField('reorder_level', 'Reorder level', SaKind.integer, max: 2147483647),
+     SaField('supplier_id', 'Supplier ID (optional)', SaKind.id, required: false, max: 2147483647)],
+    match: {'drug_id': 'drug_id'}, echo: ['batch_number', 'quantity_on_hand', 'expiry_date', 'reorder_level', 'supplier_id'],
+    staging: true, createKey: ['drug_id', 'batch_number'],
+    anchors: [SaAdminAnchor('pharmacy/drugs/{drug_id}', 'data', _clinicalDrugKeys, 'supplier',
+        match: {'id': 'drug_id'}, state: {'is_active': [true]}),
+      SaAdminAnchor('inventory/suppliers/{supplier_id}', 'data',
+        ['id', 'clinic_id', 'name', 'is_active', 'updated_at'], 'supplier',
+        match: {'id': 'supplier_id'}, skip: 'supplier_id', state: {'is_active': [true]})],
+  ),
+  SaOperation.pharmacyDrugActivate: SaAdminSpec(
+    'Activate local medication (staging)', 'Medication catalogue', 'POST',
+    'pharmacy/drugs/{id}/activate', 'data', _clinicalDrugKeys, 'clinic', [_clinicalId],
+    match: {'id': 'id'}, expected: {'is_active': true}, staging: true,
+    anchors: [SaAdminAnchor('pharmacy/drugs/{id}', 'data', _clinicalDrugKeys, 'clinic',
+        match: {'id': 'id'}, state: {'is_active': [false]})],
+  ),
+  SaOperation.pharmacyDrugDeactivate: SaAdminSpec(
+    'Deactivate local medication (staging)', 'Medication catalogue', 'POST',
+    'pharmacy/drugs/{id}/deactivate', 'data', _clinicalDrugKeys, 'clinic', [_clinicalId],
+    match: {'id': 'id'}, expected: {'is_active': false}, staging: true,
+    anchors: [SaAdminAnchor('pharmacy/drugs/{id}', 'data', _clinicalDrugKeys, 'clinic',
+        match: {'id': 'id'}, state: {'is_active': [true]})],
+  ),
+  SaOperation.labCatalogueList: SaAdminSpec(
+    'Laboratory test catalogue', 'Laboratory catalogue', 'GET',
+    'lab/tests', 'dataPage', _clinicalLabKeys, 'supplier',
+    [_clinicalPage, _clinicalPer, SaField('active_only', 'Active only', SaKind.choice, choices: ['true', 'false'])],
+  ),
+  SaOperation.labCatalogueDetail: SaAdminSpec(
+    'Laboratory catalogue test detail', 'Laboratory catalogue', 'GET',
+    'lab/tests/{id}', 'data', _clinicalLabKeys, 'supplier', [_clinicalId], match: {'id': 'id'},
+  ),
+  SaOperation.labCatalogueDraft: SaAdminSpec(
+    'Register inactive laboratory test (staging)', 'Laboratory catalogue', 'POST',
+    'lab/tests', 'data', _clinicalLabKeys, 'clinic',
+    [SaField('name', 'Test name', SaKind.text, max: 150),
+     SaField('code', 'Local test code', SaKind.text, max: 50),
+     SaField('sample_type', 'Sample type', SaKind.choice, choices: _clinicalSamples),
+     SaField('loinc_code', 'LOINC code (optional)', SaKind.text, required: false, max: 20)],
+    echo: ['name', 'code', 'sample_type', 'loinc_code'], expected: {'is_active': false},
+    createKey: ['code'], staging: true,
+  ),
   SaOperation.adminClinics: SaAdminSpec(
     "Authorized clinics",
     "Clinic registry",

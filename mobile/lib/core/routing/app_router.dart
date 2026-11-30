@@ -1696,6 +1696,8 @@ GoRouter createAppRouter({
                   ),
                   branchConfigurationStaged: kDebugMode && !kIsWeb &&
                       const bool.fromEnvironment('CSP_CLINIC_HIERARCHY_STAGED'),
+                  clinicalCatalogueStaged: kDebugMode && !kIsWeb &&
+                      const bool.fromEnvironment('CSP_CLINICAL_CATALOGUE_STAGED'),
                 ),
               );
             },
@@ -1751,6 +1753,8 @@ GoRouter createAppRouter({
                   guard: guard,
                   gate: wd09cfOneShotGate,
                   pharmacistMode: true,
+                  clinicalCatalogueStaged: kDebugMode && !kIsWeb &&
+                      const bool.fromEnvironment('CSP_CLINICAL_CATALOGUE_STAGED'),
                   staging: kDebugMode && !kIsWeb && const bool.fromEnvironment(
                     'CSP_PHARMACIST_INVENTORY_STAGED',
                   ),

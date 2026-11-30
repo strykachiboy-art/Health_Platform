@@ -96,6 +96,16 @@ enum SaOperation {
   adminReservationCancel,
   adminTheatreCreate,
   adminLabCatalogPrice,
+  pharmacyBatchDetail,
+  pharmacyExpiringBatches,
+  pharmacyDrugCreate,
+  pharmacyDrugMetadata,
+  pharmacyBatchCreate,
+  pharmacyDrugActivate,
+  pharmacyDrugDeactivate,
+  labCatalogueList,
+  labCatalogueDetail,
+  labCatalogueDraft,
 }
 
 enum SaKind { text, id, integer, choice, date, timestamp, object, salaries }
@@ -497,6 +507,8 @@ extension SaOperationContract on SaOperation {
                 'is_active',
                 'under_maintenance',
                 'is_headquarters',
+                'is_controlled',
+                'active_only',
               }.contains(field.key)
               ? value == 'true'
               : value;

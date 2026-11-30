@@ -133,6 +133,34 @@ extension _AdminOperationalRemote on SaWorkspaceRemote {
           SaWorkspaceRemote._require(row[e.key] == wanted);
         }
       }
+      if (keys.contains('is_controlled') && keys.contains('strength')) {
+        SaWorkspaceRemote._require(row['name'] is String &&
+            (row['name'] as String).trim().isNotEmpty &&
+            row['is_active'] is bool && row['is_controlled'] is bool &&
+            const {'antibiotic', 'analgesic', 'antiviral', 'antihistamine',
+              'vitamin', 'controlled_substance', 'other'}.contains(row['category']));
+      }
+      if (keys.contains('drug_id') && keys.contains('expiry_date')) {
+        SaWorkspaceRemote._positive(row['drug_id']);
+        final quantity = row['quantity_on_hand'];
+        final reorder = row['reorder_level'];
+        final expiry = row['expiry_date'];
+        final parsed = expiry is String ? DateTime.tryParse(expiry) : null;
+        SaWorkspaceRemote._require(quantity is int && quantity >= 0 &&
+            reorder is int && reorder >= 0 && row['batch_number'] is String &&
+            parsed != null && expiry == parsed.toIso8601String().substring(0, 10));
+        if (row['supplier_id'] != null) {
+          SaWorkspaceRemote._positive(row['supplier_id']);
+        }
+      }
+      if (keys.contains('sample_type') && keys.contains('critical_low')) {
+        SaWorkspaceRemote._require(row['name'] is String &&
+            (row['name'] as String).trim().isNotEmpty && row['is_active'] is bool &&
+            const {'blood', 'urine', 'stool', 'saliva', 'tissue', 'swab', 'other'}.contains(row['sample_type']));
+        if (q.operation == SaOperation.labCatalogueList && q.values['active_only'] == true) {
+          SaWorkspaceRemote._require(row['is_active'] == true);
+        }
+      }
       final projected = SaWorkspaceRemote._project(row, keys.toSet());
       SaWorkspaceRemote._require(
         projected.values.every(
@@ -293,6 +321,26 @@ extension _AdminOperationalRemote on SaWorkspaceRemote {
       spec.match,
     );
     final row = result.rows.single;
+    if (const {SaOperation.pharmacyDrugMetadata, SaOperation.pharmacyDrugActivate,
+      SaOperation.pharmacyDrugDeactivate}.contains(q.operation)) {
+      final previous = latest.single;
+      for (final key in const ['name', 'generic_name', 'category', 'rxnorm_code',
+        'dosage_form', 'strength', 'unit_price', 'is_controlled', 'manufacturer', 'barcode', 'is_active']) {
+        if (q.body.containsKey(key) || (key == 'is_active' &&
+            q.operation != SaOperation.pharmacyDrugMetadata)) {
+          continue;
+        }
+        SaWorkspaceRemote._require(row[key] == previous[key]);
+      }
+    }
+    if (q.operation == SaOperation.pharmacyBatchCreate) {
+      SaWorkspaceRemote._require(row.containsKey('supplier_id') &&
+          row['supplier_id'] == q.body['supplier_id']);
+    }
+    if (q.operation == SaOperation.labCatalogueDraft) {
+      SaWorkspaceRemote._require(const ['critical_low', 'critical_high', 'price', 'reference_range', 'unit']
+          .every((key) => row.containsKey(key) && row[key] == null));
+    }
     if (q.operation == SaOperation.adminClinicBranchConfiguration) {
       SaWorkspaceRemote._require(row.containsKey('parent_clinic_id') &&
           row['is_headquarters'] is bool &&
