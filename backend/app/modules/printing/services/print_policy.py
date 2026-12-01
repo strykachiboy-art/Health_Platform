@@ -175,6 +175,9 @@ def build_document(*, kind: str, clinic_id: int, record_id: int,
         names = (*names, *_ENRICHED[kind])
     if set(source) != set(names):
         raise PrintDenied('Unexpected or missing source fields')
+    if kind == 'payroll':
+        from .payroll_print import validate_snapshot_fields
+        validate_snapshot_fields(source)
     if 'invoice_items' in names:
         _validate_invoice_extension(source)
     if 'ordered_tests' in names:
