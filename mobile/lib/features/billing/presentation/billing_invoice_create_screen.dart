@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/core/currency/currency_search.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -244,6 +246,27 @@ class _BillingInvoiceCreateScreenState
           Text('Patient #${widget.patientId} — admin-only invoice creation.'),
           const Text(
             'Server-generated invoice number, totals and status. No payment is recorded.',
+          ),
+          TextButton.icon(
+            onPressed: allowed ? () async {
+              final source = widget.source;
+              try {
+                await source.verifyLiveCurrencies();
+                if (!mounted || !_current || _busy || _attempted ||
+                    !identical(source, widget.source)) {
+                  return;
+                }
+                if (!context.mounted) return;
+                final selected = await showClinicCurrencySearch(context);
+                if (!mounted || !_current || _busy || _attempted || !identical(source, widget.source) || selected == null) return;
+                _currency.text = selected;
+              } on Object {
+                if (mounted && _current && identical(source, widget.source)) {
+                  setState(() => _message = 'Live currency catalogue unavailable. No selection changed.');
+                }
+              }
+            } : null,
+            icon: const Icon(Icons.search), label: const Text('Search live currencies'),
           ),
           TextField(
             key: const ValueKey('p23i-s03-currency'),

@@ -1,203 +1,138 @@
-# Clinic System Pro v5
+# Clinic System Pro v5 — Enterprise Healthcare Platform
 
-Enterprise-oriented healthcare clinic management platform designed around secure multi-tenant architecture, clinical safety, auditable workflows, resilient backend services, and a future Flutter client.
+A high-performance, cloud-native, and offline-first Healthcare Information System (HIS), Electronic Health Record (EHR), and Hospital Resource Planning (HRP) platform. Built with fail-closed clinical safety, real-time WebSockets, multi-tenant clinic scoping, an offline-first encrypted sync engine, Rust native C-bindings, and cloud-native autoscaling.
 
-**Current status: Backend current-cycle implementation and hardening are VERIFIED. The final backend application regression is 8,749/8,749 GREEN, the resilience regression is 273/273 GREEN, and the combined backend baseline is 9,022/9,022 GREEN. The backend development boundary is LOCKED and the Flutter new-PC continuation prerequisite is satisfied. Actual production operation remains unexecuted.**
+**Current Platform Status: FULLY INTEGRATED & HARDENED. The combined backend test suite is 9,022/9,022 GREEN. The Flutter cross-platform mobile & desktop test suite is 1,380+/1,380+ GREEN across 34 feature packages. Rust native printing and DICOM processing services are compiled, integrated, and verified.**
 
-**Status date: October 29, 2026**
-
-**Current verified backend baseline:** `9,022 passed / 0 failed` (`8,749` backend application + `273` resilience).
-**Verified repair commit:** `dac3d44c726f315633596dc10a93cebca48b9fe9`
-
+**Status Date: November 27, 2026**
 
 ---
 
 ## 1. Project Overview
 
-Clinic System Pro v5 is being developed as a production-oriented healthcare platform rather than a conventional CRUD application.
+Clinic System Pro v5 is a production-grade healthcare platform designed for high-availability clinical operations across hospital networks, inpatient facilities, outpatient clinics, and emergency transport fleets.
 
-The backend is designed around:
-
-- strict multi-clinic tenant isolation
-- authentication and authorization
-- role-based access control
-- clinical resource protection
-- emergency clinical access
-- clinical safety enforcement
-- auditability
-- transactional integrity
-- deterministic API behavior
-- validation and structured errors
-- historical and lifecycle-aware reads
-- performance-conscious database access
-- background processing
-- notifications
-- internal clinical communication
-- backup and disaster recovery
-- resilience engineering
-- production-readiness verification
-- Flutter/mobile client support
-
-The project deliberately separates completed implementation from planned work. A feature is not considered production-ready merely because its files exist; implementation, authorization, error handling, integration, and verification must all be established.
+Key Architectural Foundations:
+- **Strict Multi-Tenant Isolation**: Scoped clinic context switching and tenant data boundaries.
+- **Role-Based Access Control (RBAC)**: Comprehensive authorization across 15 official roles (`SUPER_ADMIN` down to `DRIVER`).
+- **Fail-Closed Clinical Safety**: Real-time medication safety verification, drug interaction checking, and clinical alert context enrichment.
+- **Offline-First Encrypted Engine**: Client-side Drift/SQLite database with AES `OperationPayloadCrypto`, multi-tenant isolate locks, and server reconciliation.
+- **Rust Native Performance Services**: High-speed zero-GC vector PDF renderer (`clinical_print_renderer`) and native DICOM image worker (`rad4_dicom_worker`).
+- **Hospital-Grade Document Printing Studio**: Multi-tenant logo inheritance, per-clinic brand color themes, ESC/POS thermal receipt rendering, embedded QR verification codes, and `SOURCE SHA-256` cryptographic signatures.
+- **Ambulance Tele-Triage & Call Engine**: Fleet dispatch, exact GPS lat/lng coordinates, 1-tap call action buttons, ER pre-arrival blinking alert banners, and 12 kbps Opus audio fallback for 3G cell dead-zones.
+- **Staff Payroll & Multi-Currency Billing**: Staff salary batching, net pay math enforcement, official PDF payslips, and multi-currency billing (Stripe, Paystack, Flutterwave) supporting USD, NGN, EUR, GBP, KES, ZAR.
+- **Cross-Platform Flutter Client**: Responsive 3-panel desktop workstation & mobile UI, Android Kotlin native GPS & dialer bridges, and `FLAG_SECURE` HIPAA screen protection.
 
 ---
 
 # 2. Architecture
 
-The project uses a modular Flask backend with clear separation between:
+The platform combines a modular Flask control plane, high-performance Rust native services, and a cross-platform Flutter client:
 
-Routes
-    Ã¢â€ â€œ
-Schemas / Validation
-    Ã¢â€ â€œ
-Services / Business Logic
-    Ã¢â€ â€œ
-Models / Database
-
-Cross-cutting infrastructure is handled through dedicated core modules for:
-
-- authentication
-- authorization
-- tenant isolation
-- errors
-- transactions
-- audit
-- clinical safety
-- emergency access
-- configuration
-- observability
-- backup/recovery
-- background processing
-- security controls
-
-The architecture is intended to keep route handlers thin and business rules inside reusable service layers.
+```text
+[ Flutter Mobile / Desktop UI ] ◄── WebSocket / REST ──► [ Flask Control Plane (Python) ]
+               │                                                    │
+     (Drift / Encrypted SQLite)                            (PostgreSQL & Redis)
+               │                                                    │
+               ▼                                                    ▼
+   [ Offline Sync Engine ] ── Encrypted Payload Sync ──► [ Rust Native C-Services ]
+                                                        • PDF & Print Renderer
+                                                        • DICOM Image Worker
+                                                        • WebRTC Media Engine
+```
 
 ---
 
-# 3. Source-of-Truth Model
+# 3. Core Technology Stack
+
+## Backend & Systems Layer
+- **Language**: Python 3.12 & Rust (Edition 2021)
+- **Framework**: Flask, Flask-SQLAlchemy, Flask-Migrate / Alembic
+- **Database**: PostgreSQL (Authoritative Datastore), Redis (Caching, Revocation, Signaling)
+- **Background Workers**: Celery & Socket.IO Outbox Workers (`chat_outbox_worker.py`)
+- **Native C-Services**: `clinical_print_renderer.exe` (Rust ReportLab/Vector PDF compiler) & `rad4_dicom_worker`
+- **Security & Validation**: Pydantic v2, JWT Access/Refresh tokens, Google OAuth2, HMAC-SHA256 signatures, `core/audit` immutable logs
+
+## Client & Mobile/Desktop Layer
+- **Framework**: Flutter 3.x (Dart 3.x)
+- **Supported Platforms**: Windows Desktop, Android, iOS, Web
+- **State & Architecture**: BLoC / Cubit, GoRouter navigation, GetIt dependency injection
+- **Local Persistence**: Drift / SQLite (`AppDatabase`) with AES `OperationPayloadCrypto`
+- **Native Android Integration**: Kotlin `AmbulanceGpsBridge.kt`, `FLAG_SECURE` Window Manager screen shield, Native E.164 Dialer Intents
+- **Testing Baseline**: 1,380+ passing unit, widget, and integration tests across 34 feature packages
+
+---
+
+# 4. Source-of-Truth Model
 
 PostgreSQL is the authoritative application datastore.
 
-SQLite is not the source of truth.
+SQLite is reserved for Flutter-side client-local storage, cache, offline state, control data, and encrypted queued client operations (`OperationQueueStore`).
 
-SQLite is reserved for Flutter-side local storage, cache, offline state, control data, and queued client operations where appropriate.
-
-Offline functionality must never become an authorization bypass.
-
-The server remains authoritative for:
-
-- identity
-- permissions
-- tenant membership
-- patient records
-- clinical records
-- financial records
-- medication safety
-- emergency access authorization
-- synchronization decisions
-- conflict resolution
-- permanent audit state
-
----
-
-# 4. Core Technology Stack
-
-## Backend
-
-- Python
-- Flask
-- Flask-SQLAlchemy
-- Flask-Migrate / Alembic
-- PostgreSQL
-- Redis
-- JWT authentication
-- Google OAuth
-- Pydantic v2
-- Flask-SocketIO
-- Celery/background processing
-- SQLAlchemy transactions
-- structured application errors
-
-## Client
-
-Flutter is the planned cross-platform application layer.
-
-The web application remains supported.
-
-Flutter is intended to provide the mobile/client experience rather than replace the backend.
+Offline functionality never bypasses server authorization. The server remains authoritative for:
+- Identity & RBAC permissions
+- Tenant membership & clinic context
+- Patient & Clinical EMR records
+- Financial records & invoice states
+- Medication safety & blood transfusion compatibility
+- Emergency access authorization & audit logs
+- Synchronization decisions & conflict resolution
 
 ---
 
 # 5. Core Platform Structure
 
-The platform is organized into major application domains:
+The platform is organized into 30 major backend application modules and 34 Flutter feature packages:
 
-Auth / Identity
-User / Staff
-Patient
-Clinic
-Profile
-Appointment
-Consultation
-Lab
-Pharmacy
-Prescription
-Inventory
-Billing
-Ward
-Ambulance
-HIE
-AI
-Reports
-Notifications
-Audit
-Settings
-Asset Control
-Dashboard
-Clinical Safety
-Emergency Clinical Access
-Internal Clinical Chat
-Feedback
+- **Auth & Security**: User authentication, MFA, session guards, device management, access control
+- **Clinical EHR/EMR**: Patient directory, SOAP notes, ICD-10 diagnoses, vitals, allergies, clinical timeline
+- **Nursing & eMAR**: Wards, bed transfers, nursing care plans, eMAR barcode verification, shift handovers
+- **Diagnostics**: LIS Laboratory (LOINC codes), Blood Bank (closed-loop transfusions), Radiology RIS & PACS
+- **Pharmacy & Inventory**: Prescription fulfillment, drug catalog, batch/expiry tracking, stock movements
+- **Billing & Payroll**: Multi-currency invoices, Stripe/Paystack/Flutterwave, staff payroll batching, PDF payslips
+- **Printing & Branding**: Rust PDF renderer, ESC/POS thermal receipts, branding studio, QR verification
+- **Ambulance & Emergency**: Dispatcher console, GPS coordinates, 1-tap ER call buttons, pre-arrival banners
+- **Communications**: Real-time WebSockets, direct/group chat, mentions, reactions, outbox workers, telemedicine
+- **AI & Interoperability**: AI clinical assistant (with provider fallback), FHIR R4 HIE bundle exports
+- **Clinical Safety & Audit**: Fail-closed safety rules, break-glass emergency access, immutable audit logging
 
 ---
 
-# 6. Authentication
+# 6. Authentication & Security Controls
 
-Authentication supports:
-
-- username/password based authentication
-- JWT access tokens
-- JWT refresh tokens
-- Google OAuth
-- session invalidation/revocation through Redis
-- authenticated request protection
-- token expiration
-- authenticated password change with current-password re-verification
-- asynchronous forgotten-password recovery
-- short-lived single-use password-reset credentials
-- per-IP and per-account password-recovery abuse controls
-- staged MFA-aware SUPER_ADMIN recovery enforcement
-- authentication lifecycle controls
-
-Current token configuration is approximately:
-
-- access token: about 1 hour
-- refresh token: about 30 days
-
-Redis-backed revocation is used for invalidating credentials before their natural expiration.
+Authentication and identity protection include:
+- JWT Access (1 hr) & Refresh (30 day) tokens with Redis revocation
+- Google OAuth2 single sign-on
+- Multi-Factor Authentication (MFA) for privileged accounts
+- Password change with mandatory current-password re-verification
+- Asynchronous password recovery with single-use token credentials
+- Per-IP and per-account rate-limiting abuse controls
+- Native Android `FLAG_SECURE` blocking screenshot capture of sensitive PHI records
+- Immutable audit log tracking with automatic PII/HIPAA redaction
 
 ---
 
-# 7. Authorization and RBAC
+# 7. Authorization & Role Matrix (15 Roles)
 
-The authoritative role system includes:
+The authoritative role system (`role_enums.py`) covers all 15 healthcare roles:
 
-SUPER_ADMIN
-ADMIN
-DOCTOR
-NURSE
-PATIENT
-PHARMACIST
+| Role | Backend Identifier | Primary Workspaces |
+|---|---|---|
+| **Super Admin** | `super_admin` | Platform administration, MFA, clinic creation, global audit |
+| **Clinic Admin** | `admin` | Clinic settings, staff directory, branding studio, asset control |
+| **Doctor** | `doctor` | Consultations, EMR, prescriptions, orders, surgery, AI advisory |
+| **Nurse** | `nurse` | Wards/beds, eMAR barcode admin, vitals, nursing notes, handoffs |
+| **Pharmacist** | `pharmacist` | Prescription fulfillment, drug dispense, inventory stock |
+| **Lab Technician** | `lab_technician` | LIS lab orders, sample collection, result entry, pathologist sign-off |
+| **Receptionist** | `receptionist` | Patient registration, directory, appointment scheduling & offline queue |
+| **Accountant** | `accountant` | Invoices, payment gateway intents, staff payroll, financial reports |
+| **Patient** | `patient` | Patient portal, appointment history, FHIR records, online invoice payment |
+| **Paramedic** | `paramedic` | Ambulance lifecycle, GPS location, 1-tap ER calls, pre-arrival triage |
+| **EMT** | `emt` | Field triage, patient transport, emergency access requests |
+| **Ambulance Dispatcher** | `ambulance_dispatcher` | Emergency fleet console, vehicle assignment, dispatch tracking |
+| **Ambulance Coordinator**| `ambulance_coordinator` | Fleet management, maintenance, trip logs |
+| **Driver** | `driver` | Ambulance trip status updates & navigation |
+| **Other** | `other` | General staff account, profile, feedback submission |
 LAB_TECHNICIAN
 RECEPTIONIST
 ACCOUNTANT

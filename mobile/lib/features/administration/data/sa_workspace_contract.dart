@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'payroll_currency.dart';
+
 part 'admin_operational_contract.dart';
 
 // These are fixed Flask operations, not a generic HTTP console. No URL, role,
@@ -279,12 +281,14 @@ extension SaOperationContract on SaOperation {
       ? 'Leave review'
       : 'Payroll';
   bool get clinicRequired => index > SaOperation.failures.index;
-  bool get releaseHeld => (adminSpec?.staging ?? false) || const {
-    SaOperation.ruleCreate,
-    SaOperation.ruleUpdate,
-    SaOperation.ruleDisable,
-    SaOperation.payrollGenerate,
-  }.contains(this);
+  bool get releaseHeld =>
+      (adminSpec?.staging ?? false) ||
+      const {
+        SaOperation.ruleCreate,
+        SaOperation.ruleUpdate,
+        SaOperation.ruleDisable,
+        SaOperation.payrollGenerate,
+      }.contains(this);
   bool get writes => method != 'GET';
   String get method => switch (this) {
     SaOperation.ruleUpdate => 'PATCH',
@@ -424,6 +428,12 @@ extension SaOperationContract on SaOperation {
     SaOperation.excuseReject || SaOperation.leaveReject => const [_id, _reason],
     SaOperation.payroll => const [_page, _staffFilter],
     SaOperation.payrollGenerate => const [
+      SaField(
+        'currency',
+        'Payroll currency',
+        SaKind.choice,
+        choices: clinicPayrollCurrencies,
+      ),
       SaField('pay_period_start', 'Period start YYYY-MM-DD', SaKind.date),
       SaField('pay_period_end', 'Period end YYYY-MM-DD', SaKind.date),
       SaField(
@@ -493,7 +503,8 @@ extension SaOperationContract on SaOperation {
             throw const FormatException('Use YYYY-MM-DD.');
           }
           final date = DateTime.tryParse(value);
-          if (date == null || date.toIso8601String().substring(0, 10) != value) {
+          if (date == null ||
+              date.toIso8601String().substring(0, 10) != value) {
             throw const FormatException('Invalid calendar date.');
           }
           values[field.key] = value;
@@ -528,7 +539,7 @@ extension SaOperationContract on SaOperation {
                 id > 2147483647 ||
                 id.toString() != entry.key ||
                 salary is! String ||
-                !RegExp(r'^\d{1,12}(?:\.\d{1,2})?$').hasMatch(salary)) {
+                !RegExp(r'^\d{1,12}(?:\.\d{1,3})?$').hasMatch(salary)) {
               throw const FormatException(
                 'Salary entries require positive staff IDs and decimal strings.',
               );
@@ -585,6 +596,12 @@ extension SaOperationContract on SaOperation {
     final body = Map<String, dynamic>.of(values)..remove('id');
     if (this == SaOperation.ruleUpdate && body.isEmpty) {
       throw const FormatException('Enter at least one change.');
+    }
+    if (this == SaOperation.payrollGenerate) {
+      validatePayrollDenomination(
+        body['currency'],
+        (body['salary_lookup'] as Map).values,
+      );
     }
     if (this == SaOperation.payrollGenerate &&
         (body['pay_period_end'] as String).compareTo(

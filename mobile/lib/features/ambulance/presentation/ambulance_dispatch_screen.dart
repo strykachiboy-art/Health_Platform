@@ -1,6 +1,7 @@
 // P23I.S06: standalone management-only ambulance request and dispatch screen.
 // Explicit review + confirmation, no route registration or automatic POST replay.
 import 'dart:async';
+import '../data/ambulance_gps_client.dart';
 
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/features/ambulance/data/ambulance_dispatch_remote_data_source.dart';
@@ -30,6 +31,8 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
   final _pickup = TextEditingController();
   final _destination = TextEditingController();
   final _notes = TextEditingController();
+  final _pickupLat = TextEditingController(), _pickupLng = TextEditingController();
+  final _destinationLat = TextEditingController(), _destinationLng = TextEditingController();
   final _tripId = TextEditingController();
   final _vehicleId = TextEditingController();
   final _driverId = TextEditingController();
@@ -86,6 +89,7 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
       _pickup,
       _destination,
       _notes,
+      _pickupLat, _pickupLng, _destinationLat, _destinationLng,
       _tripId,
       _vehicleId,
       _driverId,
@@ -157,6 +161,15 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
     return parsed!;
   }
 
+  static double? _coordinate(String text) {
+    final v = text.trim();
+    if (v.isEmpty) { return null; }
+    if (!RegExp(r'^-?\d{1,3}(?:\.\d{1,6})?$').hasMatch(v)) {
+      throw const FormatException('Invalid coordinate');
+    }
+    return double.parse(v);
+  }
+
   AmbulanceTripDraft _draft() {
     final draft = AmbulanceTripDraft(
       tripType: _tripType,
@@ -167,6 +180,10 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
           ? null
           : _destination.text.trim(),
       notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+      pickupLat: ambulanceGpsStaged ? _coordinate(_pickupLat.text) : null,
+      pickupLng: ambulanceGpsStaged ? _coordinate(_pickupLng.text) : null,
+      destinationLat: ambulanceGpsStaged ? _coordinate(_destinationLat.text) : null,
+      destinationLng: ambulanceGpsStaged ? _coordinate(_destinationLng.text) : null,
     );
     draft.toRequestBody();
     return draft;
@@ -215,6 +232,8 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
       'Request one ${draft.tripType} ambulance trip. '
       'Patient: ${draft.patientId ?? 'not yet assigned'}; '
       'admission: ${draft.admissionId ?? 'none'}. '
+      'Pickup pin: ${draft.pickupLat ?? 'not recorded'}, ${draft.pickupLng ?? 'not recorded'}. '
+      'Destination pin: ${draft.destinationLat ?? 'not recorded'}, ${draft.destinationLng ?? 'not recorded'}. '
       'This creates a REQUESTED trip; it does not dispatch a vehicle.',
     );
     if (!_accept(generation) || !accepted) {
@@ -455,6 +474,13 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
             ),
             _field('p23i-s06-pickup', 'Pickup address', _pickup),
             _field('p23i-s06-destination', 'Destination address', _destination),
+            if (ambulanceGpsStaged) ...[
+              const Text('Optional verified map coordinates (both values per pin; up to six decimals).'),
+              _field('gps-pickup-lat', 'Pickup latitude', _pickupLat, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true)),
+              _field('gps-pickup-lng', 'Pickup longitude', _pickupLng, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true)),
+              _field('gps-destination-lat', 'Destination latitude', _destinationLat, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true)),
+              _field('gps-destination-lng', 'Destination longitude', _destinationLng, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true)),
+            ],
             _field('p23i-s06-notes', 'Transport notes', _notes),
           ] else ...<Widget>[
             _field(

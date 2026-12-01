@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/core/currency/clinic_currency.dart';
+
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 import 'package:clinic_system_pro/features/billing/data/billing_outstanding_remote_data_source.dart';
@@ -57,9 +59,20 @@ class BillingInvoiceCreateRemoteDataSource {
   static bool _same(AuthTokenResponse a, AuthTokenResponse b) =>
       a.userId == b.userId &&
       a.clinicContextId == b.clinicContextId &&
+      a.tenantId == b.tenantId &&
       a.role.trim().toLowerCase() == b.role.trim().toLowerCase() &&
       a.accessToken == b.accessToken &&
       a.refreshToken == b.refreshToken;
+
+  Future<void> verifyLiveCurrencies() async {
+    final revision = reader.sessionNavigationGuard.revision;
+    final before = await _admin(revision);
+    final response = await reader.apiClient.getJson('api/v1/settings/currencies', bearerToken: before.accessToken);
+    if (!_same(before, await _admin(revision)) || !_current(revision)) {
+      throw const BillingInvoiceCreateScopeUnavailable();
+    }
+    verifyCurrencyCatalogue(response);
+  }
 
   Future<CreatedInvoice> createOnce({
     required InvoiceDraft draft,

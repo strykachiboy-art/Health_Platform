@@ -1,6 +1,11 @@
+import 'package:clinic_system_pro/core/currency/currency_search.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:clinic_system_pro/features/printing/data/clinic_print_service.dart';
+import 'package:clinic_system_pro/features/printing/presentation/clinic_print_action.dart';
+import 'package:clinic_system_pro/features/administration/data/payroll_currency.dart';
 import 'package:flutter/material.dart';
 
 import '../data/sa_workspace_contract.dart';
@@ -143,10 +148,13 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     };
   }
 
-  Iterable<SaField> get _visibleFields => _operation.fields.where((f) =>
-      !(widget.source.doctorMode &&
-          (_operation == SaOperation.excuses || _operation == SaOperation.leaves) &&
-          f.key == 'staff_id'));
+  Iterable<SaField> get _visibleFields => _operation.fields.where(
+    (f) =>
+        !(widget.source.doctorMode &&
+            (_operation == SaOperation.excuses ||
+                _operation == SaOperation.leaves) &&
+            f.key == 'staff_id'),
+  );
 
   Map<String, String> _values() => {
     for (final f in _visibleFields)
@@ -247,6 +255,22 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(f.label),
+          if (f.key == 'currency')
+            TextButton.icon(
+              onPressed: !enabled ? null : () async {
+                final session = _session;
+                final generation = _generation;
+                final operation = _operation;
+                if (session == null || !_valid(generation, session)) return;
+                final selected = await showClinicCurrencySearch(context);
+                if (selected == null || !_valid(generation, session) ||
+                    _busy || _review != null || operation != _operation) {
+                  return;
+                }
+                setState(() => _choices[f.key] = selected);
+              },
+              icon: const Icon(Icons.search), label: const Text('Search pinned currencies'),
+            ),
           DropdownButton<String>(
             key: ValueKey('sa-field-${f.key}'),
             isExpanded: true,
@@ -286,9 +310,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     final s = _session;
     if (s == null || !widget.source.current(s)) {
       return Scaffold(
-        appBar: AppBar(
-          title: Text(_workspaceTitle),
-        ),
+        appBar: AppBar(title: Text(_workspaceTitle)),
         body: Center(
           child: _busy
               ? const CircularProgressIndicator()
@@ -314,9 +336,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     final review = _review;
     final result = _result;
     return Scaffold(
-      appBar: AppBar(
-          title: Text(_workspaceTitle),
-        ),
+      appBar: AppBar(title: Text(_workspaceTitle)),
       body: ListView(
         key: const ValueKey('sa-workspace'),
         padding: const EdgeInsets.all(20),
@@ -428,7 +448,27 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             ),
             if (result.rows.isEmpty)
               const Text('No matching records returned.'),
-            for (final row in result.rows) _record(row),
+            for (final row in result.rows) ...[
+              _record(row),
+              if (const [
+                SaOperation.payroll,
+                SaOperation.payrollDetail,
+                SaOperation.payrollGenerate,
+              ].contains(_operation)) ...[
+                Text(payrollCurrencyLabel(row['currency'])),
+                if (clinicPrintStaged &&
+                    ClinicPrintSource.payroll.allowsRole(s.actor.role) &&
+                    row['id'] is int)
+                  ClinicPrintAction(
+                    api: widget.source.apiClient,
+                    loadSession: widget.source.loadSession,
+                    guard: widget.source.guard,
+                    source: ClinicPrintSource.payroll,
+                    recordId: row['id'] as int,
+                    enabled: !_busy,
+                  ),
+              ],
+            ],
           ],
         ],
       ),

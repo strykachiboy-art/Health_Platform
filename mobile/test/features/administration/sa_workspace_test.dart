@@ -130,6 +130,7 @@ Map<String, dynamic> _payroll({int clinic = 7}) => {
   'staff_id': 8,
   'pay_period_start': '2027-01-01',
   'pay_period_end': '2027-01-31',
+  'currency': 'NGN',
   'base_salary': '500.00',
   'bonuses': '0.00',
   'deductions': '0.00',
@@ -334,11 +335,13 @@ const _cases = <SaOperation, _Case>{
     {
       'pay_period_start': '2027-01-01',
       'pay_period_end': '2027-01-31',
+      'currency': 'NGN',
       'salary_lookup': '{"8":"500.00"}',
     },
     {
       'pay_period_start': '2027-01-01',
       'pay_period_end': '2027-01-31',
+      'currency': 'NGN',
       'salary_lookup': {'8': '500.00'},
     },
   ),
@@ -446,8 +449,13 @@ void main() {
       addTearDown(client.close);
       final guard = SessionNavigationGuard()..markSessionAvailable();
       addTearDown(guard.dispose);
-      final source = _source(client, guard, doctorMode: true, staging: false,
-          load: () async => _actor(role: 'doctor', tenant: doctorTenant));
+      final source = _source(
+        client,
+        guard,
+        doctorMode: true,
+        staging: false,
+        load: () async => _actor(role: 'doctor', tenant: doctorTenant),
+      );
       final actor = await source.session();
       expect(source.allows(actor, op), isTrue);
       final SaResult result;
@@ -455,7 +463,10 @@ void main() {
         final review = await source.review(actor, op, fields);
         expect(calls, 0);
         result = await source.submit(review);
-        await expectLater(source.submit(review), throwsA(isA<Wd09cfAlreadyAttempted>()));
+        await expectLater(
+          source.submit(review),
+          throwsA(isA<Wd09cfAlreadyAttempted>()),
+        );
       } else {
         result = await source.read(actor, op, fields);
       }
@@ -463,56 +474,118 @@ void main() {
       expect(calls, 1);
     });
   }
-  test('doctor exact operation allowlist denies every other action before HTTP', () async {
-    var calls = 0;
-    final client = MockClient((_) async {calls++; throw StateError('Unexpected HTTP');});
-    addTearDown(client.close);
-    final guard = SessionNavigationGuard()..markSessionAvailable();
-    addTearDown(guard.dispose);
-    for (final staging in [false, true]) {
-      final source = _source(client, guard, doctorMode: true, staging: staging,
-          load: () async => _actor(role: 'doctor', tenant: doctorTenant));
-      final actor = await source.session();
-      expect(SaOperation.values.where((op) => source.allows(actor, op)).toSet(), expectedDoctor);
-      for (final op in SaOperation.values.where((op) => !expectedDoctor.contains(op))) {
-        if (op.writes) {
-          await expectLater(source.review(actor, op, {}), throwsA(isA<SaUnavailable>()));
-        } else {
-          await expectLater(source.read(actor, op, {}), throwsA(isA<SaUnavailable>()));
+  test(
+    'doctor exact operation allowlist denies every other action before HTTP',
+    () async {
+      var calls = 0;
+      final client = MockClient((_) async {
+        calls++;
+        throw StateError('Unexpected HTTP');
+      });
+      addTearDown(client.close);
+      final guard = SessionNavigationGuard()..markSessionAvailable();
+      addTearDown(guard.dispose);
+      for (final staging in [false, true]) {
+        final source = _source(
+          client,
+          guard,
+          doctorMode: true,
+          staging: staging,
+          load: () async => _actor(role: 'doctor', tenant: doctorTenant),
+        );
+        final actor = await source.session();
+        expect(
+          SaOperation.values.where((op) => source.allows(actor, op)).toSet(),
+          expectedDoctor,
+        );
+        for (final op in SaOperation.values.where(
+          (op) => !expectedDoctor.contains(op),
+        )) {
+          if (op.writes) {
+            await expectLater(
+              source.review(actor, op, {}),
+              throwsA(isA<SaUnavailable>()),
+            );
+          } else {
+            await expectLater(
+              source.read(actor, op, {}),
+              throwsA(isA<SaUnavailable>()),
+            );
+          }
         }
       }
-    }
-    expect(calls, 0);
-  });
-  test('doctor workspace rejects foreign roles, absent clinic and absent tenant', () async {
-    final client = MockClient((_) async => throw StateError('Unexpected HTTP'));
-    addTearDown(client.close);
-    final guard = SessionNavigationGuard()..markSessionAvailable();
-    addTearDown(guard.dispose);
-    for (final state in [
-      for (final role in ['super_admin','admin','nurse','pharmacist','lab_technician','receptionist','accountant','patient','paramedic','emt','ambulance_dispatcher','ambulance_coordinator','driver','other'])
-        _actor(role: role, tenant: doctorTenant),
-      _actor(role: 'doctor', clinic: null, tenant: doctorTenant),
-      _actor(role: 'doctor'),
-    ]) {
-      final source = _source(client, guard, doctorMode: true, load: () async => state);
-      await expectLater(source.session(), throwsA(isA<SaUnavailable>()));
-    }
-    final ambiguous = _source(client, guard, doctorMode: true, adminMode: true,
-        load: () async => _actor(role: 'doctor', tenant: doctorTenant));
-    await expectLater(ambiguous.session(), throwsA(isA<SaUnavailable>()));
-  });
+      expect(calls, 0);
+    },
+  );
+  test(
+    'doctor workspace rejects foreign roles, absent clinic and absent tenant',
+    () async {
+      final client = MockClient(
+        (_) async => throw StateError('Unexpected HTTP'),
+      );
+      addTearDown(client.close);
+      final guard = SessionNavigationGuard()..markSessionAvailable();
+      addTearDown(guard.dispose);
+      for (final state in [
+        for (final role in [
+          'super_admin',
+          'admin',
+          'nurse',
+          'pharmacist',
+          'lab_technician',
+          'receptionist',
+          'accountant',
+          'patient',
+          'paramedic',
+          'emt',
+          'ambulance_dispatcher',
+          'ambulance_coordinator',
+          'driver',
+          'other',
+        ])
+          _actor(role: role, tenant: doctorTenant),
+        _actor(role: 'doctor', clinic: null, tenant: doctorTenant),
+        _actor(role: 'doctor'),
+      ]) {
+        final source = _source(
+          client,
+          guard,
+          doctorMode: true,
+          load: () async => state,
+        );
+        await expectLater(source.session(), throwsA(isA<SaUnavailable>()));
+      }
+      final ambiguous = _source(
+        client,
+        guard,
+        doctorMode: true,
+        adminMode: true,
+        load: () async => _actor(role: 'doctor', tenant: doctorTenant),
+      );
+      await expectLater(ambiguous.session(), throwsA(isA<SaUnavailable>()));
+    },
+  );
   test('doctor personal HR reads cannot send another staff filter', () async {
     var calls = 0;
-    final client = MockClient((_) async {calls++; throw StateError('Unexpected HTTP');});
+    final client = MockClient((_) async {
+      calls++;
+      throw StateError('Unexpected HTTP');
+    });
     addTearDown(client.close);
     final guard = SessionNavigationGuard()..markSessionAvailable();
     addTearDown(guard.dispose);
-    final source = _source(client, guard, doctorMode: true,
-        load: () async => _actor(role: 'doctor', tenant: doctorTenant));
+    final source = _source(
+      client,
+      guard,
+      doctorMode: true,
+      load: () async => _actor(role: 'doctor', tenant: doctorTenant),
+    );
     final actor = await source.session();
     for (final op in [SaOperation.excuses, SaOperation.leaves]) {
-      await expectLater(source.read(actor, op, {'staff_id':'99'}), throwsA(isA<SaUnavailable>()));
+      await expectLater(
+        source.read(actor, op, {'staff_id': '99'}),
+        throwsA(isA<SaUnavailable>()),
+      );
     }
     expect(calls, 0);
   });
@@ -521,25 +594,48 @@ void main() {
     addTearDown(guard.dispose);
     final client = MockClient((_) async {
       guard.invalidate();
-      return _reply({'data':[_membership()]});
+      return _reply({
+        'data': [_membership()],
+      });
     });
     addTearDown(client.close);
-    final source = _source(client, guard, doctorMode: true,
-        load: () async => _actor(role: 'doctor', tenant: doctorTenant));
+    final source = _source(
+      client,
+      guard,
+      doctorMode: true,
+      load: () async => _actor(role: 'doctor', tenant: doctorTenant),
+    );
     final actor = await source.session();
-    await expectLater(source.read(actor, SaOperation.departmentMembers, {'department_id':'9'}), throwsA(isA<SaUnavailable>()));
+    await expectLater(
+      source.read(actor, SaOperation.departmentMembers, {'department_id': '9'}),
+      throwsA(isA<SaUnavailable>()),
+    );
   });
-  testWidgets('doctor workspace only renders its explicit operation set', (tester) async {
+  testWidgets('doctor workspace only renders its explicit operation set', (
+    tester,
+  ) async {
     final guard = SessionNavigationGuard()..markSessionAvailable();
     addTearDown(guard.dispose);
     final client = MockClient((_) async => throw StateError('Unexpected HTTP'));
     addTearDown(client.close);
-    final source = _source(client, guard, doctorMode: true, staging: false,
-        load: () async => _actor(role: 'doctor', tenant: doctorTenant));
-    await tester.pumpWidget(MaterialApp(home: SaWorkspaceScreen(source: source)));
+    final source = _source(
+      client,
+      guard,
+      doctorMode: true,
+      staging: false,
+      load: () async => _actor(role: 'doctor', tenant: doctorTenant),
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: SaWorkspaceScreen(source: source)),
+    );
     await tester.pumpAndSettle();
-    expect(find.text('Doctor clinic resources and personal records'), findsOneWidget);
-    final menu = tester.widget<DropdownButton<SaOperation>>(find.byKey(const ValueKey('sa-operation')));
+    expect(
+      find.text('Doctor clinic resources and personal records'),
+      findsOneWidget,
+    );
+    final menu = tester.widget<DropdownButton<SaOperation>>(
+      find.byKey(const ValueKey('sa-operation')),
+    );
     expect(menu.items!.map((item) => item.value).toSet(), expectedDoctor);
     menu.onChanged!(SaOperation.leaves);
     await tester.pumpAndSettle();
@@ -547,82 +643,149 @@ void main() {
   });
 
   const tenant = '12345678-1234-1234-1234-123456789abc';
-  for (final op in SaWorkspaceRemote.adminOperations.where((op) => !op.isExtendedAdmin)) {
-    test('admin contract ${op.name}: exact verb path body and response', () async {
-      final c = _cases[op]!;
+  for (final op in SaWorkspaceRemote.adminOperations.where(
+    (op) => !op.isExtendedAdmin,
+  )) {
+    test(
+      'admin contract ${op.name}: exact verb path body and response',
+      () async {
+        final c = _cases[op]!;
+        final guard = SessionNavigationGuard()..markSessionAvailable();
+        addTearDown(guard.dispose);
+        var finalCalls = 0;
+        final client = MockClient((r) async {
+          expect(r.headers['authorization'], 'Bearer test-access');
+          final path = r.url.path + (r.url.hasQuery ? '?${r.url.query}' : '');
+          if (r.method == c.verb && path == c.path) {
+            finalCalls++;
+            if (op.writes && c.verb != 'DELETE') {
+              expect(jsonDecode(r.body), c.body);
+            } else {
+              expect(r.body, isEmpty);
+            }
+            return _reply(_final(op));
+          }
+          expect(r.method, 'GET');
+          return _reply(_preread(op, path));
+        });
+        addTearDown(client.close);
+        final source = _source(
+          client,
+          guard,
+          adminMode: true,
+          load: () async => _actor(role: 'admin', tenant: tenant),
+        );
+        final s = await source.session();
+        final SaResult result;
+        if (op.writes) {
+          final review = await source.review(s, op, c.fields);
+          expect(finalCalls, 0);
+          result = await source.submit(review);
+          await expectLater(
+            source.submit(review),
+            throwsA(isA<Wd09cfAlreadyAttempted>()),
+          );
+        } else {
+          result = await source.read(s, op, c.fields);
+        }
+        expect(finalCalls, 1);
+        expect(result.rows, isNotEmpty);
+        expect(jsonEncode(result.rows), isNot(contains('never-render')));
+      },
+    );
+  }
+  test(
+    'admin workspace rejects seven platform operations, zero HTTP',
+    () async {
       final guard = SessionNavigationGuard()..markSessionAvailable();
       addTearDown(guard.dispose);
-      var finalCalls = 0;
+      var calls = 0;
       final client = MockClient((r) async {
-        expect(r.headers['authorization'], 'Bearer test-access');
-        final path = r.url.path + (r.url.hasQuery ? '?${r.url.query}' : '');
-        if (r.method == c.verb && path == c.path) {
-          finalCalls++;
-          if (op.writes && c.verb != 'DELETE') {
-            expect(jsonDecode(r.body), c.body);
-          } else {
-            expect(r.body, isEmpty);
-          }
-          return _reply(_final(op));
-        }
-        expect(r.method, 'GET');
-        return _reply(_preread(op, path));
+        calls++;
+        throw StateError('Unexpected HTTP');
       });
       addTearDown(client.close);
-      final source = _source(client, guard,
+      final source = _source(
+        client,
+        guard,
         adminMode: true,
         load: () async => _actor(role: 'admin', tenant: tenant),
       );
       final s = await source.session();
-      final SaResult result;
-      if (op.writes) {
-        final review = await source.review(s, op, c.fields);
-        expect(finalCalls, 0);
-        result = await source.submit(review);
-        await expectLater(source.submit(review),
-          throwsA(isA<Wd09cfAlreadyAttempted>()));
-      } else {
-        result = await source.read(s, op, c.fields);
+      final held = SaOperation.values
+          .where((op) => !SaWorkspaceRemote.adminOperations.contains(op))
+          .toList();
+      expect(held, hasLength(7));
+      expect(
+        SaWorkspaceRemote.adminOperations.where((op) => !op.isExtendedAdmin),
+        hasLength(18),
+      );
+      expect(
+        SaWorkspaceRemote.adminOperations.where((op) => op.isExtendedAdmin),
+        hasLength(63),
+      );
+      for (final op in held) {
+        expect(source.allows(s, op), isFalse);
+        await expectLater(
+          op.writes
+              ? source.review(s, op, _cases[op]!.fields)
+              : source.read(s, op, _cases[op]!.fields),
+          throwsA(isA<SaUnavailable>()),
+        );
       }
-      expect(finalCalls, 1);
-      expect(result.rows, isNotEmpty);
-      expect(jsonEncode(result.rows), isNot(contains('never-render')));
-    });
-  }
-  test('admin workspace rejects seven platform operations, zero HTTP', () async {
-    final guard = SessionNavigationGuard()..markSessionAvailable();
-    addTearDown(guard.dispose);
-    var calls = 0;
-    final client = MockClient((r) async {
-      calls++;
-      throw StateError('Unexpected HTTP');
-    });
-    addTearDown(client.close);
-    final source = _source(client, guard, adminMode: true,
-      load: () async => _actor(role: 'admin', tenant: tenant));
-    final s = await source.session();
-    final held = SaOperation.values.where(
-      (op) => !SaWorkspaceRemote.adminOperations.contains(op),
-    ).toList();
-    expect(held, hasLength(7));
-    expect(SaWorkspaceRemote.adminOperations.where((op) => !op.isExtendedAdmin), hasLength(18));
-    expect(SaWorkspaceRemote.adminOperations.where((op) => op.isExtendedAdmin), hasLength(63));
-    for (final op in held) {
-      expect(source.allows(s, op), isFalse);
+      final locked = _source(
+        client,
+        guard,
+        adminMode: true,
+        staging: false,
+        load: () async => _actor(role: 'admin', tenant: tenant),
+      );
+      final a = await locked.session();
       await expectLater(
-        op.writes ? source.review(s, op, _cases[op]!.fields)
-          : source.read(s, op, _cases[op]!.fields),
+        locked.review(
+          a,
+          SaOperation.payrollGenerate,
+          _cases[SaOperation.payrollGenerate]!.fields,
+        ),
         throwsA(isA<SaUnavailable>()),
       );
-    }
-    final locked = _source(client, guard, adminMode: true, staging: false,
-      load: () async => _actor(role: 'admin', tenant: tenant));
-    final a = await locked.session();
-    await expectLater(locked.review(a, SaOperation.payrollGenerate,
-      _cases[SaOperation.payrollGenerate]!.fields), throwsA(isA<SaUnavailable>()));
-    expect(calls, 0);
-  });
-  test('admin workspace rejects missing tenant, clinic and foreign roles', () async {
+      expect(calls, 0);
+    },
+  );
+  test(
+    'admin workspace rejects missing tenant, clinic and foreign roles',
+    () async {
+      final guard = SessionNavigationGuard()..markSessionAvailable();
+      addTearDown(guard.dispose);
+      var calls = 0;
+      final client = MockClient((r) async {
+        calls++;
+        throw StateError('Unexpected HTTP');
+      });
+      addTearDown(client.close);
+      for (final a in [
+        _actor(role: 'admin'),
+        _actor(role: 'admin', clinic: null, tenant: tenant),
+        _actor(role: 'super_admin', tenant: tenant),
+        _actor(role: 'doctor', tenant: tenant),
+        _actor(role: 'nurse', tenant: tenant),
+      ]) {
+        await expectLater(
+          _source(
+            client,
+            guard,
+            adminMode: true,
+            load: () async => a,
+          ).session(),
+          throwsA(isA<SaUnavailable>()),
+        );
+      }
+      expect(calls, 0);
+    },
+  );
+  testWidgets('clinic Admin workspace excludes platform operations', (
+    tester,
+  ) async {
     final guard = SessionNavigationGuard()..markSessionAvailable();
     addTearDown(guard.dispose);
     var calls = 0;
@@ -631,38 +794,28 @@ void main() {
       throw StateError('Unexpected HTTP');
     });
     addTearDown(client.close);
-    for (final a in [
-      _actor(role: 'admin'),
-      _actor(role: 'admin', clinic: null, tenant: tenant),
-      _actor(role: 'super_admin', tenant: tenant),
-      _actor(role: 'doctor', tenant: tenant),
-      _actor(role: 'nurse', tenant: tenant),
-    ]) {
-      await expectLater(_source(client, guard, adminMode: true,
-        load: () async => a).session(), throwsA(isA<SaUnavailable>()));
-    }
-    expect(calls, 0);
-  });
-  testWidgets('clinic Admin workspace excludes platform operations', (tester) async {
-    final guard = SessionNavigationGuard()..markSessionAvailable();
-    addTearDown(guard.dispose);
-    var calls = 0;
-    final client = MockClient((r) async {
-      calls++;
-      throw StateError('Unexpected HTTP');
-    });
-    addTearDown(client.close);
-    await tester.pumpWidget(MaterialApp(home: SaWorkspaceScreen(
-      source: _source(client, guard, adminMode: true, staging: false,
-        load: () async => _actor(role: 'admin', tenant: tenant)),
-    )));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SaWorkspaceScreen(
+          source: _source(
+            client,
+            guard,
+            adminMode: true,
+            staging: false,
+            load: () async => _actor(role: 'admin', tenant: tenant),
+          ),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Clinic administration workspace'), findsOneWidget);
     final dropdown = tester.widget<DropdownButton<SaOperation>>(
       find.byKey(const ValueKey('sa-operation')),
     );
-    expect(dropdown.items!.map((e) => e.value).toSet(),
-      SaWorkspaceRemote.adminOperations.where((op) => !op.releaseHeld).toSet());
+    expect(
+      dropdown.items!.map((e) => e.value).toSet(),
+      SaWorkspaceRemote.adminOperations.where((op) => !op.releaseHeld).toSet(),
+    );
     expect(calls, 0);
   });
   for (final op in _cases.keys) {
@@ -678,8 +831,7 @@ void main() {
           finalCalls++;
           if (op.writes && c.verb != 'DELETE') {
             expect(jsonDecode(r.body), c.body);
-          }
-          else {
+          } else {
             expect(r.body, isEmpty);
           }
           return _reply(_final(op));
@@ -763,6 +915,7 @@ void main() {
       () => SaOperation.payrollGenerate.prepare({
         'pay_period_start': '2027-02-30',
         'pay_period_end': '2027-03-01',
+        'currency': 'NGN',
         'salary_lookup': '{"8":"10"}',
       }),
       throwsFormatException,
@@ -771,6 +924,7 @@ void main() {
       () => SaOperation.payrollGenerate.prepare({
         'pay_period_start': '2027-01-01',
         'pay_period_end': '2027-01-31',
+        'currency': 'NGN',
         'salary_lookup': '{"8":500}',
       }),
       throwsFormatException,

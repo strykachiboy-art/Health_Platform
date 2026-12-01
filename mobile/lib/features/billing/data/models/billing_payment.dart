@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/core/currency/clinic_currency.dart';
+
 import 'package:clinic_system_pro/features/billing/data/models/outstanding_invoice.dart';
 
 /// P23I.S04 — backend-owned money/status only. Never infer paid from a callback.
@@ -74,12 +76,15 @@ class BillingPaymentDraft {
           OutstandingInvoiceStatus.overdue,
         }.contains(invoice.status) ||
         invoice.currency == null ||
-        !RegExp(r'^[A-Z]{3}$').hasMatch(invoice.currency!) ||
+        !isClinicCurrency(invoice.currency) ||
         !withinBalance(amount, invoice)) {
       throw const FormatException(
         'Payment exceeds verified invoice balance or scope.',
       );
     }
+    currencyUnits(invoice.currency, amount, integerDigits: 8);
+    currencyUnits(invoice.currency, invoice.totalAmount, integerDigits: 8);
+    currencyUnits(invoice.currency, invoice.amountPaid, integerDigits: 8);
     if (reference != null &&
         (reference!.isEmpty ||
             reference!.length > 120 ||
@@ -89,6 +94,9 @@ class BillingPaymentDraft {
       throw const FormatException('Invalid payment reference.');
     }
     if (flow == BillingPaymentFlow.gatewayInitialize) {
+      if (!gatewayCurrencyAllowed(gateway, invoice.currency)) {
+        throw const FormatException('Gateway currency is not enabled.');
+      }
       if (!const <String>{
             'card',
             'bank_transfer',
@@ -196,7 +204,7 @@ class BillingPaymentConfirmation {
         BillingPaymentDraft.compare(amount, requested.amount) != 0 ||
         method != requested.method ||
         gateway != requested.gateway ||
-        (currency != null && currency != requested.invoice.currency) ||
+        currency != requested.invoice.currency ||
         (requested.reference != null && reference != requested.reference)) {
       throw const FormatException('Payment response does not match request.');
     }

@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/core/currency/clinic_currency.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -222,8 +224,9 @@ class _BillingPaymentScreenState extends State<BillingPaymentScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final knownCurrency = isClinicCurrency(widget.invoice.currency);
     final allowed =
-        _current && !_attempted && !_busy && !widget.source.writeAttempted;
+        knownCurrency && _current && !_attempted && !_busy && !widget.source.writeAttempted;
     final gatewayFlow = _flow == BillingPaymentFlow.gatewayInitialize;
     return Scaffold(
       appBar: AppBar(title: const Text('Controlled payment')),
@@ -236,12 +239,16 @@ class _BillingPaymentScreenState extends State<BillingPaymentScreen> {
           Text(
             'Status: ${widget.invoice.status.name} • '
             'Total: ${widget.invoice.currency} ${widget.invoice.totalAmount} • '
-            'Already paid: ${widget.invoice.amountPaid}',
+            'Already paid: ${widget.invoice.currency ?? 'Currency not recorded'} ${widget.invoice.amountPaid}',
           ),
           const Text(
             'Finance operations are admin-only and online-only. '
             'The server validates balance and owns all payment status.',
           ),
+          if (!knownCurrency)
+            const Text('Unknown or unsupported invoice currency. Payment blocked; reconcile with the clinic.'),
+          if (gatewayFlow && !gatewayCurrencyAllowed(_gateway, widget.invoice.currency))
+            const Text('This provider does not support the invoice currency in the current contract. Use an authorized manual payment method.'),
           ChoiceChip(
             key: const ValueKey('p23i-s04-mode-gateway'),
             label: const Text('Initialize provider payment'),
@@ -339,7 +346,9 @@ class _BillingPaymentScreenState extends State<BillingPaymentScreen> {
           ),
           FilledButton(
             key: const ValueKey('p23i-s04-submit'),
-            onPressed: allowed && _reviewed ? () => unawaited(_submit()) : null,
+            onPressed: allowed && _reviewed &&
+                (!gatewayFlow || gatewayCurrencyAllowed(_gateway, widget.invoice.currency))
+                ? () => unawaited(_submit()) : null,
             child: Text(gatewayFlow ? 'Initialize once' : 'Record once'),
           ),
           if (_busy) const LinearProgressIndicator(),
@@ -352,7 +361,7 @@ class _BillingPaymentScreenState extends State<BillingPaymentScreen> {
             ),
             Text(
               'Status: ${_confirmed!.status.name} • '
-              'Amount: ${_confirmed!.amount} • '
+              'Amount: ${_confirmed!.currency} ${_confirmed!.amount} • '
               'Invoice: ${_confirmed!.invoiceId}',
             ),
           ],

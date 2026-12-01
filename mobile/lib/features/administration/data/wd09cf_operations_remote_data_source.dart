@@ -1,8 +1,11 @@
+import 'package:clinic_system_pro/core/currency/clinic_currency.dart';
+
 import 'package:clinic_system_pro/core/networking/api_client.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 
+import 'payroll_currency.dart';
 import 'wd09cf_operation_contract.dart';
 
 class Wd09cfUnavailable implements Exception {
@@ -22,7 +25,13 @@ class Wd09cfOneShotGate {
 }
 
 class Wd09cfReceipt {
-  const Wd09cfReceipt(this.recordId, this.clinicId, this.label);
+  const Wd09cfReceipt(
+    this.recordId,
+    this.clinicId,
+    this.label, {
+    this.currency,
+  });
+  final String? currency;
   final int recordId;
   final int clinicId;
   final String label;
@@ -107,6 +116,18 @@ class Wd09cfOperationsRemoteDataSource {
     return user;
   }
 
+  Future<void> verifyLiveCurrencies() async {
+    final revision = sessionNavigationGuard.revision;
+    final before = await authorizedSession();
+    final response = await apiClient.getJson('api/v1/settings/currencies',
+        bearerToken: before.accessToken);
+    final after = await authorizedSession();
+    if (!_current(revision) || !_same(before, after)) {
+      throw const Wd09cfUnavailable();
+    }
+    verifyCurrencyCatalogue(response);
+  }
+
   static Map<String, dynamic> _object(Object? obj) {
     if (obj is! Map<String, dynamic>) {
       throw const FormatException('Invalid server response object.');
@@ -151,7 +172,7 @@ class Wd09cfOperationsRemoteDataSource {
   /// A fresh server read binds writes to the selected record and clinic.
   /// For settings, the caller must provide the backend's exact version.
   /// This is not a database compare-and-swap for endpoints without one.
-  Future<void> _preRead({
+  Future<String?> _preRead({
     required Wd09cfAction action,
     required AuthTokenResponse actor,
     required int revision,
@@ -160,7 +181,7 @@ class Wd09cfOperationsRemoteDataSource {
   }) async {
     final base = action.recordReadPrefix;
     if (base == null && action != Wd09cfAction.settingsUpdate) {
-      return;
+      return null;
     }
     final uri = action == Wd09cfAction.settingsUpdate
         ? 'api/v1/settings/clinic'
@@ -193,6 +214,17 @@ class Wd09cfOperationsRemoteDataSource {
     } else if (row['id'] != recordId) {
       throw const FormatException('Record identity changed.');
     }
+    if (action == Wd09cfAction.payrollMarkPaid) {
+      final currency = row['currency'];
+      if (currency is! String || !clinicPayrollCurrencies.contains(currency)) {
+        throw const FormatException('Payroll currency is not recorded.');
+      }
+      if (row['paid_at'] != null) {
+        throw const FormatException('Payroll is already marked paid.');
+      }
+      return currency;
+    }
+    return null;
   }
 
   Future<Wd09cfReceipt> execute({
@@ -215,7 +247,7 @@ class Wd09cfOperationsRemoteDataSource {
     if (gate.contains(key)) {
       throw const Wd09cfAlreadyAttempted();
     }
-    await _preRead(
+    final reviewedCurrency = await _preRead(
       action: action,
       actor: before,
       revision: revision,
@@ -273,6 +305,30 @@ class Wd09cfOperationsRemoteDataSource {
             row['version'] != (values['expected_version'] as int) + 1)) {
       throw const FormatException('Settings version receipt mismatch.');
     }
-    return Wd09cfReceipt(id, before.clinicContextId!, action.title);
+    if (action == Wd09cfAction.payrollCreate &&
+        row['currency'] != values['currency']) {
+      throw const FormatException('Payroll currency receipt mismatch.');
+    }
+    if (action == Wd09cfAction.payrollMarkPaid) {
+      final paidAt = row['paid_at'];
+      if (reviewedCurrency == null || row['currency'] != reviewedCurrency) {
+        throw const FormatException('Payroll currency receipt mismatch.');
+      }
+      if (paidAt is! String || DateTime.tryParse(paidAt) == null) {
+        throw const FormatException('Payroll payment status is not confirmed.');
+      }
+    }
+    if (action == Wd09cfAction.settingsUpdate &&
+        values.containsKey('default_currency') &&
+        row['default_currency'] != values['default_currency']) {
+      throw const FormatException('Default currency receipt mismatch.');
+    }
+    final code = row['currency'];
+    return Wd09cfReceipt(
+      id,
+      before.clinicContextId!,
+      action.title,
+      currency: clinicPayrollCurrencies.contains(code) ? code as String : null,
+    );
   }
 }

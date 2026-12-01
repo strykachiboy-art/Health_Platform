@@ -10,6 +10,7 @@ class AmbulanceTripDraft {
     this.pickupAddress,
     this.destinationAddress,
     this.notes,
+    this.pickupLat, this.pickupLng, this.destinationLat, this.destinationLng,
   });
 
   final String tripType;
@@ -18,6 +19,15 @@ class AmbulanceTripDraft {
   final String? pickupAddress;
   final String? destinationAddress;
   final String? notes;
+  final double? pickupLat, pickupLng, destinationLat, destinationLng;
+
+  static void _pair(double? lat, double? lng) {
+    if (lat == null && lng == null) { return; }
+    if (lat == null || lng == null || !lat.isFinite || !lng.isFinite || lat.abs() > 90 || lng.abs() > 180 ||
+        double.parse(lat.toStringAsFixed(6)) != lat || double.parse(lng.toStringAsFixed(6)) != lng) {
+      throw const FormatException('Invalid coordinate pair or precision');
+    }
+  }
 
   static void validateId(int? value, String field) {
     if (value == null || value <= 0 || value > 2147483647) {
@@ -54,6 +64,8 @@ class AmbulanceTripDraft {
     _optionalText(pickupAddress, 'pickup_address', 255);
     _optionalText(destinationAddress, 'destination_address', 255);
     _optionalText(notes, 'notes', 2000);
+    _pair(pickupLat, pickupLng);
+    _pair(destinationLat, destinationLng);
     return <String, dynamic>{
       'trip_type': tripType,
       if (patientId != null) 'patient_id': patientId,
@@ -61,6 +73,10 @@ class AmbulanceTripDraft {
       if (pickupAddress != null) 'pickup_address': pickupAddress,
       if (destinationAddress != null) 'destination_address': destinationAddress,
       if (notes != null) 'notes': notes,
+      if (pickupLat != null) 'pickup_lat': pickupLat,
+      if (pickupLng != null) 'pickup_lng': pickupLng,
+      if (destinationLat != null) 'destination_lat': destinationLat,
+      if (destinationLng != null) 'destination_lng': destinationLng,
     };
   }
 }
@@ -118,10 +134,12 @@ class AmbulanceDispatchConfirmation {
     required int clinicId,
     required AmbulanceTripDraft requested,
   }) {
-    final trip = AmbulanceTripRead.fromJson(
-      _data(envelope),
-      expectedClinicId: clinicId,
-    );
+    final data = _data(envelope);
+    final trip = AmbulanceTripRead.fromJson(data, expectedClinicId: clinicId);
+    if (data['pickup_lat'] != requested.pickupLat || data['pickup_lng'] != requested.pickupLng ||
+        data['destination_lat'] != requested.destinationLat || data['destination_lng'] != requested.destinationLng) {
+      throw const FormatException('Unconfirmed trip coordinates');
+    }
     if (trip.status != 'requested' ||
         trip.tripType != requested.tripType ||
         trip.vehicleId != null ||

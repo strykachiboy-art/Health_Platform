@@ -52,6 +52,21 @@ Map<String, dynamic> message() => {
   ],
 };
 
+Map<String, dynamic> documentMessage() => {
+  ...message(),
+  'message_type': 'file',
+  'attachments': [
+    {
+      'id': 31,
+      'attachment_type': 'document',
+      'file_name': 'document.pdf',
+      'mime_type': 'application/pdf',
+      'file_size_bytes': 8,
+      'created_at': '2026-11-09T00:00:00Z',
+    },
+  ],
+};
+
 ClinicChatReadRemoteDataSource read(
   MockClient client,
   SessionNavigationGuard guard,
@@ -112,13 +127,13 @@ void main() {
           expect(req.headers['authorization'], 'Bearer synthetic-token');
           expect(req.headers['content-type'], contains('multipart/form-data'));
           return http.Response(
-            jsonEncode({'success': true, 'data': message()}),
+            jsonEncode({'success': true, 'data': documentMessage()}),
             201,
           );
         }
         if (req.method == 'GET' && req.url.path.endsWith('/messages/71')) {
           return http.Response(
-            jsonEncode({'success': true, 'data': message()}),
+            jsonEncode({'success': true, 'data': documentMessage()}),
             200,
           );
         }
@@ -135,10 +150,10 @@ void main() {
         conversationId: 10,
         requestId: requestId,
         selection: ClinicChatMediaSelection(
-          kind: 'image',
-          name: 'photo.png',
-          mime: 'image/png',
-          bytes: Uint8List.fromList([137, 80, 78, 71, 13, 10, 26, 10]),
+          kind: 'document',
+          name: 'document.pdf',
+          mime: 'application/pdf',
+          bytes: Uint8List.fromList([37, 80, 68, 70, 45, 49, 46, 55]),
         ),
       );
       expect(saved.id, 71);
@@ -217,9 +232,9 @@ void main() {
           conversationId: 10,
           requestId: requestId,
           selection: ClinicChatMediaSelection(
-            kind: 'image',
-            name: 'photo.png',
-            mime: 'image/png',
+            kind: 'document',
+            name: 'document.pdf',
+            mime: 'application/pdf',
             bytes: Uint8List(8),
           ),
         );

@@ -195,8 +195,9 @@ class SaWorkspaceRemote {
         (adminMode && doctorMode) ||
         ((adminMode || doctorMode) &&
             ((a.clinicContextId ?? 0) <= 0 ||
-                !RegExp(r'^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$')
-                    .hasMatch(a.tenantId ?? ''))) ||
+                !RegExp(
+                  r'^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$',
+                ).hasMatch(a.tenantId ?? ''))) ||
         a.userId <= 0 ||
         a.accessToken.isEmpty ||
         a.accessToken.trim() != a.accessToken ||
@@ -320,6 +321,7 @@ class SaWorkspaceRemote {
     'staff_id',
     'pay_period_start',
     'pay_period_end',
+    'currency',
     'base_salary',
     'bonuses',
     'deductions',
@@ -849,7 +851,8 @@ class SaWorkspaceRemote {
               row['status'] ==
                   (op == SaOperation.endMembership ? 'ended' : 'active'),
         );
-        if (op == SaOperation.primaryMembership || q.body['is_primary'] == true) {
+        if (op == SaOperation.primaryMembership ||
+            q.body['is_primary'] == true) {
           _require(row['is_primary'] == true);
         }
         return SaResult([row]);
@@ -896,6 +899,7 @@ class SaWorkspaceRemote {
                     salaries.containsKey(r['staff_id'].toString()) &&
                     r['pay_period_start'] == q.body['pay_period_start'] &&
                     r['pay_period_end'] == q.body['pay_period_end'] &&
+                    r['currency'] == q.body['currency'] &&
                     _money(r['base_salary']) ==
                         _money(salaries[r['staff_id'].toString()]) &&
                     _money(r['net_pay']) == _money(r['base_salary']) &&
