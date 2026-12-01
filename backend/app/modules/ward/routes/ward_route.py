@@ -292,13 +292,15 @@ def update_ward_route(ward_id: int):
         _request_json()
     )
 
+    fields = payload.model_dump(exclude_unset=True)
+    if any(value is None for value in fields.values()):
+        raise ValidationError("Ward update fields cannot be null")
+
     ward = update_ward(
         ward_id=ward_id,
         clinic_id=clinic_id,
         actor_user_id=user.id,
-        name=payload.name,
-        ward_type=payload.ward_type,
-        capacity=payload.capacity,
+        **fields,
     )
 
     return jsonify(
