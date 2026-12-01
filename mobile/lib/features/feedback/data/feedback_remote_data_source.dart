@@ -451,12 +451,23 @@ class FeedbackRemoteDataSource {
     int page = 1,
     int perPage = 20,
   }) async {
+    final (_, comments) = await detailWithComments(
+      feedbackId, page: page, perPage: perPage,
+    );
+    return comments;
+  }
+
+  /// One actor owns the parent record and comment page returned to the UI.
+  Future<(FeedbackRecord, FeedbackPage<FeedbackComment>)> detailWithComments(
+    int feedbackId, {
+    int page = 1,
+    int perPage = 20,
+  }) async {
     _id(feedbackId);
     _page(page, perPage);
-    // Parent visibility and comments must use the same actor and revision.
     final revision = sessionNavigationGuard.revision;
     final actor = await _session(revision);
-    await _detail(feedbackId, actor: actor, revision: revision);
+    final record = await _detail(feedbackId, actor: actor, revision: revision);
     final (json, _) = await _get(
       '/$feedbackId/comments',
       query: {'page': '$page', 'per_page': '$perPage'},
@@ -474,7 +485,7 @@ class FeedbackRemoteDataSource {
         throw const FormatException('Duplicate feedback comment IDs.');
       }
     }
-    return result;
+    return (record, result);
   }
 
   Future<T> _write<T>(

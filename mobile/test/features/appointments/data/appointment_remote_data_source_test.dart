@@ -19,12 +19,14 @@ AuthSessionState _session({
   int clinicId = 3,
   int userId = 42,
   String token = 'p23b-read-token',
+  String? tenant,
 }) => AuthSessionState.ready(
   AuthTokenResponse(
     accessToken: token,
     refreshToken: 'p23b-refresh',
     userId: userId,
     clinicContextId: clinicId,
+    tenantId: tenant,
     role: role,
   ),
 );
@@ -100,6 +102,23 @@ AppointmentRemoteDataSource _source(
 );
 
 void main() {
+  test('MC appointment GET rejects tenant drift with identical clinic and bearer', () async {
+    var tenant = '12345678-1234-1234-1234-123456789abc';
+    var calls = 0;
+    final client = MockClient((_) async {
+      calls++;
+      tenant = '22345678-1234-1234-1234-123456789abc';
+      return http.Response(jsonEncode(_envelope()), 200);
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    await expectLater(
+      _source(client, guard, loader: () async => _session(tenant: tenant)).fetchForPatient(patientId: 7),
+      throwsA(isA<AppointmentReadSessionMismatchException>()),
+    );
+    expect(calls, 1);
+  });
   test('patient GET validates backend envelope, scope and raw time', () async {
     var calls = 0;
     final client = MockClient((request) async {

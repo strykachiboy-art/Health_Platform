@@ -88,6 +88,37 @@ void main() {
       ));
   const a = '12345678-1234-1234-1234-123456789abc';
   const b = '22345678-1234-1234-1234-123456789abc';
+  test('MC combined feedback detail and comments share one actor', () async {
+    var calls = 0;
+    final client = MockClient((r) async {
+      calls++;
+      expect(r.headers['authorization'], 'Bearer feedback-token');
+      return r.url.path.endsWith('/comments')
+          ? _page([_comment()]) : _success(_record());
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final source = _source(client, guard, loader: () async => actor(a));
+    final (record, comments) = await source.detailWithComments(11);
+    expect(record.id, 11);
+    expect(comments.items.single.id, 9);
+    expect(calls, 2);
+  });
+  test('MC combined feedback rejects tenant drift before comment request', () async {
+    var loads = 0;
+    var calls = 0;
+    final client = MockClient((_) async {
+      calls++;
+      return _success(_record());
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final source = _source(client, guard, loader: () async => actor(++loads <= 3 ? a : b));
+    await expectLater(source.detailWithComments(11), throwsA(isA<FeedbackSessionUnavailable>()));
+    expect(calls, 1);
+  });
   test('W5 feedback detail rejects tenant drift with unchanged bearer', () async {
     var tenant = a;
     final client = MockClient((_) async {

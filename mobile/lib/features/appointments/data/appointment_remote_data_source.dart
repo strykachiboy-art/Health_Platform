@@ -61,6 +61,7 @@ class AppointmentRemoteDataSource {
   static bool _sameSession(AuthTokenResponse before, AuthTokenResponse after) =>
       before.userId == after.userId &&
       before.clinicContextId == after.clinicContextId &&
+      before.tenantId == after.tenantId &&
       before.role.trim().toLowerCase() == after.role.trim().toLowerCase() &&
       before.accessToken == after.accessToken &&
       before.refreshToken == after.refreshToken;
