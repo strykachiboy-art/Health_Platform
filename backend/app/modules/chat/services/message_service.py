@@ -196,7 +196,7 @@ def _get_message(
     )
 
     if lock:
-        statement = statement.with_for_update()
+        statement = statement.with_for_update(of=Message)
 
     message = db.session.execute(
         statement

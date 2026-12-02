@@ -101,7 +101,7 @@ def message_created(clinic, message_id):
     from app.modules.chat.services.chat_security_service import ChatSecurityService
     # Serialize notification deduplication for the same canonical message.
     msg = db.session.scalar(db.select(Message).where(Message.id == message_id,
-        Message.clinic_id == clinic).with_for_update())
+        Message.clinic_id == clinic).with_for_update(of=Message))
     if msg is None:
         return
     conv = db.session.get(Conversation, msg.conversation_id)
