@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -77,6 +77,17 @@ _ITEM_FIELDS = (
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def normalize_review_timestamp(value: datetime) -> datetime:
+    """Normalize persisted review evidence. SQLite strips timezone metadata."""
+    if not isinstance(value, datetime):
+        raise ConflictError("Medication reconciliation review timestamp unavailable")
+    if value.tzinfo is None or value.utcoffset() is None:
+        if db.session.get_bind().dialect.name != "sqlite":
+            raise ConflictError("Medication reconciliation review timestamp unavailable")
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 def _positive_id(
@@ -672,7 +683,7 @@ def _get_record(
     )
 
     if lock:
-        stmt = stmt.with_for_update()
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
 
     record = (
         db.session.execute(
@@ -877,6 +888,11 @@ def update_medication_reconciliation_draft(
         new_document["no_medications_reported"]
     )
     record.notes = new_document["notes"]
+    # A child-item-only change must invalidate a previously reviewed draft too.
+    # Monotonic microsecond evidence avoids clock resolution/backwards-clock reuse.
+    record.updated_at = max(
+        _utcnow(), normalize_review_timestamp(record.updated_at) + timedelta(microseconds=1)
+    )
 
     _replace_draft_items(
         record,
@@ -947,16 +963,33 @@ def finalize_medication_reconciliation(
     clinic_id: int,
     actor_staff_id: int,
     expected_version: int,
+    expected_updated_at: datetime | None = None,
     idempotency_key: str | None = None,
     idempotency_user_id: int | None = None,
 ) -> MedicationReconciliation:
     idempotency_record = None
+    if expected_updated_at is not None:
+        if (not isinstance(expected_updated_at, datetime)
+                or expected_updated_at.tzinfo is None
+                or expected_updated_at.utcoffset() is None):
+            raise ValidationError("Reviewed timestamp requires a timezone")
+        expected_updated_at = expected_updated_at.astimezone(timezone.utc)
 
     if idempotency_key is not None:
         if idempotency_user_id is None:
             raise ValidationError(
                 "Idempotency user ID is required"
             )
+
+        # SQLite legacy transaction control does not necessarily BEGIN on a
+        # SELECT. A first SAVEPOINT followed by RELEASE can commit a ledger
+        # reservation before the transactional wrapper can roll it back.
+        # Ensure the physical outer transaction exists before reservation.
+        # Do not begin again when the caller already has a transaction.
+        connection = db.session.connection()
+        if connection.dialect.name == "sqlite":
+            if not connection.connection.driver_connection.in_transaction:
+                connection.exec_driver_sql("BEGIN")
 
         idempotency_record, created = (
             reserve_idempotency_operation(
@@ -970,6 +1003,9 @@ def finalize_medication_reconciliation(
                     "reconciliation_id": reconciliation_id,
                     "actor_staff_id": actor_staff_id,
                     "expected_version": expected_version,
+                    # Preserve legacy idempotency fingerprints when omitted.
+                    **({"expected_updated_at": expected_updated_at.isoformat()}
+                       if expected_updated_at is not None else {}),
                 },
             )
         )
@@ -1018,6 +1054,12 @@ def finalize_medication_reconciliation(
             f"Medication reconciliation {record.id} "
             "record version mismatch"
         )
+
+    # Compare under the same row lock as finalization. A completed same-key
+    # retry is resolved above against the exact original request fingerprint.
+    if (expected_updated_at is not None
+            and normalize_review_timestamp(record.updated_at) != expected_updated_at):
+        raise ConflictError("Medication reconciliation changed after review")
 
     clinical_record_service.validate_finalization_transition(
         _record_status(

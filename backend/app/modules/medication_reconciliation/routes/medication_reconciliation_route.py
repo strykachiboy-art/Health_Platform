@@ -41,6 +41,7 @@ from app.modules.medication_reconciliation.services.medication_reconciliation_se
     get_medication_reconciliation,
     get_medication_reconciliation_amendments,
     get_medication_reconciliation_effective_document,
+    normalize_review_timestamp,
     update_medication_reconciliation_draft,
 )
 
@@ -172,12 +173,12 @@ def _serialize(
         "finalized_by_staff_id": (
             record.finalized_by_staff_id
         ),
-        "finalized_at": record.finalized_at,
+        "finalized_at": (normalize_review_timestamp(record.finalized_at) if record.finalized_at is not None else None),
         "latest_amendment_id": (
             record.latest_amendment_id
         ),
         "created_at": record.created_at,
-        "updated_at": record.updated_at,
+        "updated_at": normalize_review_timestamp(record.updated_at),
     }
 
     return (
@@ -310,6 +311,7 @@ def finalize_reconciliation_route(
         clinic_id=_clinic_id(),
         actor_staff_id=current_user.staff.id,
         expected_version=payload.expected_version,
+        expected_updated_at=payload.expected_updated_at,
         idempotency_key=_required_idempotency_key(),
         idempotency_user_id=current_user.id,
     )

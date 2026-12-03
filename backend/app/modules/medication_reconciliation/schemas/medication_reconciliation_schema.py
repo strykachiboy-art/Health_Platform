@@ -112,6 +112,22 @@ class MedicationReconciliationFinalizeSchema(
         ...,
         ge=1,
     )
+    # Missing is retained for established version-only callers. Explicit null,
+    # numeric epochs and naive timestamps are not valid reviewed evidence.
+    expected_updated_at: datetime | None = None
+
+    @field_validator("expected_updated_at", mode="before")
+    @classmethod
+    def validate_review_timestamp(cls, value):
+        if not isinstance(value, str) or value != value.strip() or "T" not in value:
+            raise ValueError("Expected an ISO 8601 timestamp with timezone")
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("Invalid reviewed timestamp") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError("Reviewed timestamp requires a timezone")
+        return parsed
 
 
 class MedicationReconciliationDocumentSchema(
