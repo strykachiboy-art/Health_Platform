@@ -494,12 +494,21 @@ def get_patient_route(
             patient.id
         )
 
-        return jsonify(
+        response = jsonify(
             {
                 "success": True,
                 "data": _serialize_patient(patient),
             }
-        ), 200
+        )
+        # The explicit emergency read must durably persist its VIEW audit
+        # before any clinical data is returned. Ordinary reads do not commit.
+        if emergency_access_id_header is not None:
+            try:
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
+                raise
+        return response, 200
 
     except DomainError as exc:
         return _domain_error_response(exc)
