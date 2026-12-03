@@ -842,7 +842,22 @@ def update_medication_reconciliation_draft(
     no_medications_reported: bool,
     notes: str | None,
     items: list[dict],
+    expected_updated_at: datetime | None = None,
 ) -> MedicationReconciliation:
+    if expected_updated_at is not None:
+        if (not isinstance(expected_updated_at, datetime)
+                or expected_updated_at.tzinfo is None
+                or expected_updated_at.utcoffset() is None):
+            raise ValidationError("Reviewed timestamp requires a timezone")
+        expected_updated_at = expected_updated_at.astimezone(timezone.utc)
+        # PostgreSQL uses the existing row lock. SQLite has no row-level
+        # FOR UPDATE; obtain the physical write transaction before the read
+        # when the driver has not started one yet. Never restart a transaction.
+        connection = db.session.connection()
+        if connection.dialect.name == "sqlite":
+            if not connection.connection.driver_connection.in_transaction:
+                connection.exec_driver_sql("BEGIN IMMEDIATE")
+
     record = _get_record(
         reconciliation_id,
         clinic_id=clinic_id,
@@ -868,6 +883,12 @@ def update_medication_reconciliation_draft(
             "Finalized medication reconciliation is "
             "immutable; use the amendment workflow"
         )
+
+    # Compare the actual persisted timestamp under the existing record lock,
+    # before replacing any child items or writing an audit event.
+    if (expected_updated_at is not None
+            and normalize_review_timestamp(record.updated_at) != expected_updated_at):
+        raise ConflictError("Medication reconciliation changed after review")
 
     old_document = _event_document(
         record

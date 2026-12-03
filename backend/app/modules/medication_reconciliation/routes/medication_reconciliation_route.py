@@ -30,9 +30,9 @@ from app.modules.clinical_records.schemas.clinical_record_schema import (
 from app.modules.medication_reconciliation.schemas.medication_reconciliation_schema import (
     MedicationReconciliationAmendmentSchema,
     MedicationReconciliationCreateSchema,
+    MedicationReconciliationDraftUpdateSchema,
     MedicationReconciliationFinalizeSchema,
     MedicationReconciliationResponseSchema,
-    MedicationReconciliationUpdateSchema,
 )
 from app.modules.medication_reconciliation.services.medication_reconciliation_service import (
     amend_medication_reconciliation,
@@ -256,7 +256,7 @@ def update_reconciliation_route(
     reconciliation_id: int,
 ):
     payload = (
-        MedicationReconciliationUpdateSchema
+        MedicationReconciliationDraftUpdateSchema
         .model_validate(
             _json_body()
         )
@@ -267,6 +267,7 @@ def update_reconciliation_route(
             reconciliation_id,
             clinic_id=_clinic_id(),
             actor_staff_id=_staff_id(),
+            expected_updated_at=payload.expected_updated_at,
             no_medications_reported=(
                 payload.no_medications_reported
             ),

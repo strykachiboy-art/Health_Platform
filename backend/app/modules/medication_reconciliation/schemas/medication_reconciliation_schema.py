@@ -130,6 +130,17 @@ class MedicationReconciliationFinalizeSchema(
         return parsed
 
 
+class MedicationReconciliationDraftUpdateSchema(MedicationReconciliationUpdateSchema):
+    # Optional for established version-only/legacy draft callers. Only PATCH
+    # accepts this field; amendment documents remain strictly unchanged.
+    expected_updated_at: datetime | None = None
+
+    @field_validator("expected_updated_at", mode="before")
+    @classmethod
+    def validate_review_timestamp(cls, value):
+        return MedicationReconciliationFinalizeSchema.validate_review_timestamp(value)
+
+
 class MedicationReconciliationDocumentSchema(
     MedicationReconciliationUpdateSchema
 ):
