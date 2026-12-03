@@ -257,7 +257,7 @@ def my_care_messages(conversation_id):
         return _response({'items': [{
             'id': row.id, 'sender_is_me': row.sender_id == user.id,
             'content': row.content, 'created_at': row.created_at.isoformat() if row.created_at else None,
-        } for row in reversed(page.items) if row.status != MessageStatus.DELETED and row.content]})
+        } for row in reversed(page['items']) if row.status != MessageStatus.DELETED and row.content]})
     return _safe(run)
 
 
