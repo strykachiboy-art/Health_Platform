@@ -246,6 +246,7 @@ def test_chat_outbox_socketio_retry_preserves_event_identity(
     assert emission["room"] == user_room(
         clinic.id,
         user.id,
+        user.token_version,
     )
 
     assert emission["payload"]["event_id"] == event_id

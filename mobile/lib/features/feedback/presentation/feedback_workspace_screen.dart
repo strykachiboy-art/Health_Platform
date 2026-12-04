@@ -407,6 +407,8 @@ class _FeedbackDetailScreenState extends State<FeedbackDetailScreen> {
     setState(() {
       _record = null;
       _comments = null;
+      _comment.clear();
+      _resolution.clear();
       _error = null;
       _loading = false;
     });
@@ -429,8 +431,7 @@ class _FeedbackDetailScreenState extends State<FeedbackDetailScreen> {
       _loading = true;
     });
     try {
-      final record = await widget.source.detail(widget.feedbackId);
-      final comments = await widget.source.comments(
+      final (record, comments) = await widget.source.detailWithComments(
         widget.feedbackId,
         page: commentPage,
       );
@@ -503,6 +504,9 @@ class _FeedbackDetailScreenState extends State<FeedbackDetailScreen> {
     if (_busy || _record == null || widget.source.writeLocked) {
       return;
     }
+    final revision = widget.source.sessionNavigationGuard.revision;
+    final generation = _generation;
+    final reviewed = _record;
     final approved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -521,10 +525,13 @@ class _FeedbackDetailScreenState extends State<FeedbackDetailScreen> {
         ],
       ),
     );
-    if (!mounted || approved != true) {
+    if (!mounted || approved != true || _busy ||
+        generation != _generation || !identical(reviewed, _record) ||
+        widget.source.writeLocked ||
+        !widget.source.sessionNavigationGuard.canAccessProtectedRoutes ||
+        widget.source.sessionNavigationGuard.revision != revision) {
       return;
     }
-    final revision = widget.source.sessionNavigationGuard.revision;
     setState(() {
       _busy = true;
       _error = null;

@@ -4,6 +4,10 @@ from flask_jwt_extended import decode_token
 
 from app.core.enums.clinic_enums import ClinicStatus
 from app.core.enums.role_enums import Role
+from app.tests.modules.chat.test_chat_management_boundary import grant
+from app.tests.core.auth.user.test_super_admin_login_mfa import (
+    ready, _enroll, _password_login, _complete,
+)
 
 
 def test_identity_session_clinic_context_e2e(
@@ -13,6 +17,7 @@ def test_identity_session_clinic_context_e2e(
     make_clinic,
     make_user,
     e2e_login,
+    ready,
 ):
     # ================================================================
     # CLINICS + USERS
@@ -33,6 +38,9 @@ def test_identity_session_clinic_context_e2e(
         email="e2e-g12-receptionist@test.com",
     )
 
+    grant(db, clinic, regular_user)
+    db.session.commit()
+
     assert super_admin.id > 0
     assert regular_user.id > 0
     assert clinic.id != second_clinic.id
@@ -47,7 +55,12 @@ def test_identity_session_clinic_context_e2e(
 
     assert regular_login["user_id"] == regular_user.id
     assert regular_login["role"] == Role.RECEPTIONIST.value
-    assert regular_login["clinic_context_id"] is None
+    assert regular_login["clinic_context_id"] == clinic.id
+    assert regular_login["tenant_id"] == str(clinic.organization_id)
+    assert regular_login["context_kind"] == "clinical"
+    regular_claims = decode_token(regular_login["access_token"])
+    assert regular_claims["clinic_context_id"] == clinic.id
+    assert regular_claims["tenant_id"] == str(clinic.organization_id)
 
     regular_headers = {
         "Authorization": (
@@ -112,9 +125,24 @@ def test_identity_session_clinic_context_e2e(
     # SUPER ADMIN LOGIN + SYSTEM CONTEXT
     # ================================================================
 
-    super_login = e2e_login(
-        "e2e-g12-super-admin@test.com",
-    )
+    _, recovery_codes = _enroll(super_admin)
+
+    def mfa_login(code):
+        pending = _password_login(client, super_admin)
+        assert pending.status_code == 200, pending.get_json()
+        challenge = pending.get_json()["data"]
+        assert challenge["mfa_required"] is True
+        assert "access_token" not in challenge and "refresh_token" not in challenge
+        completed = _complete(client, challenge["challenge_token"], code)
+        assert completed.status_code == 200, completed.get_json()
+        pair = completed.get_json()["data"]
+        for key in ("access_token", "refresh_token"):
+            claims = decode_token(pair[key])
+            assert claims["sa_mfa_verified"] is True
+            assert "tenant_id" not in claims and "clinic_context_id" not in claims
+        return pair
+
+    super_login = mfa_login(recovery_codes[0])
 
     assert super_login["user_id"] == super_admin.id
     assert super_login["role"] == Role.SUPER_ADMIN.value
@@ -180,6 +208,9 @@ def test_identity_session_clinic_context_e2e(
         == second_clinic.id
     )
 
+    assert client.get("/api/v1/auth/clinic-context", headers=super_access_headers).status_code == 401
+    assert client.post("/api/v1/auth/refresh", headers=super_refresh_headers).status_code == 401
+
     selected_access_token = (
         select_body["data"]["access_token"]
     )
@@ -194,12 +225,16 @@ def test_identity_session_clinic_context_e2e(
         selected_refresh_token,
     )
 
+    assert selected_access_payload["sa_mfa_verified"] is True
+    assert "clinic_context_id" not in selected_access_payload and "tenant_id" not in selected_access_payload
     assert (
-        selected_access_payload["clinic_context_id"]
+        selected_access_payload["platform_clinic_id"]
         == second_clinic.id
     )
+    assert selected_refresh_payload["sa_mfa_verified"] is True
+    assert "clinic_context_id" not in selected_refresh_payload and "tenant_id" not in selected_refresh_payload
     assert (
-        selected_refresh_payload["clinic_context_id"]
+        selected_refresh_payload["platform_clinic_id"]
         == second_clinic.id
     )
 
@@ -276,12 +311,16 @@ def test_identity_session_clinic_context_e2e(
         refreshed_refresh_token,
     )
 
+    assert refreshed_access_payload["sa_mfa_verified"] is True
+    assert "clinic_context_id" not in refreshed_access_payload and "tenant_id" not in refreshed_access_payload
     assert (
-        refreshed_access_payload["clinic_context_id"]
+        refreshed_access_payload["platform_clinic_id"]
         == second_clinic.id
     )
+    assert refreshed_refresh_payload["sa_mfa_verified"] is True
+    assert "clinic_context_id" not in refreshed_refresh_payload and "tenant_id" not in refreshed_refresh_payload
     assert (
-        refreshed_refresh_payload["clinic_context_id"]
+        refreshed_refresh_payload["platform_clinic_id"]
         == second_clinic.id
     )
 
@@ -317,28 +356,7 @@ def test_identity_session_clinic_context_e2e(
     )
 
     # ================================================================
-    # STALE SELECTED CONTEXT
-    # ================================================================
-
-    second_clinic.status = ClinicStatus.INACTIVE
-    db.session.commit()
-
-    stale_context_response = client.get(
-        "/api/v1/auth/clinic-context",
-        headers=refreshed_access_headers,
-    )
-
-    assert stale_context_response.status_code == 422
-
-    stale_context_body = stale_context_response.get_json()
-
-    assert stale_context_body["success"] is False
-    assert stale_context_body["error"] == (
-        "Selected clinic is not active"
-    )
-
-    # ================================================================
-    # CLEAR STALE CONTEXT
+    # CLEAR ACTIVE CONTEXT
     # ================================================================
 
     clear_response = client.delete(
@@ -373,6 +391,11 @@ def test_identity_session_clinic_context_e2e(
 
     assert "clinic_context_id" not in cleared_access_payload
     assert "clinic_context_id" not in cleared_refresh_payload
+    for claims in (cleared_access_payload, cleared_refresh_payload):
+        assert "platform_clinic_id" not in claims and "tenant_id" not in claims
+        assert claims["sa_mfa_verified"] is True
+    assert client.get("/api/v1/auth/clinic-context", headers=refreshed_access_headers).status_code == 401
+    assert client.post("/api/v1/auth/refresh", headers=refreshed_refresh_headers).status_code == 401
 
     cleared_access_headers = {
         "Authorization": (
@@ -407,6 +430,34 @@ def test_identity_session_clinic_context_e2e(
         "clinic_name": None,
         "source": "system",
     }
+
+    # Re-select an active clinic, then invalidate the selected clinic.
+    reselection = client.post("/api/v1/auth/clinic-context", headers=cleared_access_headers,
+                              json={"clinic_id": second_clinic.id})
+    assert reselection.status_code == 200, reselection.get_json()
+    stale_pair = reselection.get_json()["data"]
+    stale_access = {"Authorization": "Bearer " + stale_pair["access_token"]}
+    stale_refresh = {"Authorization": "Bearer " + stale_pair["refresh_token"]}
+    second_clinic.status = ClinicStatus.INACTIVE
+    db.session.commit()
+    for response in (
+        client.get("/api/v1/auth/clinic-context", headers=stale_access),
+        client.delete("/api/v1/auth/clinic-context", headers=stale_access),
+        client.post("/api/v1/auth/refresh", headers=stale_refresh),
+    ):
+        assert response.status_code == 401, response.get_json()
+        assert response.get_json()["msg"] == "Token has been revoked"
+        assert "access_token" not in response.get_json()
+
+    # Recover by completing a NEW MFA challenge, never by trusting stale JWTs.
+    recovered = mfa_login(recovery_codes[1])
+    assert recovered["clinic_context_id"] is None
+    cleared_access_headers = {"Authorization": "Bearer " + recovered["access_token"]}
+    cleared_refresh_token = recovered["refresh_token"]
+    cleared_refresh_headers = {"Authorization": "Bearer " + cleared_refresh_token}
+    recovered_context = client.get("/api/v1/auth/clinic-context", headers=cleared_access_headers)
+    assert recovered_context.status_code == 200
+    assert recovered_context.get_json()["data"] == {"clinic_id": None, "clinic_name": None, "source": "system"}
 
     # ================================================================
     # LOGOUT

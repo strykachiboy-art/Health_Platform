@@ -26,6 +26,22 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  // Entire application window is protected. Query the actual current affinity,
+  // not merely the return value of a previous SetWindowDisplayAffinity call.
+  constexpr DWORD kExcludeFromCapture = 0x00000011;
+  SetWindowDisplayAffinity(GetHandle(), kExcludeFromCapture);
+  protection_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(),
+      "clinic_system_pro/protected_media", &flutter::StandardMethodCodec::GetInstance());
+  protection_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        if (call.method_name() != "isProtected") { result->NotImplemented(); return; }
+        DWORD affinity = 0;
+        const bool protected_window = GetHandle() && GetWindowDisplayAffinity(GetHandle(), &affinity)
+                                      && affinity == 0x00000011;
+        result->Success(flutter::EncodableValue(protected_window));
+      });
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
@@ -40,6 +56,10 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  if (protection_channel_) {
+    protection_channel_->SetMethodCallHandler(nullptr);
+    protection_channel_.reset();
+  }
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

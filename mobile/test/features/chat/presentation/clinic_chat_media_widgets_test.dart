@@ -59,6 +59,12 @@ void main() {
       for (final name in ['camera', 'gallery', 'document', 'record']) {
         expect(find.byKey(ValueKey('chat-f-$name')), findsOneWidget);
       }
+      expect(
+        tester
+            .widget<IconButton>(find.byKey(const ValueKey('chat-f-gallery')))
+            .onPressed,
+        isNull,
+      );
       guard.markSignedOut();
       await tester.pump();
       for (final name in ['camera', 'gallery', 'document', 'record']) {

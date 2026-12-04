@@ -31,11 +31,13 @@ class NotificationInboxScreen extends StatefulWidget {
     required this.source,
     required this.actions,
     this.onOpenLink,
+    this.enableCategoryFilter = false,
   });
 
   final NotificationRemoteDataSource source;
   final NotificationReadActions actions;
   final Future<void> Function(int)? onOpenLink;
+  final bool enableCategoryFilter;
 
   @override
   State<NotificationInboxScreen> createState() =>
@@ -47,6 +49,10 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
   int _generation = 0;
   int _pageNumber = 1;
   bool _unreadOnly = false;
+  String _category = 'all';
+  static const _categories = ['all', 'general', 'appointment', 'consultation',
+    'lab', 'pharmacy', 'prescription', 'inventory', 'billing', 'ward',
+    'ambulance', 'hie', 'system'];
   bool _loading = false;
   bool _writing = false;
   String? _error;
@@ -80,6 +86,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     if (!mounted) return;
     setState(() {
       _page = null;
+      _category = 'all';
       _loading = false;
       _writing = false;
       _error =
@@ -195,6 +202,23 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
                       unawaited(_load(1));
                     },
             ),
+            if (widget.enableCategoryFilter)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(children: [
+                  const Expanded(child: Text('Category on this page')),
+                  DropdownButton<String>(
+                    key: const ValueKey('notification-page-category'),
+                    value: _category,
+                    items: _categories.map((value) => DropdownMenuItem(
+                      value: value, child: Text(value == 'all' ? 'All' : value),
+                    )).toList(),
+                    onChanged: _loading || _writing ? null : (value) {
+                      if (value != null) setState(() => _category = value);
+                    },
+                  ),
+                ]),
+              ),
             if (_loading || _writing)
               const LinearProgressIndicator(key: ValueKey('p24a-loading')),
             if (page != null) ...[
@@ -286,14 +310,16 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     if (page == null) {
       return const Center(child: Text('Notification inbox unavailable.'));
     }
-    if (page.items.isEmpty) {
+    final items = !widget.enableCategoryFilter || _category == 'all'
+        ? page.items : page.items.where((item) => item.type == _category).toList();
+    if (items.isEmpty) {
       return const Center(child: Text('No notifications on this page.'));
     }
     return ListView.builder(
       key: const ValueKey('p24a-notification-list'),
-      itemCount: page.items.length,
+      itemCount: items.length,
       itemBuilder: (context, index) {
-        final item = page.items[index];
+        final item = items[index];
         return ListTile(
           key: ValueKey('p24a-notification-${item.id}'),
           leading: Icon(

@@ -77,7 +77,10 @@ def test_request_limits_and_socketio_forwarding_are_configured(
     assert "client_body_timeout 60s;" in config
     assert "send_timeout 60s;" in config
 
-    assert "proxy_connect_timeout 5s;" in config
+    # Phase 9 uses the stricter bounded connect timeout for upstream failover.
+    expected_connect = 1 if filename == "nginx.phase9.conf" else 5
+    assert f"proxy_connect_timeout {expected_connect}s;" in config
+    assert config.count("proxy_connect_timeout ") == 1
     assert "proxy_read_timeout 75s;" in config
     assert "proxy_send_timeout 75s;" in config
 

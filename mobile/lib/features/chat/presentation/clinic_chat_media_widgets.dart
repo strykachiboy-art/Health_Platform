@@ -3,13 +3,16 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:record/record.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:clinic_system_pro/features/chat/data/clinic_chat_media_remote_data_source.dart';
 import 'package:clinic_system_pro/features/chat/data/models/clinic_chat_read_models.dart';
+
+import '../data/chat_f_scoped_client.dart';
+import 'chat_f_memory_camera.dart';
+import 'chat_f_screen_protection.dart';
 
 const bool clinicChatMediaBuildEnabled = bool.fromEnvironment(
   'CLINIC_CHAT_MEDIA_ENABLED',
@@ -133,67 +136,57 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer> {
     }
   }
 
-  Future<void> _image(ImageSource source) async {
-    if (!_canUse) return;
+  Future<void> _capture() async {
+    if (!_canUse ||
+        !chatFStaged ||
+        !ChatFScreenProtection.supportsStill ||
+        _recordingNow) {
+      return;
+    }
     final generation = _generation;
+    setState(() {
+      _busy = true;
+      _notice = null;
+    });
     try {
-      final file = await ImagePicker().pickImage(
-        source: source,
-        imageQuality: 85,
+      final saved = await widget.source.capturePhoto(
+        conversationId: widget.conversationId,
+        protected: ChatFScreenProtection.verified,
+        takeFrame: (revision) async {
+          if (!mounted || generation != _generation) return null;
+          return Navigator.of(context).push<Uint8List>(
+            MaterialPageRoute<Uint8List>(
+              builder: (_) => ChatFMemoryCamera(
+                guard: widget.source.read.sessionNavigationGuard,
+                revision: revision,
+              ),
+            ),
+          );
+        },
       );
-      if (file == null) return;
-      final data = await file.readAsBytes();
-      final mime = _imageMime(data);
-      if (mime == null) {
-        _wipe(data);
-        if (mounted && generation == _generation) {
-          setState(() => _notice = 'Image format not supported.');
-        }
-        return;
+      if (mounted && generation == _generation) {
+        setState(
+          () => _notice = saved == null
+              ? 'Capture cancelled.'
+              : 'Photo confirmed in clinic-private storage.',
+        );
+        if (saved != null) widget.onConfirmed();
       }
-      final suffix = mime == 'image/png'
-          ? '.png'
-          : mime == 'image/webp'
-          ? '.webp'
-          : '.jpg';
-      _select(
-        ClinicChatMediaSelection(
-          kind: 'image',
-          name: 'clinical-image$suffix',
-          mime: mime,
-          bytes: data,
-        ),
-        generation,
-      );
+    } on ClinicChatMediaOutcomeUnconfirmed {
+      if (mounted && generation == _generation) {
+        setState(() {
+          _locked = true;
+          _notice = 'Capture outcome unconfirmed. Do not resend.';
+        });
+        widget.onOutcomeUnconfirmed();
+      }
     } on Object {
       if (mounted && generation == _generation) {
-        setState(() => _notice = 'Image selection unavailable.');
+        setState(() => _notice = 'Protected capture rejected or unavailable.');
       }
+    } finally {
+      if (mounted && generation == _generation) setState(() => _busy = false);
     }
-  }
-
-  static String? _imageMime(Uint8List data) {
-    if (data.length >= 8 &&
-        data[0] == 137 &&
-        data[1] == 80 &&
-        data[2] == 78 &&
-        data[3] == 71) {
-      return 'image/png';
-    }
-    if (data.length > 4 &&
-        data[0] == 0xff &&
-        data[1] == 0xd8 &&
-        data[2] == 0xff &&
-        data[data.length - 2] == 0xff &&
-        data.last == 0xd9) {
-      return 'image/jpeg';
-    }
-    if (data.length > 12 &&
-        String.fromCharCodes(data.sublist(0, 4)) == 'RIFF' &&
-        String.fromCharCodes(data.sublist(8, 12)) == 'WEBP') {
-      return 'image/webp';
-    }
-    return null;
   }
 
   Future<void> _document() async {
@@ -386,17 +379,21 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer> {
             IconButton(
               key: const ValueKey('chat-f-camera'),
               tooltip: 'Capture clinical photo',
-              onPressed: _canUse && !_recordingNow
-                  ? () => _image(ImageSource.camera)
+              onPressed:
+                  _canUse &&
+                      !_recordingNow &&
+                      _selection == null &&
+                      chatFStaged &&
+                      ChatFScreenProtection.supportsStill
+                  ? _capture
                   : null,
               icon: const Icon(Icons.photo_camera_outlined),
             ),
             IconButton(
               key: const ValueKey('chat-f-gallery'),
-              tooltip: 'Select clinical image',
-              onPressed: _canUse && !_recordingNow
-                  ? () => _image(ImageSource.gallery)
-                  : null,
+              tooltip:
+                  'Gallery image import disabled by protected capture policy',
+              onPressed: null,
               icon: const Icon(Icons.photo_library_outlined),
             ),
             IconButton(
@@ -424,14 +421,6 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer> {
             'Selected ${selected.kind} · ${selected.bytes.length} bytes',
             key: const ValueKey('chat-f-selection'),
           ),
-          if (selected.kind == 'image')
-            Image.memory(
-              selected.bytes,
-              width: 96,
-              height: 96,
-              fit: BoxFit.contain,
-              errorBuilder: (_, _, _) => const Text('Preview unavailable'),
-            ),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
@@ -500,7 +489,8 @@ class ClinicChatMediaAttachmentTile extends StatefulWidget {
 }
 
 class _ClinicChatMediaAttachmentTileState
-    extends State<ClinicChatMediaAttachmentTile> {
+    extends State<ClinicChatMediaAttachmentTile>
+    with WidgetsBindingObserver {
   AudioPlayer? _player;
   Uint8List? _bytes;
   bool _busy = false;
@@ -510,7 +500,13 @@ class _ClinicChatMediaAttachmentTileState
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.source.read.sessionNavigationGuard.addListener(_onSessionChanged);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed && mounted) setState(_clear);
   }
 
   void _clear() {
@@ -518,7 +514,11 @@ class _ClinicChatMediaAttachmentTileState
     unawaited(_player?.stop());
     unawaited(_player?.dispose());
     _player = null;
-    _bytes?.fillRange(0, _bytes!.length, 0);
+    final oldBytes = _bytes;
+    if (oldBytes != null) {
+      unawaited(MemoryImage(oldBytes).evict());
+      oldBytes.fillRange(0, oldBytes.length, 0);
+    }
     _bytes = null;
     _notice = null;
     _busy = false;
@@ -549,6 +549,7 @@ class _ClinicChatMediaAttachmentTileState
   @override
   void dispose() {
     widget.source.read.sessionNavigationGuard.removeListener(_onSessionChanged);
+    WidgetsBinding.instance.removeObserver(this);
     _clear();
     super.dispose();
   }
@@ -561,15 +562,28 @@ class _ClinicChatMediaAttachmentTileState
     final generation = _generation;
     setState(() => _busy = true);
     try {
+      if (!await ChatFScreenProtection.verified() ||
+          !mounted ||
+          generation != _generation) {
+        throw StateError('Protected media display unavailable.');
+      }
       final data = await widget.source.download(
         message: widget.message,
         attachment: widget.attachment,
       );
-      if (!mounted || generation != _generation) {
+      if (!mounted ||
+          generation != _generation ||
+          !await ChatFScreenProtection.verified() ||
+          !mounted ||
+          generation != _generation) {
         data.fillRange(0, data.length, 0);
         return;
       }
-      _bytes?.fillRange(0, _bytes!.length, 0);
+      final oldBytes = _bytes;
+      if (oldBytes != null) {
+        unawaited(MemoryImage(oldBytes).evict());
+        oldBytes.fillRange(0, oldBytes.length, 0);
+      }
       _bytes = data;
       if (widget.attachment.mimeType.startsWith('audio/')) {
         final player = _player ??= AudioPlayer();

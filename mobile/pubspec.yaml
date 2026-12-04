@@ -35,6 +35,7 @@ dependencies:
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   http: ^1.6.0
+  printing: 5.15.1
   connectivity_plus: ^7.3.2
 
   # State management and dependency injection
@@ -58,6 +59,8 @@ dependencies:
   socket_io_client: 3.1.6
   # CHAT-F1/F2: device media, private upload and in-memory audio preview.
   image_picker: 1.2.4
+  flutter_webrtc: 1.6.3
+  camera: 0.11.4
   # P23F.S03.B: camera barcode capture only; does not administer medication.
   mobile_scanner: 7.5.0
   file_picker: 13.3.2

@@ -103,7 +103,12 @@ def test_pharmacy_dispense_consumes_stock_only_once_under_concurrency(
             db.drop_all()
             db.create_all()
 
+            from app.modules.clinic.models.organization_model import HospitalOrganization
+            organization = HospitalOrganization(name="UR03 synthetic concurrency organization")
+            db.session.add(organization)
+            db.session.flush()
             clinic = Clinic(
+                organization_id=organization.id,
                 name="Gate 9 Pharmacy Clinic",
                 status=ClinicStatus.ACTIVE,
                 ai_credits=5,

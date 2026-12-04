@@ -119,6 +119,9 @@ def test_record_type_taxonomy_reserves_all_roadmap_records():
         "medication_administration",
         "medication_reconciliation",
         "discharge_summary",
+        "lab_report",
+        "staged_radiology_report",
+        "patient_problem",
     }
 
 

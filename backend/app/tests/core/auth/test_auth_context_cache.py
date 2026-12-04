@@ -8,6 +8,34 @@ from app.core.exceptions import ValidationError
 from app.core.utils.decorators import _load_auth_context
 
 
+
+def _r02g_bound_headers(user, clinic):
+    from app.extensions import db
+    from app.modules.clinic.models.organization_model import TenantMembership, ClinicMembership
+    from app.core.auth.user.services.user_service import issue_auth_tokens
+
+    assert user.clinic_id == clinic.id and user.is_active
+    tenant = db.session.execute(db.select(TenantMembership).where(
+        TenantMembership.user_id == user.id,
+        TenantMembership.organization_id == clinic.organization_id,
+    )).scalar_one_or_none()
+    if tenant is None:
+        db.session.add(TenantMembership(user_id=user.id, organization_id=clinic.organization_id,
+            role="member", status="active", is_active=True))
+        db.session.flush()
+    membership = db.session.execute(db.select(ClinicMembership).where(
+        ClinicMembership.user_id == user.id, ClinicMembership.clinic_id == clinic.id,
+    )).scalar_one_or_none()
+    if membership is None:
+        db.session.add(ClinicMembership(user_id=user.id, organization_id=clinic.organization_id,
+            clinic_id=clinic.id, role=user.role.value, is_active=True))
+        db.session.flush()
+    pair = issue_auth_tokens(user, clinic_context_id=clinic.id)
+    assert pair["clinic_context_id"] == clinic.id
+    assert pair["tenant_id"] == str(clinic.organization_id)
+    return {"Authorization": "Bearer " + pair["access_token"]}
+
+
 def test_auth_context_does_not_cache_failed_clinic_resolution(
     app,
     clinic,
@@ -15,14 +43,8 @@ def test_auth_context_does_not_cache_failed_clinic_resolution(
     auth_headers_for,
     monkeypatch,
 ):
-    super_admin = make_user(
-        role=Role.SUPER_ADMIN,
-    )
-
-    headers = auth_headers_for(
-        super_admin,
-        clinic_context_id=clinic.id,
-    )
+    actor = make_user(clinic=clinic, role=Role.ADMIN)
+    headers = _r02g_bound_headers(actor, clinic)
 
     calls = []
 
@@ -69,8 +91,8 @@ def test_auth_context_does_not_cache_failed_clinic_resolution(
 
         _load_auth_context()
 
-        assert g.current_user_id == super_admin.id
-        assert g.current_user_role == Role.SUPER_ADMIN.value
+        assert g.current_user_id == actor.id
+        assert g.current_user_role == Role.ADMIN.value
         assert g.current_clinic_id == clinic.id
         assert len(calls) == 2
 
@@ -93,15 +115,8 @@ def test_auth_context_reloads_between_requests_in_shared_app_context(
         email="auth-context-doctor@test.com",
     )
 
-    receptionist_headers = auth_headers_for(
-        receptionist,
-        role=Role.RECEPTIONIST,
-    )
-
-    doctor_headers = auth_headers_for(
-        doctor,
-        role=Role.DOCTOR,
-    )
+    receptionist_headers = _r02g_bound_headers(receptionist, clinic)
+    doctor_headers = _r02g_bound_headers(doctor, clinic)
 
     with app.test_request_context(
         "/api/v1/patients",

@@ -37,9 +37,14 @@ class FcmNotificationReceiver {
   void start({
     required GoRouter router,
     required SessionNavigationGuard? guard,
+    void Function()? onForegroundHint,
   }) {
     _generation++;
     final generation = _generation;
+    final startupRevision = guard?.revision;
+    final startupAuthorized = guard?.canAccessProtectedRoutes == true;
+    unawaited(_opened?.cancel());
+    unawaited(_foreground?.cancel());
     void handle(RemoteMessage message) {
       if (_generation != generation ||
           guard?.canAccessProtectedRoutes != true) {
@@ -53,12 +58,20 @@ class FcmNotificationReceiver {
 
     _opened = FirebaseMessaging.onMessageOpenedApp.listen(handle);
     // Foreground messages do not self-navigate and do not display PHI.
-    _foreground = FirebaseMessaging.onMessage.listen((_) {});
+    _foreground = FirebaseMessaging.onMessage.listen((message) {
+      if (_generation == generation && guard?.canAccessProtectedRoutes == true &&
+          pathFromFcmData(message.data) != null) {
+        onForegroundHint?.call();
+      }
+    });
     unawaited(
       _messaging
           .getInitialMessage()
           .then((message) {
-            if (message != null) handle(message);
+            if (message != null && startupAuthorized &&
+                guard?.revision == startupRevision) {
+              handle(message);
+            }
           })
           .catchError((Object _) {}),
     );

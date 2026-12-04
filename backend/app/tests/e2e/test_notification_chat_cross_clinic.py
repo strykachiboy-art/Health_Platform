@@ -267,12 +267,19 @@ def test_chat_outbox_emits_only_to_source_clinic_recipients(
         assert emission["room"] == user_room(
             source_clinic.id,
             source_user.id,
+            source_user.token_version,
         )
 
         assert emission["room"] != user_room(
             foreign_clinic.id,
             foreign_user.id,
         )
+        assert emission["room"] != user_room(
+            foreign_clinic.id,
+            foreign_user.id,
+            foreign_user.token_version,
+        )
+        assert emission["room"] != user_room(source_clinic.id, source_user.id)
 
         assert emission["payload"]["event_id"] == event.id
         assert emission["payload"]["clinic_id"] == source_clinic.id

@@ -1,0 +1,1646 @@
+{
+  "basis": "GitHub complete recursive blob trees at Flutter W5B, backend pin and merge-base (none truncated); comparison of non-mobile blob identities, not a merge or conflict resolution",
+  "flutter": "3d83ecc6660b331d8903e952355e9e4c6674ec02",
+  "backend": "c4ec26bcdaebef2160c807b601db3619b3c4dd0b",
+  "merge_base": "6a80fbf8d888173849e91171c61c94ec4a03af7e",
+  "ahead": 39,
+  "behind": 12,
+  "non_mobile_blob_counts": {
+    "flutter": 1654,
+    "backend": 1747,
+    "merge_base": 1625
+  },
+  "non_mobile_differences": {
+    "BACKEND_ONLY": 169,
+    "FLUTTER_ONLY": 13,
+    "BOTH": 12
+  },
+  "both_lineages_changed": [
+    [
+      "backend/app/models_registry.py",
+      "659b03f8e8c3dd20f0e37e1a6ce1838a9690fd1d",
+      "ab0b1188aba2545b81f868ef56f7134229cd368b",
+      "0c6d339e38e76edae086db295d4f243eb4ff2a85"
+    ],
+    [
+      "backend/app/modules/clinic/models/branding_model.py",
+      "73b6130043dfccc7de511f69ff68755738c216b6",
+      "cddca06feb7087065a5e67f88dff56c3b6c5aa3b",
+      null
+    ],
+    [
+      "backend/app/modules/clinic/routes/clinic_route.py",
+      "0ac9a012f1785f48471819fac02f67bd2377eace",
+      "f6e02afcfc652970a9f84374f864f52f6cd87ad6",
+      "3a7a87cb38b401a78a0789adbcfadc2075679bcd"
+    ],
+    [
+      "backend/app/modules/clinic/services/branding_service.py",
+      "1a6e308c7cdfaddeb985d50497922332e6aa4092",
+      "31444e552b30d023fbe654ed9b59161972adfd9b",
+      null
+    ],
+    [
+      "backend/app/modules/printing/routes/printing_routes.py",
+      "e2100567a8534e7cbd299aef239f8650995aca6f",
+      "c20b10a324e92e87c6aa6b1798761f4992560284",
+      "cf2bc78afafd5aea0582e99c39d48e82d541f4a8"
+    ],
+    [
+      "backend/app/modules/printing/services/branding_payload.py",
+      "e2f582c91c3f1433b849b7f6fcbbf91cb67097c3",
+      "c9a6ec579ff46ccc80eb8d37bc0990de59932df8",
+      null
+    ],
+    [
+      "backend/app/modules/printing/services/print_policy.py",
+      "7bbe0a31e5c3799134d206af350b3cdbbe4cb065",
+      "82e99fef318eb684e177e6452dd646a4e7b9c2af",
+      "0be4cd7c4a88b251cdaa3f0dcdf3f374080654ca"
+    ],
+    [
+      "backend/app/modules/printing/services/professional_layout.py",
+      "6b64bfb15fe62823085887352b4c66ae768a19fb",
+      "be9e96d547af4584c2a012ea4ffd4bb9da91f20c",
+      null
+    ],
+    [
+      "backend/app/modules/printing/services/source_adapters.py",
+      "f94251886191959b1be2e2aeaa6faacfdd04aecc",
+      "e4998e06c3fa6eab323560c06907872a2923d229",
+      "da7a235e503d55a0ec4d01d8fe6f17b061c32ff5"
+    ],
+    [
+      "backend/app/modules/printing/services/thermal.py",
+      "928157f14f94ed6eeff5c45db004254e27c9e800",
+      "5f3bd5f9010b405636d1bd770be7268367faf30a",
+      null
+    ],
+    [
+      "backend/rust/clinical_print_renderer/src/main.rs",
+      "794fc5468eb5be9bb1093746053436883f955e17",
+      "ba20c9c4c7f2b5842a80e614ebe41561429c1a3c",
+      "8e24eec4c7b40dcfffeb042d652a46d179ab1699"
+    ],
+    [
+      "backend/rust/clinical_print_renderer/src/professional.rs",
+      "84d2dc60cf40c4de312cc3701e1d078175d6847c",
+      "e3a2b47bbdeb5b570107c95269d649a0a10aacd8",
+      null
+    ]
+  ],
+  "flutter_only_paths": [
+    ".env.example",
+    "README_IMPORT.txt",
+    "backend/app/__init__.py",
+    "backend/app/tests/modules/hie/test_fhir_export.py",
+    "backend/app/tests/modules/hie/test_fhir_r4_provider.py",
+    "backend/app/tests/modules/printing/test_payroll_payslip_print.py",
+    "docs/architecture/AMBULANCE_CALL_COMMUNICATIONS_MASTER_PLAN.md",
+    "docs/clinic_dashboard_preview.html",
+    "docs/security/MASTER_PARITY_W4E_CONTRACT_REGISTER.csv",
+    "docs/security/MASTER_PARITY_W4E_RECONCILIATION.md",
+    "scripts/full_flutter_regression.ps1",
+    "scripts/list_backend_tests.ps1",
+    "scripts/sync_github_worktree.ps1"
+  ],
+  "resolution": "OPEN: do not merge, overwrite or execute the backend tree carried on Flutter lineage. Use the separate pinned backend on Old PC for its own reviewed convergence and real integration. Both-changed is not proof of a textual merge conflict.",
+  "backend_only_paths": [
+    "backend/app/core/auth/user/models/user_model.py",
+    "backend/app/core/auth/user/services/google_auth_service.py",
+    "backend/app/core/auth/user/services/login_installation_service.py",
+    "backend/app/core/auth/user/services/password_security_service.py",
+    "backend/app/core/auth/user/services/token_service.py",
+    "backend/app/core/auth/user/services/user_device_service.py",
+    "backend/app/core/auth/user/services/user_service.py",
+    "backend/app/core/billing_money.py",
+    "backend/app/core/currency_catalogue.py",
+    "backend/app/core/notifications/services/business_event_service.py",
+    "backend/app/core/notifications/services/inventory_expiry_service.py",
+    "backend/app/core/notifications/services/live_notification_service.py",
+    "backend/app/core/notifications/services/notification_service.py",
+    "backend/app/core/notifications/services/stock_schedule_service.py",
+    "backend/app/extensions.py",
+    "backend/app/modules/ambulance/models/ambulance_model.py",
+    "backend/app/modules/ambulance/routes/ambulance_trip_routes.py",
+    "backend/app/modules/ambulance/schemas/ambulance_trip_schema.py",
+    "backend/app/modules/ambulance/services/ambulance_call_service.py",
+    "backend/app/modules/ambulance/services/ambulance_map_service.py",
+    "backend/app/modules/ambulance/services/ambulance_service.py",
+    "backend/app/modules/ambulance/services/ambulance_tracking_service.py",
+    "backend/app/modules/ambulance/services/ambulance_verbal_order_service.py",
+    "backend/app/modules/ambulance/services/private_map_provider.py",
+    "backend/app/modules/appointment/services/appointment_service.py",
+    "backend/app/modules/billing/models/billing_model.py",
+    "backend/app/modules/billing/schemas/billing_schema.py",
+    "backend/app/modules/billing/services/billing_service.py",
+    "backend/app/modules/billing/services/payment_orchestration_service.py",
+    "backend/app/modules/billing/services/payment_webhook_service.py",
+    "backend/app/modules/blood_bank/services/blood_bank_service.py",
+    "backend/app/modules/chat/models/case_meeting_model.py",
+    "backend/app/modules/chat/models/live_session_model.py",
+    "backend/app/modules/chat/models/media_attendance_model.py",
+    "backend/app/modules/chat/models/patient_consultation_session_model.py",
+    "backend/app/modules/chat/routes/capture_routes.py",
+    "backend/app/modules/chat/routes/case_meeting_routes.py",
+    "backend/app/modules/chat/routes/chat_routes.py",
+    "backend/app/modules/chat/routes/live_collaboration_routes.py",
+    "backend/app/modules/chat/routes/live_session_routes.py",
+    "backend/app/modules/chat/routes/media_gateway_routes.py",
+    "backend/app/modules/chat/routes/patient_consultation_session_routes.py",
+    "backend/app/modules/chat/schemas/message_schema.py",
+    "backend/app/modules/chat/services/capture_security.py",
+    "backend/app/modules/chat/services/case_meeting_service.py",
+    "backend/app/modules/chat/services/chat_g_notifications.py",
+    "backend/app/modules/chat/services/chat_g_policy.py",
+    "backend/app/modules/chat/services/chat_management_service.py",
+    "backend/app/modules/chat/services/chat_media_security_provider.py",
+    "backend/app/modules/chat/services/chat_media_service.py",
+    "backend/app/modules/chat/services/chat_media_storage_lifecycle.py",
+    "backend/app/modules/chat/services/chat_security_service.py",
+    "backend/app/modules/chat/services/collaboration_admission_service.py",
+    "backend/app/modules/chat/services/conversation_service.py",
+    "backend/app/modules/chat/services/lan_transport.py",
+    "backend/app/modules/chat/services/live_collaboration_service.py",
+    "backend/app/modules/chat/services/live_session_service.py",
+    "backend/app/modules/chat/services/media_authority_service.py",
+    "backend/app/modules/chat/services/media_runtime_service.py",
+    "backend/app/modules/chat/services/mention_service.py",
+    "backend/app/modules/chat/services/message_service.py",
+    "backend/app/modules/chat/services/patient_consultation_session_service.py",
+    "backend/app/modules/chat/tasks/chat_outbox_task.py",
+    "backend/app/modules/chat/workers/chat_outbox_worker.py",
+    "backend/app/modules/clinic/services/branding_studio_palette.py",
+    "backend/app/modules/clinic/services/membership_service.py",
+    "backend/app/modules/clinical_orders/services/blood_product_order_service.py",
+    "backend/app/modules/clinical_orders/services/nursing_order_service.py",
+    "backend/app/modules/consultation/services/consultation_service.py",
+    "backend/app/modules/dashboard/schemas/finance_dashboard_schema.py",
+    "backend/app/modules/dashboard/schemas/patient_dashboard_schema.py",
+    "backend/app/modules/dashboard/services/finance_dashboard_service.py",
+    "backend/app/modules/dashboard/services/patient_dashboard_service.py",
+    "backend/app/modules/hie/services/hie_service.py",
+    "backend/app/modules/inventory/services/inventory_service.py",
+    "backend/app/modules/nursing/services/care_team_assignment_service.py",
+    "backend/app/modules/nursing/services/handoff_primary_transfer_service.py",
+    "backend/app/modules/nursing/services/nursing_service.py",
+    "backend/app/modules/pharmacy/services/pharmacy_service.py",
+    "backend/app/modules/prescription/services/prescription_service.py",
+    "backend/app/modules/printing/services/payroll_print.py",
+    "backend/app/modules/reports/services/reports_service.py",
+    "backend/app/modules/settings/models/clinic_settings.py",
+    "backend/app/modules/settings/routes/settings_routes.py",
+    "backend/app/modules/settings/schemas/clinic_settings.py",
+    "backend/app/modules/settings/services/clinic_settings_service.py",
+    "backend/app/modules/staff/models/staff_model.py",
+    "backend/app/modules/staff/payroll_currency.py",
+    "backend/app/modules/staff/routes/staff_route.py",
+    "backend/app/modules/staff/schemas/staff_schema.py",
+    "backend/app/modules/staff/services/staff_service.py",
+    "backend/app/modules/ward/services/discharge_service.py",
+    "backend/app/modules/ward/services/ward_service.py",
+    "backend/app/tests/conftest.py",
+    "backend/app/tests/core/notification/test_notify01_business_events.py",
+    "backend/app/tests/core/notification/test_notify01_business_events_postgres.py",
+    "backend/app/tests/core/notification/test_notify02_remaining_events.py",
+    "backend/app/tests/core/notification/test_notify03_closure.py",
+    "backend/app/tests/core/notification/test_notify03_closure_postgres.py",
+    "backend/app/tests/modules/ambulance/test_amb_gps_postgres.py",
+    "backend/app/tests/modules/ambulance/test_amb_gps_tracking.py",
+    "backend/app/tests/modules/ambulance/test_amb_map_http.py",
+    "backend/app/tests/modules/ambulance/test_amb_map_provider.py",
+    "backend/app/tests/modules/ambulance/test_ambulance_call_postgres.py",
+    "backend/app/tests/modules/ambulance/test_ambulance_call_staged.py",
+    "backend/app/tests/modules/ambulance/test_ambulance_trip_route.py",
+    "backend/app/tests/modules/billing/test_billing_service.py",
+    "backend/app/tests/modules/billing/test_cur01b2_currency.py",
+    "backend/app/tests/modules/chat/test_chat_case_meeting.py",
+    "backend/app/tests/modules/chat/test_chat_case_meeting_postgres.py",
+    "backend/app/tests/modules/chat/test_chat_collaboration_admission.py",
+    "backend/app/tests/modules/chat/test_chat_f_capture_security.py",
+    "backend/app/tests/modules/chat/test_chat_f_private_lan.py",
+    "backend/app/tests/modules/chat/test_chat_f_staged_media_contract.py",
+    "backend/app/tests/modules/chat/test_chat_g_candidate.py",
+    "backend/app/tests/modules/chat/test_chat_g_native_target.py",
+    "backend/app/tests/modules/chat/test_chat_live_collaboration.py",
+    "backend/app/tests/modules/chat/test_chat_live_collaboration_postgres.py",
+    "backend/app/tests/modules/chat/test_chat_live_session.py",
+    "backend/app/tests/modules/chat/test_chat_live_session_postgres.py",
+    "backend/app/tests/modules/chat/test_chat_media_gateway.py",
+    "backend/app/tests/modules/chat/test_chat_media_gateway_postgres.py",
+    "backend/app/tests/modules/chat/test_chat_patient_communication.py",
+    "backend/app/tests/modules/chat/test_chat_patient_communication_postgres.py",
+    "backend/app/tests/modules/chat/test_chat_routes.py",
+    "backend/app/tests/modules/chat/test_dup001_route_integrity.py",
+    "backend/app/tests/modules/dashboard/services/test_finance_dashboard_service.py",
+    "backend/app/tests/modules/dashboard/services/test_patient_dashboard_service.py",
+    "backend/app/tests/modules/printing/test_chat_f_payroll_print.py",
+    "backend/app/tests/modules/printing/test_rad6_print_contract.py",
+    "backend/app/tests/modules/printing/test_run7_colour_contract.py",
+    "backend/app/tests/modules/printing/test_run8_branding_studio.py",
+    "backend/app/tests/modules/printing/test_run9_logo_polish.py",
+    "backend/app/tests/modules/settings/test_clinic_settings_route.py",
+    "backend/app/tests/modules/staff/test_chat_f_payroll_completion.py",
+    "backend/app/tests/modules/staff/test_chat_f_payroll_currency_contract.py",
+    "backend/app/tests/modules/staff/test_chat_f_payroll_postgres.py",
+    "backend/app/tests/modules/staff/test_cur01b1_currency.py",
+    "backend/app/tests/modules/staff/test_staff_route.py",
+    "backend/app/tests/modules/staff/test_staff_service.py",
+    "backend/celery_worker.py",
+    "backend/migrations/versions/a8261129a001_ambulance_call_rooms.py",
+    "backend/migrations/versions/ambgps20261129_latest_tracking.py",
+    "backend/migrations/versions/c8261128b004_branding_studio.py",
+    "backend/migrations/versions/c8261128c001_chat_live_sessions.py",
+    "backend/migrations/versions/c8261128c002_case_meeting_collaboration.py",
+    "backend/migrations/versions/c8261128c003_patient_communication.py",
+    "backend/migrations/versions/c8261128c004_media_attendance.py",
+    "backend/migrations/versions/c8261128c005_payroll_currency.py",
+    "backend/migrations/versions/c8261128c006_merge_printing_payroll.py",
+    "backend/migrations/versions/cur0120261129_payroll_catalogue.py",
+    "backend/migrations/versions/cur0220261129_billing_precision.py",
+    "backend/migrations/versions/n8261129n001_login_installations.py",
+    "backend/rust/chat_media_feasibility/Cargo.lock",
+    "backend/rust/chat_media_feasibility/Cargo.toml",
+    "backend/rust/chat_media_feasibility/src/bin/csp_r02_transport.rs",
+    "backend/rust/chat_media_feasibility/src/main.rs",
+    "backend/rust/chat_media_gateway/Cargo.lock",
+    "backend/rust/chat_media_gateway/Cargo.toml",
+    "backend/rust/chat_media_gateway/src/main.rs",
+    "docs/engineering/CHAT_C3V_STAGED_MEDIA_CONTRACT.md",
+    "docs/engineering/CHAT_CV_ADMISSION_AND_PERSISTENCE_CONTRACT.md",
+    "docs/engineering/CHAT_CV_C2A_CONTRACT.md",
+    "docs/engineering/CHAT_CV_C2B1_CONTRACT.md",
+    "docs/engineering/CHAT_CV_C2B2_CONTRACT.md",
+    "docs/engineering/CHAT_CV_PATIENT_COMMUNICATION_CONTRACT.md",
+    "docs/engineering/CHAT_F_RUN1_BACKEND_CANDIDATE.md",
+    "docs/engineering/CHAT_F_RUN2_COORDINATED_BACKEND.md",
+    "docs/engineering/CHAT_R_MEDIA_FEASIBILITY.md"
+  ],
+  "path_disposition_fingerprint_fnv64": "14741fc4dfb9a7ec",
+  "local_backend_object_verification": "LOCAL_194_BLOB_DIFFERENCES_VERIFIED",
+  "all_non_mobile_differences": [
+    {
+      "path": ".env.example",
+      "side": "FLUTTER_ONLY",
+      "flutter": "75ea80135d1c77265d4eb6afafa608089a7f03da",
+      "backend": "47683435bcea2f2c182f1fddecb9e47c841d282e",
+      "merge_base": "47683435bcea2f2c182f1fddecb9e47c841d282e"
+    },
+    {
+      "path": "README_IMPORT.txt",
+      "side": "FLUTTER_ONLY",
+      "flutter": "c0abbe67d4174454a79eed94a0394bda84fb8283",
+      "backend": null,
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/__init__.py",
+      "side": "FLUTTER_ONLY",
+      "flutter": "8cc2b6f61ff3f9bda3a18061203a6bd106925a7e",
+      "backend": "b4fc0930e6463ecec940e55b011a004a4fa63d1c",
+      "merge_base": "b4fc0930e6463ecec940e55b011a004a4fa63d1c"
+    },
+    {
+      "path": "backend/app/core/auth/user/models/user_model.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "0b4f3f02c495f3866b07fc8a1157fcbb93638d6d",
+      "backend": "a459bde2ad0d0d8f25f8f1c0cbede47383b765d5",
+      "merge_base": "0b4f3f02c495f3866b07fc8a1157fcbb93638d6d"
+    },
+    {
+      "path": "backend/app/core/auth/user/services/google_auth_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "236333cc4fcac167e28506d9b753382248415502",
+      "backend": "fee1af0a6899ddc27f053158de1fea2b29ce8595",
+      "merge_base": "236333cc4fcac167e28506d9b753382248415502"
+    },
+    {
+      "path": "backend/app/core/auth/user/services/login_installation_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "b7f64863e3d8541266ef5d11931566734b9e0f11",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/core/auth/user/services/password_security_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "d02d5337c229129595e7137faee12bfc8025f53c",
+      "backend": "d76cf1d4cf6e35dca2f236d61030c270364d4950",
+      "merge_base": "d02d5337c229129595e7137faee12bfc8025f53c"
+    },
+    {
+      "path": "backend/app/core/auth/user/services/token_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "06688c2ba1539b04852107ce332841035f3e9783",
+      "backend": "7a8f5fcdf9d7d0b06ce751694a577c5bbc34b85f",
+      "merge_base": "06688c2ba1539b04852107ce332841035f3e9783"
+    },
+    {
+      "path": "backend/app/core/auth/user/services/user_device_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "d47753b10f699afb108b61e8b2a67c44a4400df8",
+      "backend": "cad137491bf372a43cac9476060c5278b7dce843",
+      "merge_base": "d47753b10f699afb108b61e8b2a67c44a4400df8"
+    },
+    {
+      "path": "backend/app/core/auth/user/services/user_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "9b3986349eaf851420637028878bd51b1482cbd8",
+      "backend": "2206b92a1d8b450df49429a6c6f8f80dfb5702fb",
+      "merge_base": "9b3986349eaf851420637028878bd51b1482cbd8"
+    },
+    {
+      "path": "backend/app/core/billing_money.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "448919d400dc91018c651f8776e4226433355522",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/core/currency_catalogue.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "9477cd4e5c146ed3522fb248c913af87c05ffafc",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/core/notifications/services/business_event_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "4a9dd39547e8ede63ad14177a5736f1916044357",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/core/notifications/services/inventory_expiry_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "747e233f489fde75267ee7b8c0b4c167b9194e82",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/core/notifications/services/live_notification_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "7861f25c9f4fe199b4c155da63ed4d4c7b64fb3e",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/core/notifications/services/notification_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "ec8b9428d98e2522346f18a54e9feafdf4e5bb58",
+      "backend": "c42a29dfdf44fe6efa0f6e7290e2d5111ed41fed",
+      "merge_base": "ec8b9428d98e2522346f18a54e9feafdf4e5bb58"
+    },
+    {
+      "path": "backend/app/core/notifications/services/stock_schedule_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "2edad6fea83f0ad10f15f5924649da00dd30179b",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/extensions.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "9c14512903360df2b32d444b3199fabe874dd707",
+      "backend": "90b7406e4d9cd352bb9fb0a56116f0d485a15d00",
+      "merge_base": "9c14512903360df2b32d444b3199fabe874dd707"
+    },
+    {
+      "path": "backend/app/models_registry.py",
+      "side": "BOTH",
+      "flutter": "659b03f8e8c3dd20f0e37e1a6ce1838a9690fd1d",
+      "backend": "ab0b1188aba2545b81f868ef56f7134229cd368b",
+      "merge_base": "0c6d339e38e76edae086db295d4f243eb4ff2a85"
+    },
+    {
+      "path": "backend/app/modules/ambulance/models/ambulance_model.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "d27f7792cc965b9158c64c3c9cda5db7c1a3ee47",
+      "backend": "c4eec2a01137e29d80db24d085716acf67ad76b8",
+      "merge_base": "d27f7792cc965b9158c64c3c9cda5db7c1a3ee47"
+    },
+    {
+      "path": "backend/app/modules/ambulance/routes/ambulance_trip_routes.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "58c4d4b512ad29344736568e774e1b8e7b9bbcf4",
+      "backend": "dc11a7141b5c39faf22694172b4598ee670059b8",
+      "merge_base": "58c4d4b512ad29344736568e774e1b8e7b9bbcf4"
+    },
+    {
+      "path": "backend/app/modules/ambulance/schemas/ambulance_trip_schema.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "efb8e06f10a38686ba39c45b7228d0ca927c9f92",
+      "backend": "9ad7d0dc01a890debc57b15f6376bfb582cab9e8",
+      "merge_base": "efb8e06f10a38686ba39c45b7228d0ca927c9f92"
+    },
+    {
+      "path": "backend/app/modules/ambulance/services/ambulance_call_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "00f42f2891c1c33db9bdae0fc1ae39ae006e26cc",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/ambulance/services/ambulance_map_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "e858816e28199a47fd5eb249d8f2eeb7ae7f9636",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/ambulance/services/ambulance_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "06a4657d9a4ef7da74720e297134192524ff7a5a",
+      "backend": "a75814f5512e80e3728e5abda25d523832c31c42",
+      "merge_base": "06a4657d9a4ef7da74720e297134192524ff7a5a"
+    },
+    {
+      "path": "backend/app/modules/ambulance/services/ambulance_tracking_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "bb01aae2e218d72422406194f3b28690e53b0992",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/ambulance/services/ambulance_verbal_order_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "bd552d65f6d9a5b0005a3fcf3e7df573d7d49303",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/ambulance/services/private_map_provider.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "3a906b62d3efc73cf189ffb051c6378adbfad34d",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/appointment/services/appointment_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "d62b5ed41dda44f2d8b785f99e8e3a0f7760514f",
+      "backend": "f4979106ccb79c24e916488fde3c828c26bbb27b",
+      "merge_base": "d62b5ed41dda44f2d8b785f99e8e3a0f7760514f"
+    },
+    {
+      "path": "backend/app/modules/billing/models/billing_model.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "3341619aeace37ad64936bf6e8cfbd55884e9fd3",
+      "backend": "8e2dfb6f94b743ddbf1609d8b43915df18431189",
+      "merge_base": "3341619aeace37ad64936bf6e8cfbd55884e9fd3"
+    },
+    {
+      "path": "backend/app/modules/billing/schemas/billing_schema.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "7641107a8b82a2deb37b357b2fe6bb1e84b48a73",
+      "backend": "fa4605f62fee1bc696737b6e1447e1eac637d30f",
+      "merge_base": "7641107a8b82a2deb37b357b2fe6bb1e84b48a73"
+    },
+    {
+      "path": "backend/app/modules/billing/services/billing_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "2f39d3d05c9d3d4074bba91ea8df795137da6ed1",
+      "backend": "ec930deedb87bc0a19d3660fdd413683e57248db",
+      "merge_base": "2f39d3d05c9d3d4074bba91ea8df795137da6ed1"
+    },
+    {
+      "path": "backend/app/modules/billing/services/payment_orchestration_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "03506b5110d41e45c460a56d8d87883d7e505db4",
+      "backend": "4d75023938d3c78ab69aa86b274f9da24c44c9f5",
+      "merge_base": "03506b5110d41e45c460a56d8d87883d7e505db4"
+    },
+    {
+      "path": "backend/app/modules/billing/services/payment_webhook_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "1c7b773070a6c6f05080ddd72eecb97617d28645",
+      "backend": "957960d2bdc2d2fd7afce3c93a2bb12944122b6e",
+      "merge_base": "1c7b773070a6c6f05080ddd72eecb97617d28645"
+    },
+    {
+      "path": "backend/app/modules/blood_bank/services/blood_bank_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "5201c15ec4c9477a76a82107a3dcf92999fe8ae3",
+      "backend": "ba940b9d99ab447c13bf2a908a26a4e6af3c2f72",
+      "merge_base": "5201c15ec4c9477a76a82107a3dcf92999fe8ae3"
+    },
+    {
+      "path": "backend/app/modules/chat/models/case_meeting_model.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "0f3b4827230a59917107fc13cb823ae0f916daf2",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/models/live_session_model.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "08200b9ffcc25dfd149a68fa1f15da8a944c8cca",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/models/media_attendance_model.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "68eb58283219ecb5466356556d98599734c499c9",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/models/patient_consultation_session_model.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "5b40f668d8bb89acb73cb93d32e7347558a1a033",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/routes/capture_routes.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "756d13485911563d4f0c048321092af7ed24b150",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/routes/case_meeting_routes.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "deb2911efd4c210a5b09b2c98a5efc668222a727",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/routes/chat_routes.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "93e3c4cd8ce4b4a6192d5c41c37312b3460eee47",
+      "backend": "0467cc1f64e64fc8e4bcdf9dcb880dc9497875cb",
+      "merge_base": "93e3c4cd8ce4b4a6192d5c41c37312b3460eee47"
+    },
+    {
+      "path": "backend/app/modules/chat/routes/live_collaboration_routes.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "58465933f75c0bae95eeb0fb763c1f4964a26ddf",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/routes/live_session_routes.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "fc88b5b0eac20bf6cce52f1e8574f690e99ec1a1",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/routes/media_gateway_routes.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "e7dcd6130c805c693b02f9b7ed96b8a78d9117e7",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/routes/patient_consultation_session_routes.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "86af79e8e3af224b3af4a01305f3ca4052b477a9",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/schemas/message_schema.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "fa8003c5634b000a08cec2f6816e85841506f1c4",
+      "backend": "cb327b8e10e9bf1ef79a755819ff5a8e37f89e87",
+      "merge_base": "fa8003c5634b000a08cec2f6816e85841506f1c4"
+    },
+    {
+      "path": "backend/app/modules/chat/services/capture_security.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "c965291c77819550f5f2ec78f5a014f6eb93726a",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/services/case_meeting_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "e0533be0c301452d7f101e9f4b659f2861757749",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/services/chat_g_notifications.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "21f88994d4f719b131e71ff4cb2e47d2bccbe3e9",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/services/chat_g_policy.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "da5e1c6ea23d12f38a5282eb946f18b81f7371c7",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/services/chat_management_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "454bf047b024b46ee9346f7b220e6b3eb684656f",
+      "backend": "b05535307a01bca771da66da954d4febc8d9cf23",
+      "merge_base": "454bf047b024b46ee9346f7b220e6b3eb684656f"
+    },
+    {
+      "path": "backend/app/modules/chat/services/chat_media_security_provider.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "520f9a948c9c9f8424b07931d337edec09265e16",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/services/chat_media_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "fd2444d7e1dbd63903c5d76dd0d6377ba759e88e",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/services/chat_media_storage_lifecycle.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "784800c6c4d05bc4c17bdeeca31bf39a34fd54bb",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/services/chat_security_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "b698b95d4d70af9b582e7e98d436b16f649ee9ee",
+      "backend": "f73e59314b3a75e6755b93dfaf863a3f8af6c704",
+      "merge_base": "b698b95d4d70af9b582e7e98d436b16f649ee9ee"
+    },
+    {
+      "path": "backend/app/modules/chat/services/collaboration_admission_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "1f5a6b44f5d71d7290f1ce0e6614cee3e56bff86",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/services/conversation_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "fe07c0810085b49a4cbb12e5b6920578ea2ad75a",
+      "backend": "f26f7a6fe33c0cd62f55c38bb57955a70f91f407",
+      "merge_base": "fe07c0810085b49a4cbb12e5b6920578ea2ad75a"
+    },
+    {
+      "path": "backend/app/modules/chat/services/lan_transport.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "fb794069b74d1ebfefe2a54c32b3f20864afcad6",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/services/live_collaboration_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "ccedd855ee426f2bc1140983ca84f4cdaf9b7f18",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/services/live_session_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "0c38fdf23ee0aae68cec24dc2d20dfcadb89a5a6",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/services/media_authority_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "7f5a34782deb17bdafc35e403644bc747c3e03c8",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/services/media_runtime_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "f023883a4afbe96911ce5c2ab196b27d09593894",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/services/mention_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "c1bae1098c9b825ba0bd8788c0c0663ea740c102",
+      "backend": "c1433ee43a307c3122cc7fe580885df3182858af",
+      "merge_base": "c1bae1098c9b825ba0bd8788c0c0663ea740c102"
+    },
+    {
+      "path": "backend/app/modules/chat/services/message_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "f293b36a6260b47114e17cd3ce05b304a4f2a16e",
+      "backend": "632f9f5ef9b6fd9f8732e774a46e900c0c7cb061",
+      "merge_base": "f293b36a6260b47114e17cd3ce05b304a4f2a16e"
+    },
+    {
+      "path": "backend/app/modules/chat/services/patient_consultation_session_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "d5a7e4fde6246efd07c6cc750bc85147da337711",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/chat/tasks/chat_outbox_task.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "a5d711c62ff9ed07ebb4c252bfd39513f95185aa",
+      "backend": "3f8dbd46e739e769028d0f46fd0b2749cc816448",
+      "merge_base": "a5d711c62ff9ed07ebb4c252bfd39513f95185aa"
+    },
+    {
+      "path": "backend/app/modules/chat/workers/chat_outbox_worker.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "5ee47ac08d8c2dc67c9c143ea343026ebf4926ac",
+      "backend": "7fa3327b02b5985694070d1adcbcbc4fc18eec12",
+      "merge_base": "5ee47ac08d8c2dc67c9c143ea343026ebf4926ac"
+    },
+    {
+      "path": "backend/app/modules/clinic/models/branding_model.py",
+      "side": "BOTH",
+      "flutter": "73b6130043dfccc7de511f69ff68755738c216b6",
+      "backend": "cddca06feb7087065a5e67f88dff56c3b6c5aa3b",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/clinic/routes/clinic_route.py",
+      "side": "BOTH",
+      "flutter": "0ac9a012f1785f48471819fac02f67bd2377eace",
+      "backend": "f6e02afcfc652970a9f84374f864f52f6cd87ad6",
+      "merge_base": "3a7a87cb38b401a78a0789adbcfadc2075679bcd"
+    },
+    {
+      "path": "backend/app/modules/clinic/services/branding_service.py",
+      "side": "BOTH",
+      "flutter": "1a6e308c7cdfaddeb985d50497922332e6aa4092",
+      "backend": "31444e552b30d023fbe654ed9b59161972adfd9b",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/clinic/services/branding_studio_palette.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "fd148d551579a12b81e3ff4d91146916450561f3",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/clinic/services/membership_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "2ee656d7b2561cd934912fdab4899f3ace4dad26",
+      "backend": "ad5c757dc42a90aa409402fad3ffcb79ea7ab937",
+      "merge_base": "2ee656d7b2561cd934912fdab4899f3ace4dad26"
+    },
+    {
+      "path": "backend/app/modules/clinical_orders/services/blood_product_order_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "e6651135a776b984a72731bdb9ed832f9287c764",
+      "backend": "8946a52893d3f3ecc643e9bac842eb1649c9319c",
+      "merge_base": "e6651135a776b984a72731bdb9ed832f9287c764"
+    },
+    {
+      "path": "backend/app/modules/clinical_orders/services/nursing_order_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "17e64cb1df1d6f95d4eb784559f4721ec9a9a72f",
+      "backend": "9483d31d43fd4cdb520010beef213139621b6140",
+      "merge_base": "17e64cb1df1d6f95d4eb784559f4721ec9a9a72f"
+    },
+    {
+      "path": "backend/app/modules/consultation/services/consultation_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "282549944d55ff87ced348edac2b2914141cb00b",
+      "backend": "71becfb33b1e2d3e6a55a0c9a91119109d41ac11",
+      "merge_base": "282549944d55ff87ced348edac2b2914141cb00b"
+    },
+    {
+      "path": "backend/app/modules/dashboard/schemas/finance_dashboard_schema.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "d61ddc5c0b27cd14e4b4ea46f48d3300dcfa095a",
+      "backend": "851ef9c8d4d0832ce39957e158ef5c69a33200b6",
+      "merge_base": "d61ddc5c0b27cd14e4b4ea46f48d3300dcfa095a"
+    },
+    {
+      "path": "backend/app/modules/dashboard/schemas/patient_dashboard_schema.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "62a5748ab85ec1bc4342ca87f9a657003d6ecb2f",
+      "backend": "19c5b02b37edcd479a93943a3e1ce3b094ae34da",
+      "merge_base": "62a5748ab85ec1bc4342ca87f9a657003d6ecb2f"
+    },
+    {
+      "path": "backend/app/modules/dashboard/services/finance_dashboard_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "5bedb6802ad745dfcc71c7ff1e2b22ac1e837c96",
+      "backend": "6db36571a9f424876090579b60395221423f0f6c",
+      "merge_base": "5bedb6802ad745dfcc71c7ff1e2b22ac1e837c96"
+    },
+    {
+      "path": "backend/app/modules/dashboard/services/patient_dashboard_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "ba158faa8d821e58f0b6496e9b05c2463912c634",
+      "backend": "e4f87eeae0b5e631d567a20cb5d149c876fba51b",
+      "merge_base": "ba158faa8d821e58f0b6496e9b05c2463912c634"
+    },
+    {
+      "path": "backend/app/modules/hie/services/hie_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "ed5ca9f2b692a04ba01fd366c94cd9cea29897fa",
+      "backend": "0c8d1fdb661be1d4a3509abfb063f2012880a7a8",
+      "merge_base": "ed5ca9f2b692a04ba01fd366c94cd9cea29897fa"
+    },
+    {
+      "path": "backend/app/modules/inventory/services/inventory_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "9e639d1f2a452df614261b7b74c4935d9535b272",
+      "backend": "0fa68badfd41065ee77dc626ae8108c9b3db2078",
+      "merge_base": "9e639d1f2a452df614261b7b74c4935d9535b272"
+    },
+    {
+      "path": "backend/app/modules/nursing/services/care_team_assignment_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "306cb53196bd3b4571a5319011a67f9a3a9ee00d",
+      "backend": "98500a395c92c2a4954427c04f09fb7745174c2a",
+      "merge_base": "306cb53196bd3b4571a5319011a67f9a3a9ee00d"
+    },
+    {
+      "path": "backend/app/modules/nursing/services/handoff_primary_transfer_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "86e5253274c80ff9ae05fece99141f116573bf1c",
+      "backend": "620aa7d943dcc5a678bde3f5042596b91ae07796",
+      "merge_base": "86e5253274c80ff9ae05fece99141f116573bf1c"
+    },
+    {
+      "path": "backend/app/modules/nursing/services/nursing_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "6155533675ab4838f82150fa2358fad9ce7638af",
+      "backend": "f12634dceffad49435203060852bed514c136247",
+      "merge_base": "6155533675ab4838f82150fa2358fad9ce7638af"
+    },
+    {
+      "path": "backend/app/modules/pharmacy/services/pharmacy_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "58562d769a9b76152701f4d00577fa5b214b5fc7",
+      "backend": "3102bb15d58f71782b0015ba664415481e8504f6",
+      "merge_base": "58562d769a9b76152701f4d00577fa5b214b5fc7"
+    },
+    {
+      "path": "backend/app/modules/prescription/services/prescription_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "a298a0f5daf19beca7b5db09bc8a937e368d024f",
+      "backend": "614322b9691f4fd3b2db17d7c135e4ce300e0982",
+      "merge_base": "a298a0f5daf19beca7b5db09bc8a937e368d024f"
+    },
+    {
+      "path": "backend/app/modules/printing/routes/printing_routes.py",
+      "side": "BOTH",
+      "flutter": "e2100567a8534e7cbd299aef239f8650995aca6f",
+      "backend": "c20b10a324e92e87c6aa6b1798761f4992560284",
+      "merge_base": "cf2bc78afafd5aea0582e99c39d48e82d541f4a8"
+    },
+    {
+      "path": "backend/app/modules/printing/services/branding_payload.py",
+      "side": "BOTH",
+      "flutter": "e2f582c91c3f1433b849b7f6fcbbf91cb67097c3",
+      "backend": "c9a6ec579ff46ccc80eb8d37bc0990de59932df8",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/printing/services/payroll_print.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "22ba7f4561749dd395bdb465627455c6f5a7a675",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/printing/services/print_policy.py",
+      "side": "BOTH",
+      "flutter": "7bbe0a31e5c3799134d206af350b3cdbbe4cb065",
+      "backend": "82e99fef318eb684e177e6452dd646a4e7b9c2af",
+      "merge_base": "0be4cd7c4a88b251cdaa3f0dcdf3f374080654ca"
+    },
+    {
+      "path": "backend/app/modules/printing/services/professional_layout.py",
+      "side": "BOTH",
+      "flutter": "6b64bfb15fe62823085887352b4c66ae768a19fb",
+      "backend": "be9e96d547af4584c2a012ea4ffd4bb9da91f20c",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/printing/services/source_adapters.py",
+      "side": "BOTH",
+      "flutter": "f94251886191959b1be2e2aeaa6faacfdd04aecc",
+      "backend": "e4998e06c3fa6eab323560c06907872a2923d229",
+      "merge_base": "da7a235e503d55a0ec4d01d8fe6f17b061c32ff5"
+    },
+    {
+      "path": "backend/app/modules/printing/services/thermal.py",
+      "side": "BOTH",
+      "flutter": "928157f14f94ed6eeff5c45db004254e27c9e800",
+      "backend": "5f3bd5f9010b405636d1bd770be7268367faf30a",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/reports/services/reports_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "e8aebe1dc94fb1d85ca634705504ead1849708df",
+      "backend": "8d3839c16d85a3e8b1908de67870e38ed26a7a32",
+      "merge_base": "e8aebe1dc94fb1d85ca634705504ead1849708df"
+    },
+    {
+      "path": "backend/app/modules/settings/models/clinic_settings.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "82f7a9265ab0ed2c36d49caf2f76e8f307295fb1",
+      "backend": "45d02405f4801823d1b8704ef9f579f6d4a1eb5d",
+      "merge_base": "82f7a9265ab0ed2c36d49caf2f76e8f307295fb1"
+    },
+    {
+      "path": "backend/app/modules/settings/routes/settings_routes.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "cbedf6c0fd9fe103b930f9fc80ba28e1be022048",
+      "backend": "af262fca27ff534e13bd66e8c0d8890a938671cd",
+      "merge_base": "cbedf6c0fd9fe103b930f9fc80ba28e1be022048"
+    },
+    {
+      "path": "backend/app/modules/settings/schemas/clinic_settings.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "49bae5e65869faaa11c253be7550f6bf32e5c024",
+      "backend": "56ab2358eb33873ad41fdf644835fd7a90a58e75",
+      "merge_base": "49bae5e65869faaa11c253be7550f6bf32e5c024"
+    },
+    {
+      "path": "backend/app/modules/settings/services/clinic_settings_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "011ca5bb83acdb0d4dfe02694d4ed7711d94a32c",
+      "backend": "4e3fd7ea5cfd5a2e56edfaeca21642624279a156",
+      "merge_base": "011ca5bb83acdb0d4dfe02694d4ed7711d94a32c"
+    },
+    {
+      "path": "backend/app/modules/staff/models/staff_model.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "af038efd82b9a717a458d611264c1ecdef105750",
+      "backend": "46bc073cc1844fa748227d768fe262e96d0584ca",
+      "merge_base": "af038efd82b9a717a458d611264c1ecdef105750"
+    },
+    {
+      "path": "backend/app/modules/staff/payroll_currency.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "25ab0ce7029f6e01c9d13156d23951d45aa1bf37",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/modules/staff/routes/staff_route.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "b67028b0acd2e1674d96ced49fa170c1f148a913",
+      "backend": "cb4a30a78bcfc9155333d67807a51845ed1abf3d",
+      "merge_base": "b67028b0acd2e1674d96ced49fa170c1f148a913"
+    },
+    {
+      "path": "backend/app/modules/staff/schemas/staff_schema.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "f5720477da844a8459770b1e1d2463e654f54122",
+      "backend": "40f936a2b5ef25e0059c77890735deeb0643bfc9",
+      "merge_base": "f5720477da844a8459770b1e1d2463e654f54122"
+    },
+    {
+      "path": "backend/app/modules/staff/services/staff_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "949435812a960145baafe6e8bffaff37e5a88ade",
+      "backend": "bf4fcfb12c19a99bedee10a66fa648185fe14f4b",
+      "merge_base": "949435812a960145baafe6e8bffaff37e5a88ade"
+    },
+    {
+      "path": "backend/app/modules/ward/services/discharge_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "6a46d23297f3033a23d3f0947859534280805475",
+      "backend": "54511b762074af8a57014ba5c877e14e57c2c4f4",
+      "merge_base": "6a46d23297f3033a23d3f0947859534280805475"
+    },
+    {
+      "path": "backend/app/modules/ward/services/ward_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "efff7686165168aa42cc72227e3f9b0994efb095",
+      "backend": "7dc0632cbd9b266d9e5454335595000c3504c2cd",
+      "merge_base": "efff7686165168aa42cc72227e3f9b0994efb095"
+    },
+    {
+      "path": "backend/app/tests/conftest.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "12165e4121cd3a21a02e85243a03ed2270e3a22b",
+      "backend": "48de01e1131d04a7cbb8c44712475bf0d6b9b39a",
+      "merge_base": "12165e4121cd3a21a02e85243a03ed2270e3a22b"
+    },
+    {
+      "path": "backend/app/tests/core/notification/test_notify01_business_events.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "a81deb9cb7c124c02c8e1db879f23f2aec943eb2",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/core/notification/test_notify01_business_events_postgres.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "058c9ad36058dabd770cc056676e9c0ba921bf24",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/core/notification/test_notify02_remaining_events.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "b4c0510d37ca0bbc76f0044a2d679d967cdda69c",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/core/notification/test_notify03_closure.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "a716750021b5d2cfb34b38f6b0da90036ea69f53",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/core/notification/test_notify03_closure_postgres.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "17bed40d3665c83e9bfdcd2d61d9ac11427690dd",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/ambulance/test_amb_gps_postgres.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "d3b6f987be5aa83f3ae2922726a27f6974e01c33",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/ambulance/test_amb_gps_tracking.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "fe85f8dac7928ebb30b753a7bcf9c8bd58d333b3",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/ambulance/test_amb_map_http.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "7c0f206299d7916446654d80e2dab18d49035e7d",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/ambulance/test_amb_map_provider.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "6be90f20d05927303f76b370415799640658d993",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/ambulance/test_ambulance_call_postgres.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "f1c516ca3db2323ceda772235ccc585d83a07aff",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/ambulance/test_ambulance_call_staged.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "20d8b043608440703005591affd3726e72b52168",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/ambulance/test_ambulance_trip_route.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "dd867f772d53add187308f8a8217a4ea21a8eba1",
+      "backend": "ba181df216403abddea978cb4899443163aba1c6",
+      "merge_base": "dd867f772d53add187308f8a8217a4ea21a8eba1"
+    },
+    {
+      "path": "backend/app/tests/modules/billing/test_billing_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "f281d142370e052c933e630e50b885b1b18802f5",
+      "backend": "37bbf6ec782b8c81ae309db544bf70728fb3b086",
+      "merge_base": "f281d142370e052c933e630e50b885b1b18802f5"
+    },
+    {
+      "path": "backend/app/tests/modules/billing/test_cur01b2_currency.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "ac4c20fe9b704f4668e53e9c0170687f3406f03d",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_chat_case_meeting.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "ffd474e4908773ecee35e23e073dc5d7ccdc302e",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_chat_case_meeting_postgres.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "ddae97721c836bf231e4541d06c6967c1c388170",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_chat_collaboration_admission.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "dbe2c93aef6ef3f943497c94ca9995aea5addd83",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_chat_f_capture_security.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "91c8411fc5d88253240da3c658b7252b93fdbcd5",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_chat_f_private_lan.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "0739be4f84e6bec96afeab1e4f12011cfee1740b",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_chat_f_staged_media_contract.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "85b51348d69101cfe6682f83274d2160ee0df469",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_chat_g_candidate.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "92f2803f4156e91b2f70c437f38e5ec2efd82f4f",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_chat_g_native_target.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "0b4a231e787a7a2a7198d73e503115938980187e",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_chat_live_collaboration.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "88134bd26bde95c8b8f5f008052b7c5444447e1a",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_chat_live_collaboration_postgres.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "eec97a8b45c583189f17d43fea455603586d5505",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_chat_live_session.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "b385b2ced25ae90e62c60f716a6323238416f33f",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_chat_live_session_postgres.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "9abbf7963150459d874f7314aa45b9d6b14f857f",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_chat_media_gateway.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "019b431315898a3657d3a0902881f2f2c7161f40",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_chat_media_gateway_postgres.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "82d0dd0c570be0b08f1a508117d3b68a7e00ad6e",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_chat_patient_communication.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "e36d5f3918a41d265e2ce36a9809470e2f1de940",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_chat_patient_communication_postgres.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "5bd6a92e89618c82c818aad99143938ea6386983",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_chat_routes.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "f94cd75481641716472defea62a6479c019d20d0",
+      "backend": "21b8d779ef4bc8707cd809efff3697ebef9f1795",
+      "merge_base": "f94cd75481641716472defea62a6479c019d20d0"
+    },
+    {
+      "path": "backend/app/tests/modules/chat/test_dup001_route_integrity.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "4a5271002dbb797dbe00270986edb6c54302e60a",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/dashboard/services/test_finance_dashboard_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "b9d79e247015a368f2f3788c0e8fdc65f2cc739f",
+      "backend": "2c043ea2cd56f96de2292f8ad9b348b734da5531",
+      "merge_base": "b9d79e247015a368f2f3788c0e8fdc65f2cc739f"
+    },
+    {
+      "path": "backend/app/tests/modules/dashboard/services/test_patient_dashboard_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "954459464c6e9dd57507eeb0f29f2d4e25b73529",
+      "backend": "6df0cd62c41db5202ac5743d109e5776068ad4ea",
+      "merge_base": "954459464c6e9dd57507eeb0f29f2d4e25b73529"
+    },
+    {
+      "path": "backend/app/tests/modules/hie/test_fhir_export.py",
+      "side": "FLUTTER_ONLY",
+      "flutter": "3625b87b57a10962bf4c534ec503a738b25ce1d3",
+      "backend": null,
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/hie/test_fhir_r4_provider.py",
+      "side": "FLUTTER_ONLY",
+      "flutter": "1c697d418ee8799e22919450cce5b5991b9cc601",
+      "backend": null,
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/printing/test_chat_f_payroll_print.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "6de2b4101ef1be0d8dd3c84160ba78013441329f",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/printing/test_payroll_payslip_print.py",
+      "side": "FLUTTER_ONLY",
+      "flutter": "d284c08958e1615eceae20918483cf8450bba18e",
+      "backend": null,
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/printing/test_rad6_print_contract.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "c54af483deb69617537a2dbcdd947ca15427150c",
+      "backend": "9db38904b1b42d58bbdd606d3c4311ab34ad5231",
+      "merge_base": "c54af483deb69617537a2dbcdd947ca15427150c"
+    },
+    {
+      "path": "backend/app/tests/modules/printing/test_run7_colour_contract.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "9c232565caaeca86962e49b8bb46b4ae60789a62",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/printing/test_run8_branding_studio.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "976693b32e69c90dbe247a79b6882f96edcb3793",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/printing/test_run9_logo_polish.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "c6159a08af352541b740ae8d0921010f07e24936",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/settings/test_clinic_settings_route.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "ad4aad9ea2096b01652c5a8e13f7580a2215f15c",
+      "backend": "af78464fee6b690d3c36f0e7c2ac5fe418f59a84",
+      "merge_base": "ad4aad9ea2096b01652c5a8e13f7580a2215f15c"
+    },
+    {
+      "path": "backend/app/tests/modules/staff/test_chat_f_payroll_completion.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "bc58b795fff4e3f99f81f2f9734fc5569825d028",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/staff/test_chat_f_payroll_currency_contract.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "85d2d767d59cceac1298aed3c38cbcd8e9622ceb",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/staff/test_chat_f_payroll_postgres.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "9e92a89175b90c50da3b16855c043483e9bf4559",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/staff/test_cur01b1_currency.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "39adc6bdc8e16bd3a8d00423cfd45733861a801e",
+      "merge_base": null
+    },
+    {
+      "path": "backend/app/tests/modules/staff/test_staff_route.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "458d11f488becf0fa082b738ce8f3daf84e92ad1",
+      "backend": "2ce412c4deccab150f690fba54dd5ee32946ab69",
+      "merge_base": "458d11f488becf0fa082b738ce8f3daf84e92ad1"
+    },
+    {
+      "path": "backend/app/tests/modules/staff/test_staff_service.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "22fd1b0d281fc5c0a6cfcf2485c93835aa0f34fa",
+      "backend": "e43ac93abdd5b202ae9c91232c2bec0bd4efa847",
+      "merge_base": "22fd1b0d281fc5c0a6cfcf2485c93835aa0f34fa"
+    },
+    {
+      "path": "backend/celery_worker.py",
+      "side": "BACKEND_ONLY",
+      "flutter": "7d521b5795836137509de9f81614f9f67852b6cd",
+      "backend": "15c3be7ce7891e9b36d6a06661632569a5924018",
+      "merge_base": "7d521b5795836137509de9f81614f9f67852b6cd"
+    },
+    {
+      "path": "backend/migrations/versions/a8261129a001_ambulance_call_rooms.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "eb2a16294cd316a348e82b46c5e7755f81f463d5",
+      "merge_base": null
+    },
+    {
+      "path": "backend/migrations/versions/ambgps20261129_latest_tracking.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "0bdd70581db3a0d7244eb6352e40c0a4a076468f",
+      "merge_base": null
+    },
+    {
+      "path": "backend/migrations/versions/c8261128b004_branding_studio.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "d60cd6f6c48cc267617f4f05fa8817b1a0606557",
+      "merge_base": null
+    },
+    {
+      "path": "backend/migrations/versions/c8261128c001_chat_live_sessions.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "4d2bcf893ed7960bfc0f713a209f370ad05f29dd",
+      "merge_base": null
+    },
+    {
+      "path": "backend/migrations/versions/c8261128c002_case_meeting_collaboration.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "d14a02fb93aa27a87e85bed7743f3d7daeacd77b",
+      "merge_base": null
+    },
+    {
+      "path": "backend/migrations/versions/c8261128c003_patient_communication.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "c61dfb343b1251c52110750880455e9cd9765c77",
+      "merge_base": null
+    },
+    {
+      "path": "backend/migrations/versions/c8261128c004_media_attendance.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "60b281b7b561b9e011d95115843b559b293230d5",
+      "merge_base": null
+    },
+    {
+      "path": "backend/migrations/versions/c8261128c005_payroll_currency.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "f9edc4ea330472f126f2c0c72dc2834964859dff",
+      "merge_base": null
+    },
+    {
+      "path": "backend/migrations/versions/c8261128c006_merge_printing_payroll.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "7803060f2a936dfea67a99949b3ac8f2de2fa96c",
+      "merge_base": null
+    },
+    {
+      "path": "backend/migrations/versions/cur0120261129_payroll_catalogue.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "0321e992c959dd980de8989185449764a8325bc7",
+      "merge_base": null
+    },
+    {
+      "path": "backend/migrations/versions/cur0220261129_billing_precision.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "4196ad4bb27bd11def85113a8c22e250ecd18816",
+      "merge_base": null
+    },
+    {
+      "path": "backend/migrations/versions/n8261129n001_login_installations.py",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "78e08e5c424ede2fd1f5db8932d1e296c6e67b89",
+      "merge_base": null
+    },
+    {
+      "path": "backend/rust/chat_media_feasibility/Cargo.lock",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "a47118d7032126fdbe1bc61bec5b2cb2770f4e85",
+      "merge_base": null
+    },
+    {
+      "path": "backend/rust/chat_media_feasibility/Cargo.toml",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "7f04b7983c6bf83be928708d10bd67457b19bb3b",
+      "merge_base": null
+    },
+    {
+      "path": "backend/rust/chat_media_feasibility/src/bin/csp_r02_transport.rs",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "ae94264234dd11293994a1567e84e591fc4338ee",
+      "merge_base": null
+    },
+    {
+      "path": "backend/rust/chat_media_feasibility/src/main.rs",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "bf1f6ab7463178a550f009c6ae6b0f335488f63b",
+      "merge_base": null
+    },
+    {
+      "path": "backend/rust/chat_media_gateway/Cargo.lock",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "2e7536b6c36092d9e8eb7505d7f882df9d180201",
+      "merge_base": null
+    },
+    {
+      "path": "backend/rust/chat_media_gateway/Cargo.toml",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "267e5e365b0aee3bc49daefc41e748e30f033cc6",
+      "merge_base": null
+    },
+    {
+      "path": "backend/rust/chat_media_gateway/src/main.rs",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "6c3a4bc128f380355754f88a109aec6e7f7d229f",
+      "merge_base": null
+    },
+    {
+      "path": "backend/rust/clinical_print_renderer/src/main.rs",
+      "side": "BOTH",
+      "flutter": "794fc5468eb5be9bb1093746053436883f955e17",
+      "backend": "ba20c9c4c7f2b5842a80e614ebe41561429c1a3c",
+      "merge_base": "8e24eec4c7b40dcfffeb042d652a46d179ab1699"
+    },
+    {
+      "path": "backend/rust/clinical_print_renderer/src/professional.rs",
+      "side": "BOTH",
+      "flutter": "84d2dc60cf40c4de312cc3701e1d078175d6847c",
+      "backend": "e3a2b47bbdeb5b570107c95269d649a0a10aacd8",
+      "merge_base": null
+    },
+    {
+      "path": "docs/architecture/AMBULANCE_CALL_COMMUNICATIONS_MASTER_PLAN.md",
+      "side": "FLUTTER_ONLY",
+      "flutter": "97b04bd58c665b6d0c08725fb61e19272b648c27",
+      "backend": null,
+      "merge_base": null
+    },
+    {
+      "path": "docs/clinic_dashboard_preview.html",
+      "side": "FLUTTER_ONLY",
+      "flutter": "6b8332dbfe6d8bd954b1c34a896d8f4497922e5a",
+      "backend": null,
+      "merge_base": null
+    },
+    {
+      "path": "docs/engineering/CHAT_C3V_STAGED_MEDIA_CONTRACT.md",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "f0f59602cd1e035dfa8a7e124b502f26a6b589f5",
+      "merge_base": null
+    },
+    {
+      "path": "docs/engineering/CHAT_CV_ADMISSION_AND_PERSISTENCE_CONTRACT.md",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "c3f90d206e2934d1278c2d97222a2dbd4b1d2fb1",
+      "merge_base": null
+    },
+    {
+      "path": "docs/engineering/CHAT_CV_C2A_CONTRACT.md",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "554963f3c0e3f5cc3ea024cd762ddc6d7c53cc36",
+      "merge_base": null
+    },
+    {
+      "path": "docs/engineering/CHAT_CV_C2B1_CONTRACT.md",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "521342eee56f5afe69f9b366c9efdeab038b42c5",
+      "merge_base": null
+    },
+    {
+      "path": "docs/engineering/CHAT_CV_C2B2_CONTRACT.md",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "366655f9cde873138080dbd30fdce494ef51b557",
+      "merge_base": null
+    },
+    {
+      "path": "docs/engineering/CHAT_CV_PATIENT_COMMUNICATION_CONTRACT.md",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "13a741ba6d94bfa2514f57a76d1e6d6d8ea5344e",
+      "merge_base": null
+    },
+    {
+      "path": "docs/engineering/CHAT_F_RUN1_BACKEND_CANDIDATE.md",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "17f291787ca3875cffc390c703b7d022bcfd35e4",
+      "merge_base": null
+    },
+    {
+      "path": "docs/engineering/CHAT_F_RUN2_COORDINATED_BACKEND.md",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "eed412344758091e190aae4e4aabcbb353acc752",
+      "merge_base": null
+    },
+    {
+      "path": "docs/engineering/CHAT_R_MEDIA_FEASIBILITY.md",
+      "side": "BACKEND_ONLY",
+      "flutter": null,
+      "backend": "5c693716e2491ec9cbab99bcecdaf9cf7c6e274c",
+      "merge_base": null
+    },
+    {
+      "path": "docs/security/MASTER_PARITY_W4E_CONTRACT_REGISTER.csv",
+      "side": "FLUTTER_ONLY",
+      "flutter": "aebb4ba5dddd961ee7400f2bf9bdbf6d46bbc64a",
+      "backend": null,
+      "merge_base": null
+    },
+    {
+      "path": "docs/security/MASTER_PARITY_W4E_RECONCILIATION.md",
+      "side": "FLUTTER_ONLY",
+      "flutter": "cb174e01d6c03f318ad60b20e8e09a95909cc4b6",
+      "backend": null,
+      "merge_base": null
+    },
+    {
+      "path": "scripts/full_flutter_regression.ps1",
+      "side": "FLUTTER_ONLY",
+      "flutter": "d05a6ef6053b6cfb2683dd6e0d265f7813140d89",
+      "backend": null,
+      "merge_base": null
+    },
+    {
+      "path": "scripts/list_backend_tests.ps1",
+      "side": "FLUTTER_ONLY",
+      "flutter": "8825ad3a9b8221e32db19d44dc6c786ea13b7e4c",
+      "backend": null,
+      "merge_base": null
+    },
+    {
+      "path": "scripts/sync_github_worktree.ps1",
+      "side": "FLUTTER_ONLY",
+      "flutter": "08e24bba9041dd56c2d943e879374def981bcb23",
+      "backend": null,
+      "merge_base": null
+    }
+  ],
+  "final_flutter_ref": "refs/heads/feat/master-parity-final-flutter-candidate",
+  "final_flutter_commit_binding": "The commit containing this document; verify via remote promotion evidence.",
+  "unified_repository": false,
+  "semantic_closure": false,
+  "production_authorized": false
+}

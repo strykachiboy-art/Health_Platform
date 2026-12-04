@@ -1,8 +1,13 @@
+import 'package:clinic_system_pro/core/currency/currency_search.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
+import 'package:clinic_system_pro/features/printing/data/clinic_print_service.dart';
+import 'package:clinic_system_pro/features/printing/presentation/clinic_print_action.dart';
+import 'package:clinic_system_pro/features/administration/data/payroll_currency.dart';
 import 'package:clinic_system_pro/features/administration/data/wd09cf_operation_contract.dart';
 import 'package:clinic_system_pro/features/administration/data/wd09cf_operations_remote_data_source.dart';
 
@@ -134,7 +139,10 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
     _disposeFields();
     for (final field in action.fields) {
       _fields[field.key] = TextEditingController(
-        text: field.kind == Wd09cfInputKind.choice && field.values.isNotEmpty
+        text:
+            field.key != 'currency' && field.key != 'default_currency' &&
+                field.kind == Wd09cfInputKind.choice &&
+                field.values.isNotEmpty
             ? field.values.first
             : '',
       );
@@ -283,11 +291,39 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(field.label),
+          if (field.key == 'currency' || field.key == 'default_currency')
+            TextButton.icon(
+              onPressed: _busy ? null : () async {
+                final generation = _generation;
+                final source = widget.source;
+                final action = _action;
+                try {
+                  await source.verifyLiveCurrencies();
+                  if (!mounted || _busy || generation != _generation ||
+                      !identical(source, widget.source) || action != _action || !identical(_fields[field.key], controller)) {
+                    return;
+                  }
+                  final selected = await showClinicCurrencySearch(context);
+                  if (!mounted || _busy || generation != _generation ||
+                      !identical(source, widget.source) || action != _action || !identical(_fields[field.key], controller) || selected == null) {
+                    return;
+                  }
+                  setState(() => controller.text = selected);
+                } on Object {
+                  if (mounted && generation == _generation && identical(source, widget.source)) {
+                    setState(() => _message = 'Live currency catalogue unavailable. No selection changed.');
+                  }
+                }
+              },
+              icon: const Icon(Icons.search), label: const Text('Search live currencies'),
+            ),
           DropdownButton<String>(
             key: ValueKey('wd09cf-field-${field.key}'),
             isExpanded: true,
-            value: controller.text,
+            value: controller.text.isEmpty ? null : controller.text,
+            hint: const Text('Choose explicitly'),
             items: [
+              if (!field.required) const DropdownMenuItem<String>(value: '', child: Text('Keep existing')),
               for (final choice in field.values)
                 DropdownMenuItem<String>(value: choice, child: Text(choice)),
             ],
@@ -379,6 +415,8 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
                 labelText: 'Existing record ID (from verified directory)',
               ),
             ),
+          if (action == Wd09cfAction.payrollAnnotateCurrency)
+            const Text('Use only documented original currency for unpaid legacy payroll. This does not convert money or mark payroll paid.'),
           for (final field in action.fields) _entry(field),
           const SizedBox(height: 12),
           FilledButton.icon(
@@ -391,6 +429,23 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
         if (_message != null) ...[
           const SizedBox(height: 12),
           Text(_message!, key: const ValueKey('wd09cf-result')),
+        ],
+        if (_receipt != null &&
+            (action == Wd09cfAction.payrollCreate ||
+                action == Wd09cfAction.payrollMarkPaid ||
+                action == Wd09cfAction.payrollAnnotateCurrency)) ...[
+          Text(payrollCurrencyLabel(_receipt!.currency)),
+          if (actor != null &&
+              ClinicPrintSource.payroll.allowsRole(actor.role) &&
+              clinicPrintStaged)
+            ClinicPrintAction(
+              api: widget.source.apiClient,
+              loadSession: widget.source.loadSession,
+              guard: widget.source.sessionNavigationGuard,
+              source: ClinicPrintSource.payroll,
+              recordId: _receipt!.recordId,
+              enabled: !_busy,
+            ),
         ],
         if (_receipt != null)
           const Text(

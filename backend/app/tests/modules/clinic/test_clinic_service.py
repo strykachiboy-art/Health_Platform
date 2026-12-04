@@ -5,6 +5,7 @@ from datetime import time
 import pytest
 
 from app.core.enums.clinic_enums import ClinicStatus, ClinicType
+from app.core.enums.role_enums import Role
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.modules.clinic.models.clinic_model import Clinic
 from app.modules.clinic.services import clinic_service
@@ -511,8 +512,9 @@ def test_list_branches_raises_when_parent_does_not_exist():
 # ============================================================================
 
 
-def test_create_clinic_creates_active_clinic(db):
+def test_create_clinic_creates_active_clinic(db, make_user):
     clinic = clinic_service.create_clinic(
+        platform_provisioner_id=make_user(role=Role.SUPER_ADMIN).id,
         name="Central Medical Center",
         clinic_type=ClinicType.GENERAL,
     )
@@ -534,16 +536,18 @@ def test_create_clinic_creates_active_clinic(db):
     assert persisted is clinic
 
 
-def test_create_clinic_normalizes_name():
+def test_create_clinic_normalizes_name(make_user):
     clinic = clinic_service.create_clinic(
+        platform_provisioner_id=make_user(role=Role.SUPER_ADMIN).id,
         name="  Central Clinic  "
     )
 
     assert clinic.name == "Central Clinic"
 
 
-def test_create_clinic_accepts_string_clinic_type():
+def test_create_clinic_accepts_string_clinic_type(make_user):
     clinic = clinic_service.create_clinic(
+        platform_provisioner_id=make_user(role=Role.SUPER_ADMIN).id,
         name="Specialist Clinic",
         clinic_type=ClinicType.SPECIALIST.value,
     )
@@ -689,11 +693,12 @@ def test_create_clinic_allows_same_name_under_different_parents(
     assert second.parent_clinic_id == parent_b.id
 
 
-def test_create_clinic_sets_profile_fields():
+def test_create_clinic_sets_profile_fields(make_user):
     opening = time(8, 0)
     closing = time(17, 0)
 
     clinic = clinic_service.create_clinic(
+        platform_provisioner_id=make_user(role=Role.SUPER_ADMIN).id,
         name="Full Profile Clinic",
         clinic_type=ClinicType.SPECIALIST,
         address="123 Hospital Road",

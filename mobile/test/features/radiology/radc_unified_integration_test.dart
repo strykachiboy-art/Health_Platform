@@ -480,7 +480,7 @@ void main() {
     expect(posts, 0);
   });
   test(
-    'home links only doctor and patient with clinic, lab last unchanged',
+    'home links only doctor and patient with clinic, lab and blood bank order preserved',
     () {
       for (final role in nav.roles) {
         for (final clinic in <int?>[null, 0, 4]) {
@@ -496,7 +496,16 @@ void main() {
                   ? '/patient-radiology-copies'
                   : '/radiology-staged',
             );
-            expect(all.last.id, 'lab_release');
+            final lab = all.where((d) => d.id == 'lab_release');
+            expect(lab.length, 1);
+            expect(lab.single.path,
+                role == 'patient' ? '/patient-lab-results' : '/lab-release');
+            final bloodId = role == 'patient' ? 'my_transfusions' : 'blood_bank';
+            final blood = all.where((d) => d.id == bloodId);
+            expect(blood.length, 1);
+            expect(blood.single.path, '/blood-bank');
+            expect(all.map((d) => d.id).toList().sublist(all.length - 3),
+                ['radc_staged', 'lab_release', bloodId]);
           }
         }
       }

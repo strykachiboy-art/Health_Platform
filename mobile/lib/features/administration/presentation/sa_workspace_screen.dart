@@ -1,6 +1,11 @@
+import 'package:clinic_system_pro/core/currency/currency_search.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:clinic_system_pro/features/printing/data/clinic_print_service.dart';
+import 'package:clinic_system_pro/features/printing/presentation/clinic_print_action.dart';
+import 'package:clinic_system_pro/features/administration/data/payroll_currency.dart';
 import 'package:flutter/material.dart';
 
 import '../data/sa_workspace_contract.dart';
@@ -96,7 +101,13 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       if (!mounted || g != _generation || !widget.source.current(s)) return;
       setState(() {
         _session = s;
-        _operation = (widget.source.adminMode || widget.source.doctorMode)
+        _operation = widget.source.nurseMode
+            ? SaOperation.adminReservations
+            : widget.source.pharmacistMode
+            ? SaOperation.adminLowStock
+            : widget.source.accountantMode
+            ? SaOperation.payroll
+            : (widget.source.adminMode || widget.source.doctorMode)
             ? SaOperation.staffMemberships
             : SaOperation.operations;
         _busy = false;
@@ -105,7 +116,13 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       if (mounted && g == _generation) {
         setState(() {
           _busy = false;
-          _error = widget.source.doctorMode
+          _error = widget.source.nurseMode
+              ? 'An authorized clinic Nurse session is required.'
+              : widget.source.pharmacistMode
+              ? 'An authorized clinic Pharmacist session is required.'
+              : widget.source.accountantMode
+              ? 'An authorized clinic Accountant session is required.'
+              : widget.source.doctorMode
               ? 'An authorized Doctor session is required.'
               : widget.source.adminMode
               ? 'An authorized clinic Admin session is required.'
@@ -125,7 +142,13 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     });
   }
 
-  String get _workspaceTitle => widget.source.doctorMode
+  String get _workspaceTitle => widget.source.nurseMode
+      ? 'Nurse ward and reservation resources'
+      : widget.source.pharmacistMode
+      ? 'Pharmacist inventory and medication catalogue'
+      : widget.source.accountantMode
+      ? 'Accountant payroll and asset records'
+      : widget.source.doctorMode
       ? 'Doctor clinic resources and personal records'
       : widget.source.adminMode
       ? 'Clinic administration workspace'
@@ -143,10 +166,13 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     };
   }
 
-  Iterable<SaField> get _visibleFields => _operation.fields.where((f) =>
-      !(widget.source.doctorMode &&
-          (_operation == SaOperation.excuses || _operation == SaOperation.leaves) &&
-          f.key == 'staff_id'));
+  Iterable<SaField> get _visibleFields => _operation.fields.where(
+    (f) =>
+        !(widget.source.doctorMode &&
+            (_operation == SaOperation.excuses ||
+                _operation == SaOperation.leaves) &&
+            f.key == 'staff_id'),
+  );
 
   Map<String, String> _values() => {
     for (final f in _visibleFields)
@@ -247,6 +273,22 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(f.label),
+          if (f.key == 'currency')
+            TextButton.icon(
+              onPressed: !enabled ? null : () async {
+                final session = _session;
+                final generation = _generation;
+                final operation = _operation;
+                if (session == null || !_valid(generation, session)) return;
+                final selected = await showClinicCurrencySearch(context);
+                if (selected == null || !_valid(generation, session) ||
+                    _busy || _review != null || operation != _operation) {
+                  return;
+                }
+                setState(() => _choices[f.key] = selected);
+              },
+              icon: const Icon(Icons.search), label: const Text('Search pinned currencies'),
+            ),
           DropdownButton<String>(
             key: ValueKey('sa-field-${f.key}'),
             isExpanded: true,
@@ -286,9 +328,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     final s = _session;
     if (s == null || !widget.source.current(s)) {
       return Scaffold(
-        appBar: AppBar(
-          title: Text(_workspaceTitle),
-        ),
+        appBar: AppBar(title: Text(_workspaceTitle)),
         body: Center(
           child: _busy
               ? const CircularProgressIndicator()
@@ -314,9 +354,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     final review = _review;
     final result = _result;
     return Scaffold(
-      appBar: AppBar(
-          title: Text(_workspaceTitle),
-        ),
+      appBar: AppBar(title: Text(_workspaceTitle)),
       body: ListView(
         key: const ValueKey('sa-workspace'),
         padding: const EdgeInsets.all(20),
@@ -330,6 +368,18 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
           const Text(
             'Online only. Flask authorizes every request. Use existing directories and list operations for identifiers; confirm server records before changes.',
           ),
+          if (widget.source.nurseMode)
+            const Text(
+              'Ward resources and reservations only. New writes require approved native debug staging. Admission, transfer and care workflows remain in their existing workspaces; discharge authority is not granted here.',
+            ),
+          if (widget.source.pharmacistMode)
+            const Text(
+              'Hospital inventory, medication catalogue and read-only dispensing history. Dispensing and stock changes remain separate. Catalogue writes require an additional native debug staging flag; drug activation and supplier editing remain Admin-only.',
+            ),
+          if (widget.source.accountantMode)
+            const Text(
+              'Only payroll records and authorized asset activity are offered. Payroll batch generation remains release-held; legacy currency annotation is Admin-only.',
+            ),
           if (widget.source.doctorMode)
             const Text(
               'Only authorized clinic records, personal staff records and ward resources are offered. HIE management, payroll, staff approvals, inventory and integration configuration remain unavailable here.',
@@ -373,6 +423,14 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
               _operation == SaOperation.excuseCreate)
             const Text(
               'Requires an actual linked staff profile in the selected clinic. Platform context alone does not create that profile.',
+            ),
+          if (widget.source.adminMode && _operation == SaOperation.adminClinicDetail)
+            const Text(
+              'AI credit balance and monthly request count appear only for the selected clinic when reported by Flask. Credit purchases, grants and API-token rotation are not available here.',
+            ),
+          if (_operation == SaOperation.adminClinicBranchConfiguration)
+            const Text(
+              'Staging only. Changes affect clinic hierarchy, not organization ownership or subscription quota. Enter the selected clinic ID, explicitly attach or detach, and confirm the reviewed records. Flask validates parent authority and cycles.',
             ),
           if (_operation == SaOperation.payrollGenerate)
             const Text(
@@ -428,7 +486,27 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             ),
             if (result.rows.isEmpty)
               const Text('No matching records returned.'),
-            for (final row in result.rows) _record(row),
+            for (final row in result.rows) ...[
+              _record(row),
+              if (const [
+                SaOperation.payroll,
+                SaOperation.payrollDetail,
+                SaOperation.payrollGenerate,
+              ].contains(_operation)) ...[
+                Text(payrollCurrencyLabel(row['currency'])),
+                if (clinicPrintStaged &&
+                    ClinicPrintSource.payroll.allowsRole(s.actor.role) &&
+                    row['id'] is int)
+                  ClinicPrintAction(
+                    api: widget.source.apiClient,
+                    loadSession: widget.source.loadSession,
+                    guard: widget.source.guard,
+                    source: ClinicPrintSource.payroll,
+                    recordId: row['id'] as int,
+                    enabled: !_busy,
+                  ),
+              ],
+            ],
           ],
         ],
       ),

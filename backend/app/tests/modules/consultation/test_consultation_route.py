@@ -41,6 +41,34 @@ def _doctor_policy_headers(app, user):
     return {'Authorization': 'Bearer ' + token}
 
 
+def _r02b_role_headers(app, user, role):
+    """Persist the exact test actor role before issuing a genuine clinic token."""
+    from app.extensions import db
+    from app.core.auth.user.services.user_service import issue_auth_tokens
+    from app.modules.clinic.models.clinic_model import Clinic
+    from app.modules.clinic.models.organization_model import (
+        TenantMembership, ClinicMembership,
+    )
+    clinic = db.session.get(Clinic, user.clinic_id)
+    if clinic is None or clinic.organization_id is None:
+        raise RuntimeError("R02B test actor requires an owned clinic")
+    user.role = role
+    db.session.flush()
+    db.session.add(TenantMembership(
+        user_id=user.id, organization_id=clinic.organization_id,
+        role='member', status='active', is_active=True,
+    ))
+    db.session.flush()
+    db.session.add(ClinicMembership(
+        user_id=user.id, organization_id=clinic.organization_id,
+        clinic_id=clinic.id, role=role.value, is_active=True,
+    ))
+    db.session.commit()
+    with app.test_request_context():
+        token = issue_auth_tokens(user, clinic_context_id=clinic.id)['access_token']
+    return {'Authorization': 'Bearer ' + token}
+
+
 def make_consultation(
     *,
     clinic_id=1,
@@ -235,7 +263,7 @@ def test_start_consultation_forwards_consultation_type(
     auth_headers_for,
     monkeypatch,
 ):
-    headers = auth_headers_for(staff.user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, staff.user, role=Role.DOCTOR)
 
     consultation = make_consultation(
         clinic_id=clinic.id,
@@ -437,7 +465,7 @@ def test_get_consultation_uses_authenticated_clinic(
     user,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     consultation = make_consultation(
         clinic_id=clinic.id,
@@ -565,7 +593,7 @@ def test_complete_consultation_success(
     user,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     consultation = make_consultation(
         clinic_id=clinic.id,
@@ -618,7 +646,7 @@ def test_complete_consultation_requires_diagnosis(
     auth_headers_for,
     user,
 ):
-    headers = auth_headers_for(user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     response = app.test_client().post(
         "/api/v1/consultations/20/complete",
@@ -639,7 +667,7 @@ def test_complete_consultation_rejects_blank_diagnosis(
     auth_headers_for,
     user,
 ):
-    headers = auth_headers_for(user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     response = app.test_client().post(
         "/api/v1/consultations/20/complete",
@@ -664,7 +692,7 @@ def test_cancel_consultation_success(
     user,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.NURSE)
+    headers = _r02b_role_headers(app, user, role=Role.NURSE)
 
     consultation = make_consultation(
         clinic_id=clinic.id,
@@ -838,7 +866,7 @@ def test_patient_consultations_forwards_pagination(
     user,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     pagination = make_pagination(
         page=3,
@@ -885,7 +913,7 @@ def test_patient_consultations_filters_by_type(
     user,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     consultation = make_consultation(
         clinic_id=clinic.id,
@@ -938,7 +966,7 @@ def test_patient_consultations_rejects_invalid_type(
     auth_headers_for,
     user,
 ):
-    headers = auth_headers_for(user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     response = app.test_client().get(
         "/api/v1/consultations/patient/55"
@@ -961,7 +989,7 @@ def test_my_patients_success(
     staff,
     monkeypatch,
 ):
-    headers = auth_headers_for(
+    headers = _r02b_role_headers(app, 
         staff.user,
         role=Role.DOCTOR,
     )
@@ -1037,7 +1065,7 @@ def test_my_patients_forwards_pagination(
     staff,
     monkeypatch,
 ):
-    headers = auth_headers_for(
+    headers = _r02b_role_headers(app, 
         staff.user,
         role=Role.DOCTOR,
     )
@@ -1091,7 +1119,7 @@ def test_my_patients_returns_serialized_patient_fields(
     staff,
     monkeypatch,
 ):
-    headers = auth_headers_for(
+    headers = _r02b_role_headers(app, 
         staff.user,
         role=Role.DOCTOR,
     )
@@ -1144,7 +1172,7 @@ def test_my_patients_uses_authenticated_staff(
     staff,
     monkeypatch,
 ):
-    headers = auth_headers_for(
+    headers = _r02b_role_headers(app, 
         staff.user,
         role=Role.DOCTOR,
     )
@@ -1180,7 +1208,7 @@ def test_my_patients_does_not_accept_staff_id_from_query(
     staff,
     monkeypatch,
 ):
-    headers = auth_headers_for(
+    headers = _r02b_role_headers(app, 
         staff.user,
         role=Role.DOCTOR,
     )
@@ -1212,7 +1240,7 @@ def test_my_patients_rejects_invalid_page(
     auth_headers_for,
     staff,
 ):
-    headers = auth_headers_for(
+    headers = _r02b_role_headers(app, 
         staff.user,
         role=Role.DOCTOR,
     )
@@ -1235,7 +1263,7 @@ def test_my_patients_rejects_invalid_per_page(
     auth_headers_for,
     staff,
 ):
-    headers = auth_headers_for(
+    headers = _r02b_role_headers(app, 
         staff.user,
         role=Role.DOCTOR,
     )
@@ -1258,7 +1286,7 @@ def test_my_patients_rejects_per_page_above_maximum(
     auth_headers_for,
     staff,
 ):
-    headers = auth_headers_for(
+    headers = _r02b_role_headers(app, 
         staff.user,
         role=Role.DOCTOR,
     )
@@ -1283,7 +1311,7 @@ def test_my_patients_rejects_non_integer_page(
     auth_headers_for,
     staff,
 ):
-    headers = auth_headers_for(
+    headers = _r02b_role_headers(app, 
         staff.user,
         role=Role.DOCTOR,
     )
@@ -1306,7 +1334,7 @@ def test_my_patients_rejects_non_integer_per_page(
     auth_headers_for,
     staff,
 ):
-    headers = auth_headers_for(
+    headers = _r02b_role_headers(app, 
         staff.user,
         role=Role.DOCTOR,
     )
@@ -1331,7 +1359,7 @@ def test_my_patients_rejects_unlinked_user(
     user,
     monkeypatch,
 ):
-    headers = auth_headers_for(
+    headers = _r02b_role_headers(app, 
         user,
         role=Role.DOCTOR,
     )
@@ -1369,7 +1397,7 @@ def test_my_patients_rejects_staff_from_other_clinic(
     staff,
     monkeypatch,
 ):
-    headers = auth_headers_for(
+    headers = _r02b_role_headers(app, 
         staff.user,
         role=Role.DOCTOR,
     )
@@ -1458,7 +1486,7 @@ def test_staff_consultations_without_status(
     user,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     called = {}
 
@@ -1491,7 +1519,7 @@ def test_staff_consultations_filters_by_type(
     user,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     consultation = make_consultation(
         clinic_id=clinic.id,
@@ -1546,7 +1574,7 @@ def test_staff_consultations_forwards_pagination(
     user,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     pagination = make_pagination(
         page=2,
@@ -1586,7 +1614,7 @@ def test_staff_consultations_rejects_invalid_status(
     auth_headers_for,
     user,
 ):
-    headers = auth_headers_for(user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     response = app.test_client().get(
         "/api/v1/consultations/staff/77?status=invalid",
@@ -1606,7 +1634,7 @@ def test_staff_consultations_rejects_invalid_type(
     auth_headers_for,
     user,
 ):
-    headers = auth_headers_for(user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     response = app.test_client().get(
         "/api/v1/consultations/staff/77"
@@ -1765,7 +1793,7 @@ def test_create_template_success(
     user,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     template = make_template(
         clinic_id=clinic.id,
@@ -1818,7 +1846,7 @@ def test_create_template_forbidden_for_nurse(
     auth_headers_for,
     user,
 ):
-    headers = auth_headers_for(user, role=Role.NURSE)
+    headers = _r02b_role_headers(app, user, role=Role.NURSE)
 
     response = app.test_client().post(
         "/api/v1/consultations/templates",
@@ -1839,7 +1867,7 @@ def test_create_template_rejects_blank_name(
     auth_headers_for,
     user,
 ):
-    headers = auth_headers_for(user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     response = app.test_client().post(
         "/api/v1/consultations/templates",
@@ -1865,7 +1893,7 @@ def test_create_template_rejects_empty_structure(
     auth_headers_for,
     user,
 ):
-    headers = auth_headers_for(user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     response = app.test_client().post(
         "/api/v1/consultations/templates",
@@ -1992,7 +2020,7 @@ def test_active_templates_non_admin_uses_authenticated_clinic(
     user,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     called = {}
 
@@ -2023,7 +2051,7 @@ def test_active_templates_non_admin_rejects_other_clinic(
     auth_headers_for,
     user,
 ):
-    headers = auth_headers_for(user, role=Role.DOCTOR)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     response = app.test_client().get(
         "/api/v1/consultations/templates?clinic_id=999",
@@ -2138,7 +2166,7 @@ def test_my_patients_pagination_rejects_invalid_page(
     staff,
     path,
 ):
-    headers = auth_headers_for(
+    headers = _r02b_role_headers(app, 
         staff.user,
         role=Role.DOCTOR,
     )
@@ -2168,7 +2196,7 @@ def test_my_patients_pagination_rejects_non_integer_page(
     staff,
     path,
 ):
-    headers = auth_headers_for(
+    headers = _r02b_role_headers(app, 
         staff.user,
         role=Role.DOCTOR,
     )
@@ -2199,7 +2227,7 @@ def test_my_patients_pagination_rejects_invalid_per_page(
     staff,
     path,
 ):
-    headers = auth_headers_for(
+    headers = _r02b_role_headers(app, 
         staff.user,
         role=Role.DOCTOR,
     )
@@ -2229,7 +2257,7 @@ def test_my_patients_pagination_rejects_per_page_above_maximum(
     staff,
     path,
 ):
-    headers = auth_headers_for(
+    headers = _r02b_role_headers(app, 
         staff.user,
         role=Role.DOCTOR,
     )

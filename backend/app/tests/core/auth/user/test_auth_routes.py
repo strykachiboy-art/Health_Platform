@@ -1030,6 +1030,8 @@ class TestRefreshRoute:
         issue_tokens.assert_called_once_with(
             user,
             clinic_context_id=None,
+            tenant_id=None,
+            auto_assign_clinic=False,
         )
 
     def test_refresh_user_not_found(

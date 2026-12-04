@@ -574,7 +574,15 @@ def test_consultation_prescription_pharmacy_e2e(
         for row in audit_rows
     )
 
+    from uuid import uuid4
+    from app.modules.clinic.models.organization_model import HospitalOrganization
+
+    second_owner = HospitalOrganization(id=uuid4(), name="E2E Prescription Foreign Organization")
+    db.session.add(second_owner)
+    db.session.flush()
+    assert second_owner.id != clinic.organization_id
     second_clinic = clinic.__class__(
+        organization_id=second_owner.id,
         name="E2E Prescription Clinic 2",
         ai_credits=5,
         status=clinic.status,

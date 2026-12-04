@@ -47,16 +47,16 @@ def test_unapproved_extended_hours_write_fails_before_database(app):
         create_clinic(name="Blocked 24h Clinic", operating_mode="always_open")
 
 
-def test_247_create_roundtrip_uses_existing_columns(app):
+def test_247_create_roundtrip_uses_existing_columns(app, make_user):
     app.config["CLINIC_EXTENDED_OPERATING_HOURS_ENABLED"] = True
-    clinic = create_clinic(name="Clinic Hours 24h", operating_mode="always_open")
+    clinic = create_clinic(platform_provisioner_id=make_user(role=Role.SUPER_ADMIN).id, name="Clinic Hours 24h", operating_mode="always_open")
     assert (clinic.opening_time, clinic.closing_time) == (time(0), time(0))
     assert describe_operating_mode(clinic.opening_time, clinic.closing_time) == "always_open"
 
 
-def test_overnight_create_and_update_roundtrip(app):
+def test_overnight_create_and_update_roundtrip(app, make_user):
     app.config["CLINIC_EXTENDED_OPERATING_HOURS_ENABLED"] = True
-    clinic = create_clinic(name="Clinic Hours Overnight", operating_mode="scheduled",
+    clinic = create_clinic(platform_provisioner_id=make_user(role=Role.SUPER_ADMIN).id, name="Clinic Hours Overnight", operating_mode="scheduled",
                            opening_time=time(20), closing_time=time(6))
     assert describe_operating_mode(clinic.opening_time, clinic.closing_time) == "scheduled"
     assert clinic.opening_time > clinic.closing_time
@@ -97,28 +97,28 @@ def test_root_creation_remains_super_admin_only(app, client, make_user, auth_hea
 def test_existing_access_does_not_check_opening_hours(app, client, make_user, auth_headers_for):
     app.config["CLINIC_EXTENDED_OPERATING_HOURS_ENABLED"] = True
     owner = make_user(role=Role.SUPER_ADMIN)
-    clinic = create_clinic(name="Hours Unrelated to Access", operating_mode="scheduled",
+    clinic = create_clinic(platform_provisioner_id=owner.id, name="Hours Unrelated to Access", operating_mode="scheduled",
                            opening_time=time(8), closing_time=time(17))
     read = client.get(f"/api/v1/clinics/{clinic.id}", headers=auth_headers_for(owner))
     assert read.status_code == 200
     assert read.get_json()["data"]["operating_mode"] == "scheduled"
 
 
-def test_branch_schedule_reuses_parent_clinic_existing_hierarchy(app):
+def test_branch_schedule_reuses_parent_clinic_existing_hierarchy(app, make_user):
     from app.modules.clinic.services.clinic_service import create_branch
     app.config["CLINIC_EXTENDED_OPERATING_HOURS_ENABLED"] = True
-    parent = create_clinic(name="Hours Parent Facility")
+    parent = create_clinic(platform_provisioner_id=make_user(role=Role.SUPER_ADMIN).id, name="Hours Parent Facility")
     branch = create_branch(parent.id, name="Hours Overnight Branch",
                            operating_mode="scheduled", opening_time=time(19), closing_time=time(7))
     assert branch.parent_clinic_id == parent.id
     assert describe_operating_mode(branch.opening_time, branch.closing_time) == "scheduled"
 
 
-def test_explicit_mode_disabled_even_for_regular_scheduled_hours(app):
+def test_explicit_mode_disabled_even_for_regular_scheduled_hours(app, make_user):
     app.config["CLINIC_EXTENDED_OPERATING_HOURS_ENABLED"] = False
     with pytest.raises(ValidationError, match="not enabled"):
         create_clinic(name="Blocked Extended Mode", operating_mode="scheduled",
                       opening_time=time(8), closing_time=time(17))
     # Legacy path remains usable before deployment/migration approval.
-    clinic = create_clinic(name="Old Contract Still Works", opening_time=time(8), closing_time=time(17))
+    clinic = create_clinic(platform_provisioner_id=make_user(role=Role.SUPER_ADMIN).id, name="Old Contract Still Works", opening_time=time(8), closing_time=time(17))
     assert describe_operating_mode(clinic.opening_time, clinic.closing_time) == "scheduled"

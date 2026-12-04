@@ -234,6 +234,7 @@ def test_recovered_chat_event_is_reprocessed_successfully(
     assert emission["room"] == user_room(
         clinic.id,
         user.id,
+        user.token_version,
     )
     assert emission["payload"]["event_id"] == event_id
     assert emission["payload"]["clinic_id"] == clinic.id

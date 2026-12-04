@@ -8,6 +8,18 @@ from app.core.exceptions import NotFoundError
 from app.core.notifications.services import notification_service
 
 
+
+def _r02g_platform_headers(user, clinic=None):
+    from app.core.auth.user.services.user_service import issue_auth_tokens
+    from flask_jwt_extended import decode_token
+
+    pair = issue_auth_tokens(user, clinic_context_id=clinic.id if clinic else None)
+    claims = decode_token(pair["access_token"])
+    assert "tenant_id" not in claims and "clinic_context_id" not in claims
+    assert claims.get("platform_clinic_id") == (clinic.id if clinic else None)
+    return {"Authorization": "Bearer " + pair["access_token"]}
+
+
 def _create(clinic_id, user_id, title):
     return notification_service.create_notification(
         clinic_id=clinic_id,
@@ -42,8 +54,8 @@ def test_super_admin_selected_clinic_inbox_is_owner_and_tenant_scoped(
     second = _create(other_clinic.id, super_admin.id, "Clinic B")
     other_owner = _create(clinic.id, regular_user.id, "Doctor only")
 
-    a_headers = auth_headers_for(super_admin, clinic_context_id=clinic.id)
-    b_headers = auth_headers_for(super_admin, clinic_context_id=other_clinic.id)
+    a_headers = _r02g_platform_headers(super_admin, clinic)
+    b_headers = _r02g_platform_headers(super_admin, other_clinic)
     for path in ("/", "/unread"):
         result = client.get(f"/api/v1/notifications{path}", headers=a_headers)
         assert result.status_code == 200
@@ -75,7 +87,7 @@ def test_super_admin_single_read_and_create_denied(
 ):
     super_admin = make_user(role=Role.SUPER_ADMIN)
     notification = _create(clinic.id, super_admin.id, "Direct message")
-    headers = auth_headers_for(super_admin, clinic_context_id=clinic.id)
+    headers = _r02g_platform_headers(super_admin, clinic)
     read = client.post(
         f"/api/v1/notifications/{notification.id}/read",
         json={}, headers=headers

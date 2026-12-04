@@ -105,7 +105,8 @@ def test_invalid_payloads_do_not_replace_point(client, ctx):
 def test_cancel_clears_point_and_rejects_updates(client, db, ctx):
     c, _ = ctx; lease = begin(client, ctx)
     data(post(client, ctx, "point", sample(ctx, lease)))
-    ambulance_service.cancel_trip(c[1], "Synthetic cancellation")
+    data(client.post(f"/api/v1/ambulance/trips/{c[1]}/cancel",
+        headers=c[4]["dispatcher"], json={"reason":"Synthetic cancellation"}))
     assert db.session.get(AmbulanceTrackingState, c[1]) is None
     assert view(client, ctx).status_code == 404
     assert post(client, ctx, "point", sample(ctx, lease)).status_code == 404
@@ -117,7 +118,7 @@ def test_completion_clears_point(client, db, ctx, clinic, make_patient):
     patient = make_patient(clinic)
     trip = db.session.get(AmbulanceTrip, c[1]); trip.patient_id = patient.id
     trip.status = TripStatus.EN_ROUTE_TO_DESTINATION; db.session.commit()
-    ambulance_service.complete_trip(c[1])
+    data(client.post(f"/api/v1/ambulance/trips/{c[1]}/complete", headers=c[4]["driver"]))
     assert db.session.get(AmbulanceTrackingState, c[1]) is None
     assert view(client, ctx).status_code == 404
 

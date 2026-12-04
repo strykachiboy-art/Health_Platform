@@ -298,7 +298,7 @@ def test_patient_appointment_consultation_e2e(
         },
     )
 
-    assert cross_tenant_consultation_response.status_code == 409
+    assert cross_tenant_consultation_response.status_code == 404
     assert (
         cross_tenant_consultation_response.get_json()["success"]
         is False

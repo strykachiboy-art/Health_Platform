@@ -117,12 +117,15 @@ def test_super_admin_can_query_security_events_across_clinics(
 
     db_session.flush()
 
-    result = get_security_events(
-        actor_role=Role.SUPER_ADMIN,
-        actor_clinic_id=None,
-    )
-
-    assert len(result) == 2
+    # Historical node ID retained; current platform scope is explicit, never global.
+    with pytest.raises(PermissionError, match="An authorized clinic context is required"):
+        get_security_events(actor_role=Role.SUPER_ADMIN, actor_clinic_id=None)
+    with pytest.raises(PermissionError, match="Audit clinic scope is not permitted"):
+        get_security_events(actor_role=Role.SUPER_ADMIN, actor_clinic_id=1, target_clinic_id=2)
+    for clinic_id in (1, 2):
+        result = get_security_events(actor_role=Role.SUPER_ADMIN, actor_clinic_id=clinic_id)
+        assert len(result) == 1
+        assert result[0].clinic_id == clinic_id
 
 
 def test_security_events_support_user_filter(

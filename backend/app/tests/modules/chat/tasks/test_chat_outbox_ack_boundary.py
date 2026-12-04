@@ -157,6 +157,7 @@ def test_chat_successful_emit_with_local_ack_failure_is_retried_safely(
     assert emitted[0]["room"] == user_room(
         clinic.id,
         user.id,
+        user.token_version,
     )
     assert emitted[0]["payload"]["event_id"] == event_id
     assert emitted[0]["payload"]["clinic_id"] == clinic.id
@@ -203,6 +204,7 @@ def test_chat_successful_emit_with_local_ack_failure_is_retried_safely(
     assert emitted[1]["room"] == user_room(
         clinic.id,
         user.id,
+        user.token_version,
     )
 
 

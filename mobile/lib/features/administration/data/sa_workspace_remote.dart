@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:clinic_system_pro/core/currency/clinic_currency.dart';
 import 'package:clinic_system_pro/core/networking/api_client.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
@@ -45,6 +46,11 @@ class SaWorkspaceRemote {
     this.staging = false,
     this.adminMode = false,
     this.doctorMode = false,
+    this.accountantMode = false,
+    this.pharmacistMode = false,
+    this.nurseMode = false,
+    this.branchConfigurationStaged = false,
+    this.clinicalCatalogueStaged = false,
   });
   final ApiClient apiClient;
   final Future<AuthSessionState> Function() loadSession;
@@ -53,6 +59,11 @@ class SaWorkspaceRemote {
   final bool staging;
   final bool adminMode;
   final bool doctorMode;
+  final bool accountantMode;
+  final bool pharmacistMode;
+  final bool nurseMode;
+  final bool branchConfigurationStaged;
+  final bool clinicalCatalogueStaged;
 
   static const adminOperations = <SaOperation>{
     SaOperation.staffMemberships,
@@ -79,6 +90,7 @@ class SaWorkspaceRemote {
     SaOperation.adminClinicProfile,
     SaOperation.adminClinicStatus,
     SaOperation.adminClinicBranchCreate,
+    SaOperation.adminClinicBranchConfiguration,
     SaOperation.adminLowStock,
     SaOperation.adminItemDeactivate,
     SaOperation.adminItemReactivate,
@@ -136,6 +148,15 @@ class SaWorkspaceRemote {
     SaOperation.adminReservationCancel,
     SaOperation.adminTheatreCreate,
     SaOperation.adminLabCatalogPrice,
+    SaOperation.pharmacyBatchDetail,
+    SaOperation.pharmacyExpiringBatches,
+    SaOperation.pharmacyDrugActivate,
+    SaOperation.pharmacyDrugDeactivate,
+    SaOperation.labCatalogueList,
+    SaOperation.labCatalogueDetail,
+    SaOperation.labCatalogueDraft,
+    SaOperation.pharmacyDispenseHistory,
+    SaOperation.pharmacyDispenseDetail,
   };
 
   // Explicit shared Doctor operations only; never inherit the Admin allowlist.
@@ -166,21 +187,103 @@ class SaWorkspaceRemote {
     SaOperation.adminReservationCancel,
   };
 
-  String get requiredRole => doctorMode
+  static const accountantOperations = <SaOperation>{
+    SaOperation.adminAssetAssignments,
+    SaOperation.adminAssetAssignmentsDetail,
+    SaOperation.adminAssetHistory,
+    SaOperation.adminAssetHistoryDetail,
+    SaOperation.adminAssetMaintenance,
+    SaOperation.adminAssetMaintenanceDetail,
+    SaOperation.adminMaintenanceSchedule,
+    SaOperation.adminMaintenanceStart,
+    SaOperation.adminMaintenanceComplete,
+    SaOperation.adminMaintenanceCancel,
+    SaOperation.payroll,
+    SaOperation.payrollDetail,
+    SaOperation.payrollGenerate,
+  };
+
+  static const pharmacistOperations = <SaOperation>{
+    SaOperation.adminLowStock,
+    SaOperation.adminSuppliers,
+    SaOperation.adminSupplierDetail,
+    SaOperation.adminSupplierCreate,
+    SaOperation.adminBatches,
+    SaOperation.adminBatchDetail,
+    SaOperation.adminBatchCreate,
+    SaOperation.adminBatchUpdate,
+    SaOperation.adminExpiringBatches,
+    SaOperation.adminStockMovements,
+    SaOperation.adminStockMovement,
+    SaOperation.adminTransfers,
+    SaOperation.adminTransferDetail,
+    SaOperation.adminTransferCreate,
+    SaOperation.adminTransferApprove,
+    SaOperation.adminTransferComplete,
+    SaOperation.adminTransferCancel,
+    SaOperation.pharmacyBatchDetail,
+    SaOperation.pharmacyExpiringBatches,
+    SaOperation.pharmacyDrugCreate,
+    SaOperation.pharmacyDrugMetadata,
+    SaOperation.pharmacyBatchCreate,
+    SaOperation.pharmacyDispenseHistory,
+    SaOperation.pharmacyDispenseDetail,
+  };
+
+  static const nurseWardOperations = <SaOperation>{
+    SaOperation.adminWardCreate,
+    SaOperation.adminWardUpdate,
+    SaOperation.adminBedCreate,
+    SaOperation.adminBedMaintenance,
+    SaOperation.adminReservations,
+    SaOperation.adminReservationDetail,
+    SaOperation.adminBedReservation,
+    SaOperation.adminReservationCancel,
+  };
+
+  bool get _modeConflict =>
+      (adminMode && doctorMode) ||
+      (accountantMode && (adminMode || doctorMode)) ||
+      (pharmacistMode && (adminMode || doctorMode || accountantMode)) ||
+      (nurseMode && (adminMode || doctorMode || accountantMode || pharmacistMode));
+
+  String get requiredRole => nurseMode
+      ? 'nurse'
+      : pharmacistMode
+      ? 'pharmacist'
+      : accountantMode
+      ? 'accountant'
+      : doctorMode
       ? 'doctor'
       : adminMode
       ? 'admin'
       : 'super_admin';
 
   bool allows(SaSession s, SaOperation op) =>
-      !(adminMode && doctorMode) &&
+      !_modeConflict &&
       s.actor.role.trim().toLowerCase() == requiredRole &&
-      (doctorMode
+      (nurseMode
+          ? nurseWardOperations.contains(op) && (!op.writes || staging)
+          : pharmacistMode
+          ? pharmacistOperations.contains(op) && (!op.writes || staging)
+          : accountantMode
+          ? accountantOperations.contains(op)
+          : doctorMode
           ? doctorOperations.contains(op) && !op.releaseHeld
           : adminMode
           ? adminOperations.contains(op)
           : !op.isExtendedAdmin) &&
-      op.allowed(s.clinic, staging);
+      op.allowed(s.clinic, staging) &&
+      (op != SaOperation.adminClinicBranchConfiguration ||
+          branchConfigurationStaged) &&
+      (!const {
+        SaOperation.pharmacyDrugCreate,
+        SaOperation.pharmacyDrugMetadata,
+        SaOperation.pharmacyBatchCreate,
+        SaOperation.pharmacyDrugActivate,
+        SaOperation.pharmacyDrugDeactivate,
+        SaOperation.labCatalogueDraft,
+      }.contains(op) || clinicalCatalogueStaged);
 
   bool current(SaSession s) =>
       guard.canAccessProtectedRoutes && guard.revision == s.revision;
@@ -192,11 +295,12 @@ class SaWorkspaceRemote {
     if (state.disposition != AuthSessionDisposition.ready ||
         a == null ||
         a.role.trim().toLowerCase() != requiredRole ||
-        (adminMode && doctorMode) ||
-        ((adminMode || doctorMode) &&
+        _modeConflict ||
+        ((adminMode || doctorMode || accountantMode || pharmacistMode || nurseMode) &&
             ((a.clinicContextId ?? 0) <= 0 ||
-                !RegExp(r'^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$')
-                    .hasMatch(a.tenantId ?? ''))) ||
+                !RegExp(
+                  r'^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$',
+                ).hasMatch(a.tenantId ?? ''))) ||
         a.userId <= 0 ||
         a.accessToken.isEmpty ||
         a.accessToken.trim() != a.accessToken ||
@@ -320,6 +424,7 @@ class SaWorkspaceRemote {
     'staff_id',
     'pay_period_start',
     'pay_period_end',
+    'currency',
     'base_salary',
     'bonuses',
     'deductions',
@@ -488,6 +593,9 @@ class SaWorkspaceRemote {
     Map<String, String> fields,
   ) async {
     if (op.writes) throw const SaUnavailable();
+    if (accountantMode || pharmacistMode || nurseMode) {
+      await _check(s, op);
+    }
     if (doctorMode) {
       await _check(s, op);
       if ((op == SaOperation.excuses || op == SaOperation.leaves) &&
@@ -731,7 +839,9 @@ class SaWorkspaceRemote {
     Map<String, String> fields,
   ) async {
     if (!op.writes) throw const SaUnavailable();
-    if (doctorMode) await _check(s, op);
+    if (doctorMode || accountantMode || pharmacistMode || nurseMode) {
+      await _check(s, op);
+    }
     final q = op.prepare(fields);
     return SaReview._(
       s,
@@ -849,7 +959,8 @@ class SaWorkspaceRemote {
               row['status'] ==
                   (op == SaOperation.endMembership ? 'ended' : 'active'),
         );
-        if (op == SaOperation.primaryMembership || q.body['is_primary'] == true) {
+        if (op == SaOperation.primaryMembership ||
+            q.body['is_primary'] == true) {
           _require(row['is_primary'] == true);
         }
         return SaResult([row]);
@@ -896,11 +1007,13 @@ class SaWorkspaceRemote {
                     salaries.containsKey(r['staff_id'].toString()) &&
                     r['pay_period_start'] == q.body['pay_period_start'] &&
                     r['pay_period_end'] == q.body['pay_period_end'] &&
-                    _money(r['base_salary']) ==
-                        _money(salaries[r['staff_id'].toString()]) &&
-                    _money(r['net_pay']) == _money(r['base_salary']) &&
-                    _money(r['bonuses']) == '0.00' &&
-                    _money(r['deductions']) == '0.00' &&
+                    r['currency'] == q.body['currency'] &&
+                    currencyUnits(q.body['currency'], r['base_salary'], integerDigits: 10) ==
+                        currencyUnits(q.body['currency'], salaries[r['staff_id'].toString()], integerDigits: 10) &&
+                    currencyUnits(q.body['currency'], r['net_pay'], integerDigits: 10) ==
+                        currencyUnits(q.body['currency'], r['base_salary'], integerDigits: 10) &&
+                    currencyUnits(q.body['currency'], r['bonuses'], integerDigits: 10) == BigInt.zero &&
+                    currencyUnits(q.body['currency'], r['deductions'], integerDigits: 10) == BigInt.zero &&
                     r['paid_at'] == null,
               ),
         );

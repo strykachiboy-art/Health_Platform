@@ -1,0 +1,949 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
+
+import '../data/chat_f_scoped_client.dart';
+import '../data/chat_g_incoming.dart';
+import '../data/chat_collaboration_discovery.dart';
+import '../../ambulance/presentation/ambulance_call_workspace.dart';
+import '../data/clinic_chat_read_remote_data_source.dart';
+import 'chat_f_live_room.dart';
+import 'chat_meeting_workspace.dart';
+import 'chat_f_screen_protection.dart';
+import 'clinic_chat_text_conversation_screen.dart';
+
+/// Staged collaboration workspace inside the existing chat/portal shell.
+/// On narrow displays, the list and details are stacked. No duplicate global rail.
+class ChatFWorkspace extends StatefulWidget {
+  const ChatFWorkspace({
+    super.key,
+    required this.read,
+    this.conversationId,
+    this.patientOnly = false,
+  });
+  final ClinicChatReadRemoteDataSource read;
+  final int? conversationId;
+  final bool patientOnly;
+  @override
+  State<ChatFWorkspace> createState() => _ChatFWorkspaceState();
+}
+
+class _ChatFWorkspaceState extends State<ChatFWorkspace> {
+  late final ChatFScopedClient _api;
+  String _section = 'sessions';
+  List<Map<String, dynamic>> _rows = [];
+  Map<String, dynamic>? _selected;
+  final _chosen = <int>{};
+  bool _busy = false, _locked = false;
+  int _generation = 0, _page = 1;
+  int? _cursor, _nextCursor, _acceptedCall;
+  bool _nextPage = false;
+  int? _user, _clinic;
+  String? _role, _notice;
+  final _title = TextEditingController();
+  final _ids = TextEditingController();
+  final _appointment = TextEditingController();
+  final _when = TextEditingController();
+  final _reason = TextEditingController();
+  String _kind = 'call', _media = 'audio';
+  bool get _current => mounted && _api.current;
+  bool get _canAct => _current && !_busy && !_locked;
+  @override
+  void initState() {
+    super.initState();
+    _api = ChatFScopedClient(widget.read);
+    if (widget.patientOnly) _section = 'patient';
+    widget.read.sessionNavigationGuard.addListener(_invalidate);
+    if (chatFStaged) unawaited(_load());
+  }
+
+  void _invalidate() {
+    _generation++;
+    _api.dispose();
+    if (mounted) {
+      setState(() {
+        _rows = [];
+        _selected = null;
+        _acceptedCall = null;
+        _chosen.clear();
+        _busy = false;
+        _locked = true;
+        _title.clear();
+        _ids.clear();
+        _appointment.clear();
+        _when.clear();
+        _reason.clear();
+        _notice = 'Session changed. Collaboration access cleared.';
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    widget.read.sessionNavigationGuard.removeListener(_invalidate);
+    _api.dispose();
+    for (final controller in [_title, _ids, _appointment, _when, _reason]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  String _listPath() => switch (_section) {
+    'contacts' => 'management/contacts?page=$_page&per_page=50',
+    'invitations' => 'management/invitations?page=$_page&per_page=50',
+    'patient' =>
+      'patient-communications?limit=30${_cursor == null ? '' : '&before_id=$_cursor'}',
+    _ => widget.conversationId == null
+        ? 'live-sessions/incoming'
+        : 'conversations/${widget.conversationId}/live-sessions?limit=20${_cursor == null ? '' : '&before_id=$_cursor'}',
+  };
+  int _positive(Object? x) {
+    if (x is! int || x < 1 || x > 2147483647) {
+      throw const FormatException('Invalid ID');
+    }
+    return x;
+  }
+
+  List<int> _parseIds(String raw, {int max = 7, bool empty = false}) {
+    final text = raw.trim();
+    if (empty && text.isEmpty) return [];
+    final ids = text
+        .split(',')
+        .map((part) => _positive(int.tryParse(part.trim())))
+        .toList();
+    if (ids.length > max ||
+        ids.toSet().length != ids.length ||
+        ids.contains(_user)) {
+      throw const FormatException('Invalid participants');
+    }
+    return ids;
+  }
+
+  Map<String, dynamic> _row(Object? raw) {
+    if (raw is! Map<String, dynamic>) {
+      throw const FormatException('Invalid item');
+    }
+    final key = _section == 'contacts' ? 'user_id' : 'id';
+    _positive(raw[key]);
+    if (_section != 'patient' && raw['clinic_id'] != _clinic) {
+      throw const FormatException('Foreign clinic');
+    }
+    if (_section == 'invitations' &&
+        (raw['user_id'] != _user || raw['status'] != 'pending')) {
+      throw const FormatException('Foreign invitation');
+    }
+    if (_section == 'sessions' || _section == 'patient') {
+      _positive(raw['version']);
+      if (raw['status'] is! String ||
+          !['audio', 'video'].contains(raw['media_kind']) ||
+          raw['my_status'] is! String) {
+        throw const FormatException('Invalid session');
+      }
+      if (_section == 'sessions' &&
+          widget.conversationId != null &&
+          raw['conversation_id'] != widget.conversationId) {
+        throw const FormatException('Foreign conversation');
+      }
+      if (_section == 'patient' &&
+          !['patient', 'host', 'clinician'].contains(raw['my_role'])) {
+        throw const FormatException('Invalid patient role');
+      }
+    }
+    return raw;
+  }
+
+  Future<List<Map<String, dynamic>>> _incomingAndAccepted() async {
+    final incoming = ChatGIncoming(_api);
+    final rows = await incoming.read();
+    final accepted = _acceptedCall;
+    if (accepted == null) return rows;
+    try {
+      final row = await incoming.detail(accepted);
+      if (row['kind'] == 'call' && row['status'] == 'open' &&
+          row['my_status'] == 'accepted') {
+        return [row, ...rows.where((r) => r['id'] != accepted).take(49)];
+      }
+    } on ChatFRejected catch (error) {
+      if (error.status != 403 && error.status != 404) rethrow;
+    }
+    _acceptedCall = null;
+    return rows;
+  }
+
+  Future<void> _load() async {
+    if (!_current || _busy || !chatFStaged) return;
+    final g = ++_generation;
+    setState(() {
+      _busy = true;
+      _rows = [];
+      _selected = null;
+      _chosen.clear();
+      _notice = null;
+    });
+    try {
+      if (!await ChatFScreenProtection.verified()) {
+        throw StateError('Native screen protection required');
+      }
+      final a = await _api.check();
+      _user = a.userId;
+      _clinic = a.clinicContextId;
+      _role = a.role;
+      if (widget.patientOnly && a.role != 'patient') {
+        throw StateError('Patient scope required');
+      }
+      if (!widget.patientOnly && a.role == 'patient') {
+        throw StateError('Staff workspace unavailable');
+      }
+      final Map<String, dynamic> response;
+      if (_section == 'discovery') {
+        final page = await ChatCollaborationDiscovery(_api).read(beforeId: _cursor);
+        response = {'items': page.items, 'next_before_id': page.nextBeforeId};
+      } else {
+        response = _section == 'sessions' && widget.conversationId == null
+            ? <String, dynamic>{'items': await _incomingAndAccepted()}
+            : await _api.request('api/v1/chat/${_listPath()}');
+      }
+      final items = response['items'];
+      if (items is! List || items.length > 50) {
+        throw const FormatException('Invalid page');
+      }
+      final rows = items.map(_row).toList();
+      final next = response['next_before_id'];
+      if (next != null) _positive(next);
+      if (_current && g == _generation) {
+        setState(() {
+          _rows = rows;
+          _nextCursor = next as int?;
+          _nextPage = response['has_next'] == true;
+          _busy = false;
+          if (rows.isEmpty) _notice = 'No authorized items returned.';
+        });
+      }
+    } on Object {
+      if (_current && g == _generation) {
+        setState(() {
+          _busy = false;
+          _notice = 'Collaboration unavailable. Review staged access and native protection.';
+        });
+      }
+    }
+  }
+
+  void _switch(String value) {
+    if (!_canAct || value == _section ||
+        (value == 'discovery' && (_role == 'patient' || _role == 'super_admin'))) {
+      return;
+    }
+    setState(() {
+      _section = value;
+      _page = 1;
+      _cursor = null;
+      _nextCursor = null;
+      _nextPage = false;
+      _title.clear();
+      _ids.clear();
+      _appointment.clear();
+      _when.clear();
+      _reason.clear();
+    });
+    unawaited(_load());
+  }
+
+  Future<bool> _confirm(String label, {String? details}) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(label),
+          content: Text(
+            details ?? 'Submit this action once to the clinic server? No offline replay or automatic retry.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Confirm'),
+            ),
+          ],
+        ),
+      ) ==
+      true;
+  Future<void> _write(
+    String label,
+    String path,
+    Map<String, dynamic> body, {
+    String? details,
+    bool openConversation = false,
+  }) async {
+    if (!_canAct) return;
+    final g = _generation;
+    setState(() => _busy = true);
+    try {
+      final confirmed = await _confirm(label, details: details);
+      if (!_current || g != _generation || !confirmed) return;
+      if (!await ChatFScreenProtection.verified()) {
+        throw StateError('Native protection lost');
+      }
+      final incomingDecision = _section == 'sessions' &&
+          widget.conversationId == null &&
+          _selected != null &&
+          const ['accept', 'decline'].contains(body['action']);
+      if (_section == 'discovery') {
+        final selected = _selected;
+        if (selected == null || body['action'] is! String) {
+          throw const FormatException('Missing meeting decision');
+        }
+        await ChatCollaborationDiscovery(_api).decide(selected, body['action'] as String);
+        if (_current && g == _generation) {
+          _busy = false;
+          await _load();
+        }
+        return;
+      }
+      final result = incomingDecision
+          ? await ChatGIncoming(_api).respond(_selected!, body['action'] as String)
+          : await _api.request('api/v1/chat/$path', body: body);
+      if (incomingDecision && body['action'] == 'accept') {
+        if (!_current || g != _generation || result['status'] != 'open') {
+          throw const ChatFUnconfirmed();
+        }
+        setState(() { _acceptedCall = _positive(result['id']); _rows = [result]; _selected = result; _busy = false; });
+        return;
+      }
+      if (!_current || g != _generation) return;
+      if (openConversation) {
+        final id = _positive(result['id']);
+        if (result['clinic_id'] != _clinic) throw const ChatFUnconfirmed();
+        final verified = await widget.read.getConversation(id);
+        await _api.check();
+        if (!_current || g != _generation || verified.clinicId != _clinic) {
+          return;
+        }
+        if (mounted) {
+          await Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => ClinicChatTextConversationScreen(
+                dataSource: widget.read,
+                conversationId: id,
+                realtimeEnabled: true,
+              ),
+            ),
+          );
+        }
+      }
+      if (_current && g == _generation) {
+        _busy = false;
+        await _load();
+      }
+    } on ChatFRejected catch (e) {
+      if (_current && g == _generation) {
+        setState(() {
+          _rows = [];
+          _selected = null;
+          _notice =
+              'Server rejected the operation (${e.status}). Refresh before reviewing again.';
+        });
+      }
+    } on Object {
+      if (_current && g == _generation) {
+        setState(() {
+          _locked = true;
+          _rows = [];
+          _selected = null;
+          _notice = 'Outcome unconfirmed. Do not resend. Reconcile with the clinic server.';
+        });
+      }
+    } finally {
+      if (_current && g == _generation) setState(() => _busy = false);
+    }
+  }
+
+  void _createGroup() {
+    if (_chosen.isEmpty || _chosen.length > 7 || !_canAct) return;
+    final title = _title.text.trim();
+    if (_chosen.length > 1 && title.isEmpty) {
+      setState(() => _notice = 'Group title required.');
+      return;
+    }
+    unawaited(
+      _write('Create authorized conversation', 'conversations', {
+        'conversation_type': _chosen.length == 1 ? 'direct' : 'group',
+        'participant_user_ids': _chosen.toList(),
+        if (_chosen.length > 1) 'title': title,
+      }, openConversation: true),
+    );
+  }
+
+  void _newSession() {
+    try {
+      if (widget.conversationId == null) return;
+      final ids = _parseIds(_ids.text);
+      final when = _when.text.trim();
+      final reason = _reason.text.trim();
+      unawaited(
+        _write(
+          'Invite staff to $_kind',
+          'conversations/${widget.conversationId}/live-sessions',
+          {
+            'kind': _kind,
+            'media_kind': _media,
+            'invitee_ids': ids,
+            'request_key': Uuid().v4(),
+            if (_kind == 'meeting' && when.isNotEmpty) 'scheduled_time': when,
+            if (_kind == 'meeting' && reason.isNotEmpty) 'agenda': reason,
+          },
+        ),
+      );
+    } on FormatException {
+      setState(
+        () =>
+            _notice = 'Use distinct, positive authorized participant user IDs.',
+      );
+    }
+  }
+
+  void _newPatient() {
+    try {
+      final id = _positive(int.tryParse(_appointment.text.trim()));
+      final ids = _parseIds(_ids.text, max: 6, empty: true);
+      unawaited(
+        _write(
+          'Invite patient to consultation',
+          'patient-communications/appointments/$id',
+          {'media_kind': _media, 'clinician_user_ids': ids},
+        ),
+      );
+    } on FormatException {
+      setState(
+        () => _notice =
+            'Enter an authorized appointment and distinct clinician IDs.',
+      );
+    }
+  }
+
+  void _specialist(Map<String, dynamic> row) {
+    try {
+      final uid = _parseIds(_ids.text, max: 1).single;
+      final date = DateTime.tryParse(_when.text.trim());
+      final reason = _reason.text.trim();
+      if (date == null ||
+          !RegExp(r'(Z|[+-]\d{2}:\d{2})$').hasMatch(_when.text.trim()) ||
+          !date.isAfter(DateTime.now()) ||
+          reason.isEmpty ||
+          reason.length > 500) {
+        throw const FormatException('Expiry and reason required');
+      }
+      unawaited(
+        _write(
+          'Invite meeting-only specialist',
+          'live-sessions/${row['id']}/specialists',
+          {
+            'target_user_id': uid,
+            'expires_at': date.millisecondsSinceEpoch ~/ 1000,
+            'reason': reason,
+            'expected_version': row['version'],
+          },
+        ),
+      );
+    } on FormatException {
+      setState(
+        () => _notice =
+            'Enter one specialist user ID, explicit expiry and reason.',
+      );
+    }
+  }
+
+  List<String> _actions(Map<String, dynamic> r) {
+    final status = r['status'], mine = r['my_status'];
+    if (_section == 'patient') {
+      final role = r['my_role'];
+      return [
+        if (role == 'patient' && status == 'invited') ...['consent', 'decline'],
+        if (role == 'patient' && ['consented', 'open'].contains(status))
+          'withdraw',
+        if (role == 'clinician' &&
+            mine == 'invited' &&
+            ['invited', 'consented'].contains(status)) ...[
+          'accept_invitation',
+          'decline_invitation',
+        ],
+        if (role == 'host' && status == 'consented') 'start',
+        if (role == 'host' && ['invited', 'consented'].contains(status))
+          'cancel',
+        if (role == 'host' && status == 'open') 'end',
+      ];
+    }
+    final host = r['creator_id'] == _user;
+    if (!['scheduled', 'ringing', 'open'].contains(status)) return [];
+    return [
+      if (!host && mine == 'invited' &&
+          (r['kind'] != 'call' || callStillRinging(r, DateTime.now().millisecondsSinceEpoch ~/ 1000))) ...['accept', 'decline'],
+      if (!host && mine == 'accepted') 'leave',
+      if (host && mine == 'accepted' && status == 'scheduled') 'start',
+      if (host &&
+          mine == 'accepted' &&
+          ['scheduled', 'ringing'].contains(status))
+        'cancel',
+      if (host && mine == 'accepted' && status == 'open') 'end',
+    ];
+  }
+
+  Widget _mediaChoice() => DropdownButton<String>(
+    value: _media,
+    items: const [
+      DropdownMenuItem(value: 'audio', child: Text('Audio')),
+      DropdownMenuItem(value: 'video', child: Text('Video')),
+    ],
+    onChanged: _canAct
+        ? (v) {
+            if (v != null) setState(() => _media = v);
+          }
+        : null,
+  );
+  Widget _field(
+    TextEditingController controller,
+    String label, {
+    int max = 200,
+  }) => TextField(
+    controller: controller,
+    enabled: _canAct,
+    maxLength: max,
+    decoration: InputDecoration(labelText: label),
+  );
+  Widget _meetingManagement(Map<String, dynamic> row) => OutlinedButton(
+    onPressed: _canAct ? () async {
+      if (!await ChatFScreenProtection.verified()) {
+        return;
+      }
+      if (!mounted || !_canAct || !identical(_selected, row)) {
+        return;
+      }
+      await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+        builder: (_) => ChatMeetingWorkspace(
+          api: _api,
+          sessionId: row['id'] as int,
+          onUnconfirmed: () {
+            if (mounted && _current) {
+              setState(() {
+                _locked = true;
+                _rows = [];
+                _selected = null;
+                _notice = 'Meeting outcome unconfirmed. Do not resend.';
+              });
+            }
+          },
+        ),
+      ));
+      if (_current && !_locked) {
+        await _load();
+      }
+    } : null,
+    child: const Text('Meeting participants and entries'),
+  );
+
+  Widget _details() {
+    final row = _selected;
+    if (_section == 'contacts') {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${_chosen.length} selected · maximum 7'),
+          _field(_title, 'Group title (for a group)'),
+          FilledButton(
+            onPressed: _canAct && _chosen.isNotEmpty ? _createGroup : null,
+            child: const Text('Create conversation'),
+          ),
+        ],
+      );
+    }
+    if (_section == 'invitations') {
+      return row == null
+          ? const Text('Select an invitation.')
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Invitation #${row['id']} · no message access before acceptance',
+                ),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final decision in ['accepted', 'declined'])
+                      OutlinedButton(
+                        onPressed: _canAct
+                            ? () => _write(
+                                'Invitation $decision',
+                                'management/invitations/${row['id']}/respond',
+                                {'status': decision},
+                              )
+                            : null,
+                        child: Text(decision),
+                      ),
+                  ],
+                ),
+              ],
+            );
+    }
+    if (row == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_section == 'sessions' && widget.conversationId != null) ...[
+            const Text('Create staff call or meeting'),
+            DropdownButton<String>(
+              value: _kind,
+              items: const [
+                DropdownMenuItem(value: 'call', child: Text('Call')),
+                DropdownMenuItem(value: 'meeting', child: Text('Meeting')),
+              ],
+              onChanged: _canAct
+                  ? (v) {
+                      if (v != null) setState(() => _kind = v);
+                    }
+                  : null,
+            ),
+            _mediaChoice(),
+            _field(
+              _ids,
+              'Authorized conversation participant IDs (comma-separated)',
+            ),
+            if (_kind == 'meeting') ...[
+              _field(_when, 'Optional ISO time with offset and seconds'),
+              _field(_reason, 'Meeting agenda', max: 1000),
+            ],
+            FilledButton(
+              onPressed: _canAct ? _newSession : null,
+              child: const Text('Invite staff'),
+            ),
+          ] else if (_section == 'patient' && _role == 'doctor') ...[
+            const Text('Create appointment-linked consultation'),
+            _field(_appointment, 'Authorized appointment ID'),
+            _field(_ids, 'Optional invited clinician IDs, maximum 6'),
+            _mediaChoice(),
+            FilledButton(
+              onPressed: _canAct ? _newPatient : null,
+              child: const Text('Invite patient'),
+            ),
+          ] else
+            const Text('Select an authorized session.'),
+        ],
+      );
+    }
+    if (_section == 'discovery') {
+      final meeting = row['kind'] == 'meeting';
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Discovered ${row['kind']} #${row['id']}'),
+          Text('${row['status']} · ${row['my_status']} · ${row['media_kind']}'),
+          if (row['meeting_only'] == true)
+            const Text('Meeting-only access. No parent chart or conversation access.'),
+          const Text('Discovery does not ring or grant media access.'),
+          if (meeting && row['my_status'] == 'accepted') _meetingManagement(row),
+          if (!meeting)
+            const Text('Use Incoming calls for call invitations.')
+          else
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final action in _actions(row))
+                  OutlinedButton(
+                    onPressed: _canAct
+                        ? () => _write(action, 'live-sessions/${row['id']}/actions', {
+                              'action': action, 'expected_version': row['version'],
+                            })
+                        : null,
+                    child: Text(action),
+                  ),
+                if (row['status'] == 'open' && row['my_status'] == 'accepted')
+                  FilledButton(
+                    onPressed: _canAct ? () async {
+                      if (!await ChatFScreenProtection.verified()) return;
+                      if (!mounted || !_canAct || !identical(_selected, row)) return;
+                      await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                        builder: (_) => ChatFLiveRoom(
+                          read: widget.read, kind: 'staff', sessionId: row['id'] as int,
+                          video: row['media_kind'] == 'video',
+                        ),
+                      ));
+                      if (_current) await _load();
+                    } : null,
+                    child: const Text('Open media room'),
+                  ),
+              ],
+            ),
+        ],
+      );
+    }
+    final patient = _section == 'patient';
+    final base = patient ? 'patient-communications' : 'live-sessions';
+    final clinicians = row['clinicians'];
+    final consentNotice = row['consent_notice'];
+    final canJoin =
+        row['status'] == 'open' &&
+        (row['my_status'] == 'accepted' ||
+            (patient &&
+                row['my_role'] == 'patient' &&
+                row['my_status'] == 'open'));
+    final named = clinicians is List
+        ? clinicians
+              .whereType<Map<String, dynamic>>()
+              .map((c) => '${c['name']} (${c['role']})')
+              .join(', ')
+        : '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Session #${row['id']}',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        Text(
+          '${row['status']} · ${row['media_kind']} · version ${row['version']}',
+        ),
+        if (row['meeting_only'] == true)
+          const Text(
+            'Meeting-only access. No parent chart or conversation access.',
+          ),
+        if (row['agenda'] is String) Text(row['agenda'] as String),
+        if (consentNotice is String) Text(consentNotice),
+        if (named.isNotEmpty) Text('Named clinicians: $named'),
+        const Text('Session state is not proof of connected media.'),
+        if (!patient && row['kind'] == 'meeting' && row['my_status'] == 'accepted' &&
+            ['scheduled', 'open', 'ended'].contains(row['status']))
+          _meetingManagement(row),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final action in _actions(row))
+              OutlinedButton(
+                onPressed:
+                    _canAct &&
+                        (action != 'consent' ||
+                            (consentNotice is String &&
+                                named.isNotEmpty &&
+                                row['consent_version'] == 1))
+                    ? () => _write(
+                        action.replaceAll('_', ' '),
+                        '$base/${row['id']}/actions',
+                        {
+                          'action': action,
+                          'expected_version': row['version'],
+                          if (action == 'consent') 'consent_version': 1,
+                        },
+                        details: action == 'consent'
+                            ? '$consentNotice\n\nClinicians: $named'
+                            : null,
+                      )
+                    : null,
+                child: Text(action.replaceAll('_', ' ')),
+              ),
+            FilledButton(
+              onPressed: _canAct && canJoin
+                  ? () async {
+                      await Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => ChatFLiveRoom(
+                            read: widget.read,
+                            kind: patient ? 'patient' : 'staff',
+                            sessionId: row['id'] as int,
+                            video: row['media_kind'] == 'video',
+                          ),
+                        ),
+                      );
+                      if (_current) await _load();
+                    }
+                  : null,
+              child: const Text('Open media room'),
+            ),
+          ],
+        ),
+        if (!patient &&
+            row['kind'] == 'meeting' &&
+            row['creator_id'] == _user &&
+            ['scheduled', 'open'].contains(row['status'])) ...[
+          const Divider(),
+          const Text('Meeting-only specialist invitation'),
+          _field(_ids, 'Specialist user ID'),
+          _field(_when, 'Expiry ISO timestamp with offset'),
+          _field(_reason, 'Clinical reason', max: 500),
+          OutlinedButton(
+            onPressed: _canAct ? () => _specialist(row) : null,
+            child: const Text('Invite specialist'),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _list() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final row in _rows)
+        if (_section == 'contacts')
+          CheckboxListTile(
+            value: _chosen.contains(row['user_id']),
+            title: Text('${row['name']}'),
+            subtitle: Text('${row['role']} · #${row['user_id']}'),
+            onChanged: _canAct
+                ? (v) => setState(() {
+                    final id = row['user_id'] as int;
+                    if (v == true && _chosen.length < 7) {
+                      _chosen.add(id);
+                    } else {
+                      _chosen.remove(id);
+                    }
+                  })
+                : null,
+          )
+        else
+          ListTile(
+            selected: identical(row, _selected),
+            title: Text(
+              '${row['kind'] ?? (_section == 'invitations' ? 'Invitation' : 'Consultation')} #${row['id']}',
+            ),
+            subtitle: Text(
+              '${row['status']} · ${row['media_kind'] ?? row['conversation_type'] ?? ''}',
+            ),
+            onTap: _canAct
+                ? () => setState(() {
+                    _selected = row;
+                    _ids.clear();
+                    _when.clear();
+                    _reason.clear();
+                  })
+                : null,
+          ),
+      Wrap(
+        spacing: 8,
+        children: [
+          OutlinedButton(
+            onPressed: _canAct
+                ? () {
+                    setState(() {
+                      _page = 1;
+                      _cursor = null;
+                    });
+                    unawaited(_load());
+                  }
+                : null,
+            child: const Text('First / refresh'),
+          ),
+          OutlinedButton(
+            onPressed: _canAct && (_nextPage || _nextCursor != null)
+                ? () {
+                    setState(() {
+                      _page++;
+                      _cursor = _nextCursor;
+                    });
+                    unawaited(_load());
+                  }
+                : null,
+            child: const Text('Next page'),
+          ),
+          if (_selected != null)
+            TextButton(
+              onPressed: _canAct
+                  ? () => setState(() => _selected = null)
+                  : null,
+              child: const Text('Clear selection'),
+            ),
+        ],
+      ),
+    ],
+  );
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(
+        widget.patientOnly ? 'My consultations' : 'Clinic collaboration',
+      ),
+    ),
+    body: !chatFStaged
+        ? const Center(child: Text('Staged collaboration is disabled.'))
+        : LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 850;
+              return Column(
+                children: [
+                  if (!widget.patientOnly && widget.conversationId == null)
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final entry in const {
+                            'sessions': 'Incoming calls',
+                            'discovery': 'Session discovery',
+                            'contacts': 'Staff contacts',
+                            'invitations': 'Invitations',
+                            'patient': 'Patient consultations',
+                          }.entries)
+                            ChoiceChip(
+                              label: Text(entry.value),
+                              selected: _section == entry.key,
+                              onSelected: _canAct
+                                  ? (_) => _switch(entry.key)
+                                  : null,
+                            ),
+                        ],
+                      ),
+                    ),
+                  if (!widget.patientOnly && widget.conversationId == null &&
+                      AmbulanceCallWorkspace.roles.contains(_role))
+                    TextButton(
+                      onPressed: _canAct ? () async {
+                        await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                          builder: (_) => AmbulanceCallWorkspace(read: widget.read),
+                        ));
+                        if (_current) await _load();
+                      } : null,
+                      child: const Text('Ambulance communications'),
+                    ),
+                  if (_busy) const LinearProgressIndicator(),
+                  if (_notice != null)
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Text(
+                        _notice!,
+                        key: const ValueKey('chat-f-notice'),
+                      ),
+                    ),
+                  if (_locked) const Text('Writes locked for this workspace.'),
+                  Expanded(
+                    child: wide
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox(
+                                width: constraints.maxWidth * 0.37,
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.all(12),
+                                  child: _list(),
+                                ),
+                              ),
+                              const VerticalDivider(),
+                              Expanded(
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.all(16),
+                                  child: _details(),
+                                ),
+                              ),
+                            ],
+                          )
+                        : ListView(
+                            padding: const EdgeInsets.all(12),
+                            children: [_list(), const Divider(), _details()],
+                          ),
+                  ),
+                ],
+              );
+            },
+          ),
+  );
+}

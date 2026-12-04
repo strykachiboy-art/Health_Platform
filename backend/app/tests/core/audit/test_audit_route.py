@@ -7,6 +7,18 @@ from app.core.enums.role_enums import Role
 
 BASE_URL = "/api/v1/audit-logs"
 
+def _r02g_platform_headers(user, clinic=None):
+    from app.core.auth.user.services.user_service import issue_auth_tokens
+    from flask_jwt_extended import decode_token
+
+    pair = issue_auth_tokens(user, clinic_context_id=clinic.id if clinic else None)
+    claims = decode_token(pair["access_token"])
+    assert "tenant_id" not in claims and "clinic_context_id" not in claims
+    assert claims.get("platform_clinic_id") == (clinic.id if clinic else None)
+    return {"Authorization": "Bearer " + pair["access_token"]}
+
+
+
 
 def make_audit_log(
     db_session,
@@ -72,6 +84,7 @@ def test_list_audit_logs_allows_super_admin(
     client,
     auth_headers_for,
     make_user,
+    clinic,
 ):
     super_admin = make_user(
         None,
@@ -87,7 +100,12 @@ def test_list_audit_logs_allows_super_admin(
         headers=headers,
     )
 
-    assert response.status_code == 200
+    # Platform identity does not carry a clinical audit scope.
+    assert response.status_code == 422
+    assert response.get_json()["error"] == "Clinic context is required"
+    selected = client.get(BASE_URL, headers=_r02g_platform_headers(super_admin, clinic))
+    assert selected.status_code == 422
+    assert selected.get_json()["error"] == "Clinic context is required"
 
 
 def test_list_audit_logs_rejects_non_admin(
@@ -533,12 +551,12 @@ def test_super_admin_can_get_other_clinic_audit_log(
         headers=headers,
     )
 
-    assert response.status_code == 200
-
-    assert (
-        response.get_json()["data"]["id"]
-        == log.id
-    )
+    assert response.status_code == 422
+    assert response.get_json()["error"] == "Clinic context is required"
+    selected = client.get(f"{BASE_URL}/{log.id}",
+        headers=_r02g_platform_headers(super_admin, other_clinic))
+    assert selected.status_code == 422
+    assert selected.get_json()["error"] == "Clinic context is required"
 
 
 def test_get_single_audit_log_returns_404_when_missing(

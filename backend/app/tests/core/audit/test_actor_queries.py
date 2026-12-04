@@ -119,13 +119,15 @@ def test_super_admin_can_read_actor_history_across_clinics(
 
     db_session.flush()
 
-    result = get_actor_audit_logs(
-        actor_role=Role.SUPER_ADMIN,
-        actor_clinic_id=None,
-        target_user_id=10,
-    )
-
-    assert len(result) == 2
+    # Historical node ID retained; current platform scope is explicit, never global.
+    with pytest.raises(PermissionError, match="An authorized clinic context is required"):
+        get_actor_audit_logs(actor_role=Role.SUPER_ADMIN, actor_clinic_id=None, target_user_id=10)
+    with pytest.raises(PermissionError, match="Audit clinic scope is not permitted"):
+        get_actor_audit_logs(actor_role=Role.SUPER_ADMIN, actor_clinic_id=1, target_clinic_id=2, target_user_id=10)
+    for clinic_id in (1, 2):
+        result = get_actor_audit_logs(actor_role=Role.SUPER_ADMIN, actor_clinic_id=clinic_id, target_user_id=10)
+        assert len(result) == 1
+        assert result[0].clinic_id == clinic_id
 
 
 def test_get_actor_audit_logs_supports_filters(

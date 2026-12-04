@@ -4,7 +4,7 @@ part of 'sa_workspace_remote.dart';
 // credentials, transport, cache or offline mutation channel.
 extension _AdminOperationalRemote on SaWorkspaceRemote {
   void _adminTarget(SaSession s, SaRequest q) {
-    if ((!adminMode && !doctorMode) ||
+    if ((!adminMode && !doctorMode && !accountantMode && !pharmacistMode && !nurseMode) ||
         !allows(s, q.operation) ||
         (q.operation.adminSpec!.selected && q.values['id'] != s.clinic)) {
       throw const SaUnavailable();
@@ -133,7 +133,69 @@ extension _AdminOperationalRemote on SaWorkspaceRemote {
           SaWorkspaceRemote._require(row[e.key] == wanted);
         }
       }
+      if (keys.contains('is_controlled') && keys.contains('strength')) {
+        SaWorkspaceRemote._require(row['name'] is String &&
+            (row['name'] as String).trim().isNotEmpty &&
+            row['is_active'] is bool && row['is_controlled'] is bool &&
+            const {'antibiotic', 'analgesic', 'antiviral', 'antihistamine',
+              'vitamin', 'controlled_substance', 'other'}.contains(row['category']));
+      }
+      if (keys.contains('drug_id') && keys.contains('expiry_date')) {
+        SaWorkspaceRemote._positive(row['drug_id']);
+        final quantity = row['quantity_on_hand'];
+        final reorder = row['reorder_level'];
+        final expiry = row['expiry_date'];
+        final parsed = expiry is String ? DateTime.tryParse(expiry) : null;
+        SaWorkspaceRemote._require(quantity is int && quantity >= 0 &&
+            reorder is int && reorder >= 0 && row['batch_number'] is String &&
+            parsed != null && expiry == parsed.toIso8601String().substring(0, 10));
+        if (row['supplier_id'] != null) {
+          SaWorkspaceRemote._positive(row['supplier_id']);
+        }
+      }
+      if (keys.contains('sample_type') && keys.contains('critical_low')) {
+        SaWorkspaceRemote._require(row['name'] is String &&
+            (row['name'] as String).trim().isNotEmpty && row['is_active'] is bool &&
+            const {'blood', 'urine', 'stool', 'saliva', 'tissue', 'swab', 'other'}.contains(row['sample_type']));
+        if (q.operation == SaOperation.labCatalogueList && q.values['active_only'] == true) {
+          SaWorkspaceRemote._require(row['is_active'] == true);
+        }
+      }
       final projected = SaWorkspaceRemote._project(row, keys.toSet());
+      if (q.operation == SaOperation.pharmacyDispenseHistory ||
+          q.operation == SaOperation.pharmacyDispenseDetail) {
+        // Flask scopes these records through the owning prescription; its
+        // serializer does not repeat clinic_id. Never infer patient identity.
+        final prescription = SaWorkspaceRemote._positive(row['prescription_id']);
+        final staff = SaWorkspaceRemote._positive(row['dispensed_by_id']);
+        SaWorkspaceRemote._require(prescription <= 2147483647 && staff <= 2147483647 &&
+            prescription == q.values['prescription_id'] &&
+            const {'pending', 'partially_dispensed', 'dispensed', 'cancelled'}.contains(row['status']));
+        for (final key in const ['created_at', 'updated_at', 'dispensed_at']) {
+          final value = row[key];
+          SaWorkspaceRemote._require(row.containsKey(key) &&
+              ((key == 'dispensed_at' && value == null) ||
+               (value is String && value.length <= 80 && DateTime.tryParse(value) != null)));
+        }
+        final lines = SaWorkspaceRemote._rows(row['items']);
+        SaWorkspaceRemote._require(lines.length <= 100);
+        final lineIds = <int>{};
+        final allocations = <String>[];
+        for (final line in lines) {
+          final lineId = SaWorkspaceRemote._positive(line['id']);
+          final batch = SaWorkspaceRemote._positive(line['batch_id']);
+          final item = line['prescription_item_id'];
+          final quantity = line['quantity_dispensed'];
+          SaWorkspaceRemote._require(lineId <= 2147483647 && lineIds.add(lineId) &&
+              batch <= 2147483647 && line['dispense_record_id'] == id &&
+              line.containsKey('prescription_item_id') &&
+              (item == null || (item is int && item > 0 && item <= 2147483647)) &&
+              quantity is int && quantity >= 0 && quantity <= 2147483647);
+          allocations.add('Line $lineId | item ${item ?? "unlinked legacy"} | batch $batch | quantity $quantity');
+        }
+        projected['allocation_count'] = lines.length;
+        projected['allocations'] = allocations.isEmpty ? 'No allocations reported' : allocations.join('\n');
+      }
       SaWorkspaceRemote._require(
         projected.values.every(
           (v) =>
@@ -174,7 +236,7 @@ extension _AdminOperationalRemote on SaWorkspaceRemote {
   ) {
     _adminTarget(s, q);
     final spec = q.operation.adminSpec!;
-    return _adminParse(
+    final result = _adminParse(
       s,
       q,
       raw,
@@ -183,6 +245,23 @@ extension _AdminOperationalRemote on SaWorkspaceRemote {
       spec.keys,
       spec.match,
     );
+    if (adminMode && q.operation == SaOperation.adminClinicDetail &&
+        q.values['id'] == s.clinic) {
+      final row = SaWorkspaceRemote._object(raw['data']);
+      final credits = row['ai_credits'];
+      final requests = row['ai_requests_this_month'];
+      final present = row.containsKey('ai_credits') ||
+          row.containsKey('ai_requests_this_month');
+      if (present) {
+        SaWorkspaceRemote._require(credits is int && credits >= 0 &&
+            requests is int && requests >= 0);
+        result.rows.single.addAll({
+          'ai_credits': credits,
+          'ai_requests_this_month': requests,
+        });
+      }
+    }
+    return result;
   }
 
   Future<List<Map<String, dynamic>>> _adminPreflight(
@@ -211,6 +290,16 @@ extension _AdminOperationalRemote on SaWorkspaceRemote {
       final row = parsed.rows.single;
       for (final e in a.state.entries) {
         SaWorkspaceRemote._require(e.value.contains(row[e.key]));
+      }
+      if (q.operation == SaOperation.adminClinicBranchConfiguration) {
+        SaWorkspaceRemote._require(row.containsKey('parent_clinic_id') &&
+            row['is_headquarters'] is bool);
+        final parent = row['parent_clinic_id'];
+        SaWorkspaceRemote._require(parent == null || (parent is int && parent > 0));
+        if (a.path == 'clinics/{id}') {
+          SaWorkspaceRemote._require(parent != q.body['parent_clinic_id'] ||
+              row['is_headquarters'] != q.body['is_headquarters']);
+        }
       }
       if (q.operation == SaOperation.adminBedMaintenance &&
           a.shape == 'raw' &&
@@ -266,6 +355,31 @@ extension _AdminOperationalRemote on SaWorkspaceRemote {
       spec.match,
     );
     final row = result.rows.single;
+    if (const {SaOperation.pharmacyDrugMetadata, SaOperation.pharmacyDrugActivate,
+      SaOperation.pharmacyDrugDeactivate}.contains(q.operation)) {
+      final previous = latest.single;
+      for (final key in const ['name', 'generic_name', 'category', 'rxnorm_code',
+        'dosage_form', 'strength', 'unit_price', 'is_controlled', 'manufacturer', 'barcode', 'is_active']) {
+        if (q.body.containsKey(key) || (key == 'is_active' &&
+            q.operation != SaOperation.pharmacyDrugMetadata)) {
+          continue;
+        }
+        SaWorkspaceRemote._require(row[key] == previous[key]);
+      }
+    }
+    if (q.operation == SaOperation.pharmacyBatchCreate) {
+      SaWorkspaceRemote._require(row.containsKey('supplier_id') &&
+          row['supplier_id'] == q.body['supplier_id']);
+    }
+    if (q.operation == SaOperation.labCatalogueDraft) {
+      SaWorkspaceRemote._require(const ['critical_low', 'critical_high', 'price', 'reference_range', 'unit']
+          .every((key) => row.containsKey(key) && row[key] == null));
+    }
+    if (q.operation == SaOperation.adminClinicBranchConfiguration) {
+      SaWorkspaceRemote._require(row.containsKey('parent_clinic_id') &&
+          row['is_headquarters'] is bool &&
+          raw['message'] == 'Clinic branch configuration updated successfully');
+    }
     for (final e in spec.expected.entries) {
       SaWorkspaceRemote._require(row[e.key] == e.value);
     }
@@ -331,6 +445,13 @@ extension _AdminOperationalRemote on SaWorkspaceRemote {
     }
     if (q.operation == SaOperation.adminTransferCreate) {
       SaWorkspaceRemote._require(row['batch_id'] == q.body['batch_id']);
+    }
+    if (q.operation == SaOperation.adminReservationCancel) {
+      final prior = latest.last;
+      SaWorkspaceRemote._require(
+        row['bed_id'] == prior['bed_id'] &&
+            row['patient_id'] == prior['patient_id'],
+      );
     }
     if (q.operation == SaOperation.adminBedMaintenance) {
       SaWorkspaceRemote._require(

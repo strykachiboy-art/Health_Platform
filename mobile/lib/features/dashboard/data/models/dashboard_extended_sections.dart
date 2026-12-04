@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/core/currency/clinic_currency.dart';
+
 // WD07-B S11: read-only presentation of *existing*, role-scoped dashboard
 // subcontracts. Never synthesizes a server metric or grants any permission.
 // Every displayed value is taken from a validated server response.
@@ -19,6 +21,60 @@ class DashboardExtendedSection {
   final String title;
   final List<DashboardExtendedMetric> metrics;
   final List<DashboardExtendedBreakdown> breakdowns;
+}
+
+const monetaryDashboardFields = <String>{
+  'outstanding_invoice_amount', 'overdue_invoice_amount',
+  'successful_payments_today_amount', 'outstanding_balance',
+};
+
+class DashboardCurrencyBreakdown {
+  const DashboardCurrencyBreakdown(this.amounts, this.unknownCount);
+  final Map<String, String> amounts;
+  final int unknownCount;
+
+  static DashboardCurrencyBreakdown? fromOverview(Map<String, dynamic> source, String key) {
+    final mapKey = '${key}_by_currency';
+    final countKey = '${key}_unknown_count';
+    if (!source.containsKey(mapKey) && !source.containsKey(countKey)) return null;
+    final raw = source[mapKey];
+    final count = source[countKey];
+    if (raw is! Map<String, dynamic> || raw.length > clinicCurrencyCatalogue.length ||
+        count is! int || count < 0 || !source.containsKey(key)) {
+      throw const FormatException('Invalid denominated dashboard total.');
+    }
+    final amounts = <String, String>{};
+    for (final entry in raw.entries) {
+      final value = entry.value;
+      if (!isClinicCurrency(entry.key) || value is! String || value.length > 100 ||
+          !RegExp(r'^\d+(?:\.\d{1,3})?$').hasMatch(value)) {
+        throw const FormatException('Invalid currency breakdown entry.');
+      }
+      // Historical amounts may exceed the present denomination precision.
+      // Preserve the server's exact stored amount, never round it.
+      amounts[entry.key] = value;
+    }
+    final scalar = source[key];
+    if (count > 0 || amounts.length > 1) {
+      if (scalar != null) throw const FormatException('Ambiguous scalar currency total.');
+    } else if (scalar is! String && scalar is! int) {
+      throw const FormatException('Missing scalar compatibility total.');
+    } else {
+      BigInt units(Object value) {
+        final text = value.toString();
+        if (!RegExp(r'^\d+(?:\.\d{1,3})?$').hasMatch(text)) {
+          throw const FormatException('Invalid scalar compatibility total.');
+        }
+        final parts = text.split('.');
+        return BigInt.parse(parts.first) * BigInt.from(1000) +
+            BigInt.parse((parts.length == 2 ? parts.last : '').padRight(3, '0'));
+      }
+      if (units(scalar) != units(amounts.isEmpty ? '0' : amounts.values.single)) {
+        throw const FormatException('Currency breakdown disagrees with scalar.');
+      }
+    }
+    return DashboardCurrencyBreakdown(Map.unmodifiable(amounts), count);
+  }
 }
 
 class DashboardExtendedSections {
@@ -314,6 +370,29 @@ class DashboardExtendedSections {
     }
   }
 
+  static DashboardExtendedSection _financialSection(Map<String, dynamic> source, List<String> keys) {
+    final metrics = <DashboardExtendedMetric>[];
+    final breakdowns = <DashboardExtendedBreakdown>[];
+    for (final key in keys) {
+      if (!source.containsKey(key)) continue;
+      final label = _labels[key] ?? 'Outstanding balance';
+      if (monetaryDashboardFields.contains(key)) {
+        final breakdown = DashboardCurrencyBreakdown.fromOverview(source, key);
+        if (breakdown != null) {
+          breakdowns.add(DashboardExtendedBreakdown(label, [
+            for (final entry in breakdown.amounts.entries) '${entry.key} ${entry.value}',
+            if (breakdown.unknownCount > 0) '${breakdown.unknownCount} record(s) with unknown or invalid currency; excluded from totals.',
+          ]));
+          continue;
+        }
+        metrics.add(DashboardExtendedMetric('$label (legacy, currency unspecified)', _number(source[key], key)));
+      } else {
+        metrics.add(DashboardExtendedMetric(label, _number(source[key], key)));
+      }
+    }
+    return DashboardExtendedSection('Billing and payment totals', List.unmodifiable(metrics), List.unmodifiable(breakdowns));
+  }
+
   static DashboardExtendedSections fromPayload(
     Map<String, dynamic> payload,
     String role,
@@ -325,7 +404,7 @@ class DashboardExtendedSections {
       if (financial != null) {
         _addIfContent(
           result,
-          _section('Billing and payment totals', financial, const [
+          _financialSection(financial, const [
             'outstanding_invoice_count',
             'outstanding_invoice_amount',
             'overdue_invoice_count',
@@ -337,6 +416,11 @@ class DashboardExtendedSections {
         );
       }
       _ai(result, payload, normalized);
+    } else if (normalized == 'patient') {
+      final financial = _optionalObject(payload, 'overview');
+      if (financial != null && DashboardCurrencyBreakdown.fromOverview(financial, 'outstanding_balance') != null) {
+        _addIfContent(result, _financialSection(financial, const ['outstanding_balance']));
+      }
     } else if (normalized == 'super_admin') {
       final acl = _optionalObject(payload, 'access_control');
       if (acl != null) {

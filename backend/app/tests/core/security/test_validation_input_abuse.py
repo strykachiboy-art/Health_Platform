@@ -393,9 +393,11 @@ class TestSecurityBoundaryValidationOrdering:
         make_user,
         monkeypatch,
     ):
+        from app.core.auth.user.services.user_service import issue_auth_tokens
+
         super_admin = make_user(
             None,
-            role="super_admin",
+            role=Role.SUPER_ADMIN,
             email="validation-super-admin@test.com",
         )
 
@@ -414,7 +416,7 @@ class TestSecurityBoundaryValidationOrdering:
                 "clinic_id": 999999,
                 "user_id": 999999,
             },
-            headers=auth_headers_for(super_admin),
+            headers={"Authorization": "Bearer " + issue_auth_tokens(super_admin)["access_token"]},
         )
 
         assert response.status_code == 422

@@ -17,7 +17,7 @@ KEY = "synthetic_ambulance_call_001"
 
 
 @pytest.fixture
-def trip_context(app, db, clinic, make_staff, make_clinic_settings):
+def trip_context(app, db, clinic, make_staff, make_clinic_settings, client):
     app.config.update(AMBULANCE_CALL_STAGED_ENABLED=True, CHAT_LIVE_STAGED_ENABLED=True,
                       CHAT_G_NOTIFICATIONS_STAGED_ENABLED=True, CHAT_MEDIA_STAGED_ENABLED=True)
     staff = {k: make_staff(clinic, role=r) for k,r in (
@@ -33,7 +33,8 @@ def trip_context(app, db, clinic, make_staff, make_clinic_settings):
     cid,tid,vid=clinic.id,trip.id,vehicle.id
     ids={k:(s.id,s.user_id) for k,s in staff.items()}
     hs={k:headers(app,s.user) for k,s in staff.items()}
-    ambulance_service.dispatch_trip(tid,vid,ids["driver"][0],ids["paramedic"][0])
+    data(client.post(f"{AMB}/{tid}/dispatch", headers=hs["dispatcher"],
+        json={"vehicle_id":vid,"driver_id":ids["driver"][0],"paramedic_id":ids["paramedic"][0]}))
     room=db.session.get(AmbulanceCallRoom,tid)
     assert room is not None and room.clinic_id==cid
     conv=room.conversation_id
@@ -269,7 +270,8 @@ def test_duty_coverage_selects_on_dispatch_and_rejects_overlap(app,client,db,tri
     vehicle=AmbulanceVehicle(clinic_id=cid,plate_number="SYN-AMB-02",equipment_level=EquipmentLevel.BLS,capacity=2,status=VehicleStatus.AVAILABLE)
     trip=AmbulanceTrip(clinic_id=cid,trip_type=TripType.EMERGENCY_PICKUP,status=TripStatus.REQUESTED)
     db.session.add_all([vehicle,trip]);db.session.commit();new_id,vid=trip.id,vehicle.id
-    ambulance_service.dispatch_trip(new_id,vid,ids["driver"][0],ids["paramedic"][0])
+    data(client.post(f"{AMB}/{new_id}/dispatch", headers=hs["dispatcher"],
+        json={"vehicle_id":vid,"driver_id":ids["driver"][0],"paramedic_id":ids["paramedic"][0]}))
     room=db.session.get(AmbulanceCallRoom,new_id)
     assert (room.er_staff_id,room.dispatcher_staff_id)==(ids["er"][0],ids["dispatcher"][0])
     db.session.commit()

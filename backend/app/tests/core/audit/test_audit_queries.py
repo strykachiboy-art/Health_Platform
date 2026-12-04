@@ -73,7 +73,7 @@ def test_admin_cannot_select_another_clinic():
 def test_admin_without_clinic_is_rejected():
     with pytest.raises(
         PermissionError,
-        match="Audit administrator must belong to a clinic",
+        match="An authorized clinic context is required",
     ):
         build_audit_query(
             actor_role=Role.ADMIN,
@@ -137,14 +137,15 @@ def test_super_admin_can_query_all_clinics(
 
     db_session.flush()
 
-    result = db_session.execute(
-        build_audit_query(
-            actor_role=Role.SUPER_ADMIN,
-            actor_clinic_id=None,
-        )
-    ).scalars().all()
-
-    assert len(result) == 3
+    # Historical node ID retained; current platform scope is explicit, never global.
+    with pytest.raises(PermissionError, match="An authorized clinic context is required"):
+        build_audit_query(actor_role=Role.SUPER_ADMIN, actor_clinic_id=None)
+    with pytest.raises(PermissionError, match="Audit clinic scope is not permitted"):
+        build_audit_query(actor_role=Role.SUPER_ADMIN, actor_clinic_id=1, target_clinic_id=2)
+    for clinic_id in (1, 2):
+        result = db_session.execute(build_audit_query(actor_role=Role.SUPER_ADMIN, actor_clinic_id=clinic_id)).scalars().all()
+        assert len(result) == 1
+        assert result[0].clinic_id == clinic_id
 
 
 def test_super_admin_can_scope_to_clinic(
@@ -166,14 +167,13 @@ def test_super_admin_can_scope_to_clinic(
 
     db_session.flush()
 
+    with pytest.raises(PermissionError, match="An authorized clinic context is required"):
+        build_audit_query(actor_role=Role.SUPER_ADMIN, actor_clinic_id=None, target_clinic_id=2)
+    with pytest.raises(PermissionError, match="Audit clinic scope is not permitted"):
+        build_audit_query(actor_role=Role.SUPER_ADMIN, actor_clinic_id=1, target_clinic_id=2)
     result = db_session.execute(
-        build_audit_query(
-            actor_role=Role.SUPER_ADMIN,
-            actor_clinic_id=None,
-            target_clinic_id=2,
-        )
+        build_audit_query(actor_role=Role.SUPER_ADMIN, actor_clinic_id=2, target_clinic_id=2)
     ).scalars().all()
-
     assert len(result) == 1
     assert result[0].clinic_id == 2
 

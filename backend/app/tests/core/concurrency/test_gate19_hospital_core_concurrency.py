@@ -262,7 +262,12 @@ def test_two_doctor_workers_create_one_idempotent_medication_order(
         )
 
         with app.app_context():
+            from app.modules.clinic.models.organization_model import HospitalOrganization
+            organization = HospitalOrganization(name="UR03 synthetic concurrency organization")
+            db.session.add(organization)
+            db.session.flush()
             clinic = Clinic(
+                organization_id=organization.id,
                 name="Gate 19 Rx Clinic",
                 status=ClinicStatus.ACTIVE,
                 ai_credits=5,
@@ -425,7 +430,12 @@ def test_two_users_reserving_same_bed_has_one_winner(
         )
 
         with app.app_context():
+            from app.modules.clinic.models.organization_model import HospitalOrganization
+            organization = HospitalOrganization(name="UR03 synthetic concurrency organization")
+            db.session.add(organization)
+            db.session.flush()
             clinic = Clinic(
+                organization_id=organization.id,
                 name="Gate 19 Reservation Clinic",
                 status=ClinicStatus.ACTIVE,
                 ai_credits=5,
@@ -657,7 +667,12 @@ def test_two_transfers_targeting_same_bed_have_one_winner(
         )
 
         with app.app_context():
+            from app.modules.clinic.models.organization_model import HospitalOrganization
+            organization = HospitalOrganization(name="UR03 synthetic concurrency organization")
+            db.session.add(organization)
+            db.session.flush()
             clinic = Clinic(
+                organization_id=organization.id,
                 name="Gate 19 Transfer Clinic",
                 status=ClinicStatus.ACTIVE,
                 ai_credits=5,
@@ -947,7 +962,12 @@ def _seed_discharge_ready_admission(
     )
 
     with app.app_context():
+        from app.modules.clinic.models.organization_model import HospitalOrganization
+        organization = HospitalOrganization(name="UR03 synthetic concurrency organization")
+        db.session.add(organization)
+        db.session.flush()
         clinic = Clinic(
+            organization_id=organization.id,
             name="Gate 19 Discharge Clinic",
             status=ClinicStatus.ACTIVE,
             ai_credits=5,
@@ -1361,7 +1381,12 @@ def test_reconciliation_finalize_racing_with_update_is_serially_valid(
         )
 
         with app.app_context():
+            from app.modules.clinic.models.organization_model import HospitalOrganization
+            organization = HospitalOrganization(name="UR03 synthetic concurrency organization")
+            db.session.add(organization)
+            db.session.flush()
             clinic = Clinic(
+                organization_id=organization.id,
                 name="Gate 19 MedRec Clinic",
                 status=ClinicStatus.ACTIVE,
                 ai_credits=5,

@@ -264,9 +264,9 @@ def test_patient_clinical_writes_preserve_clinicians(client,world):
         r=client.post(p+'/allergies',headers=w[actor],json={'allergen_name':'Synthetic '+actor})
         assert r.status_code==201,r.get_json()
         a=p+'/allergies/'+str(r.get_json()['data']['id'])
-        r=client.patch(a,headers=w[actor],json={'reaction':'Synthetic reaction'})
+        r=client.patch(a,headers=w[actor],json={'reaction':'Synthetic reaction','expected_updated_at':r.get_json()['data']['updated_at']})
         assert r.status_code==200,r.get_json()
-        r=client.patch(a+'/status',headers=w[actor],json={'verification_status':'refuted','reason':'Synthetic correction'})
+        r=client.patch(a+'/status',headers=w[actor],json={'verification_status':'refuted','reason':'Synthetic correction','expected_updated_at':r.get_json()['data']['updated_at']})
         assert r.status_code==200,r.get_json()
         assert r.get_json()['data']['verification_status']=='refuted'
 

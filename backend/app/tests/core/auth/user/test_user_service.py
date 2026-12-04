@@ -966,17 +966,23 @@ def test_issue_auth_tokens_adds_context_to_super_admin_tokens(
         result["refresh_token"],
     )
 
-    assert access_payload["clinic_context_id"] == clinic.id
-    assert refresh_payload["clinic_context_id"] == clinic.id
+    for payload in (access_payload, refresh_payload):
+        assert payload["platform_clinic_id"] == clinic.id
+        assert "clinic_context_id" not in payload
+        assert "tenant_id" not in payload
+    assert result["context_kind"] == "platform"
+    assert result["tenant_id"] is None
 
 
 def test_issue_auth_tokens_rejects_context_for_normal_user(
     user,
     clinic,
 ):
+    from app.modules.clinic.services.session_authority import TenantContextDenied
+
     with pytest.raises(
-        ValidationError,
-        match="Only a super administrator can use a clinic context",
+        TenantContextDenied,
+        match="^Clinic grant required$",
     ):
         user_service.issue_auth_tokens(
             user,
@@ -997,9 +1003,11 @@ def test_issue_auth_tokens_rejects_inactive_clinic_context(
         status=ClinicStatus.INACTIVE,
     )
 
+    from app.modules.clinic.services.session_authority import TenantContextDenied
+
     with pytest.raises(
-        ValidationError,
-        match="Selected clinic is not active",
+        TenantContextDenied,
+        match="^Platform clinic unavailable$",
     ):
         user_service.issue_auth_tokens(
             user,
@@ -1016,7 +1024,7 @@ def test_issue_auth_tokens_rejects_inactive_user(
 
     with pytest.raises(
         ValidationError,
-        match="This account has been deactivated",
+        match="^Invalid or inactive user$",
     ):
         user_service.issue_auth_tokens(
             user,
@@ -1027,7 +1035,7 @@ def test_issue_auth_tokens_rejects_invalid_user(
 ):
     with pytest.raises(
         ValidationError,
-        match="Invalid user",
+        match="^Invalid or inactive user$",
     ):
         user_service.issue_auth_tokens(
             object(),

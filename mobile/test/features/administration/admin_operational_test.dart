@@ -1904,7 +1904,12 @@ SaWorkspaceRemote _source(
   SessionNavigationGuard guard, {
   bool admin = true,
   bool staging = true,
+  bool catalogueStaged = true,
   bool doctor = false,
+  bool pharmacist = false,
+  bool nurse = false,
+  int? clinic = 7,
+  String? tenant = _tenant,
   String role = 'admin',
 }) => SaWorkspaceRemote(
   apiClient: ApiClient(
@@ -1920,14 +1925,17 @@ SaWorkspaceRemote _source(
       refreshToken: 'refresh',
       userId: 41,
       role: role,
-      clinicContextId: 7,
-      tenantId: _tenant,
+      clinicContextId: clinic,
+      tenantId: tenant,
     ),
   ),
   guard: guard,
   gate: Wd09cfOneShotGate(),
   adminMode: admin,
   doctorMode: doctor,
+  pharmacistMode: pharmacist,
+  clinicalCatalogueStaged: catalogueStaged,
+  nurseMode: nurse,
   staging: staging,
 );
 http.Response _reply(Map<String, dynamic> raw) => http.Response(
@@ -1936,7 +1944,668 @@ http.Response _reply(Map<String, dynamic> raw) => http.Response(
   headers: {'content-type': 'application/json'},
 );
 
+const _catalogueDrug = <String, dynamic>{
+  'id': 11, 'clinic_id': 7, 'name': 'Synthetic drug', 'generic_name': 'Synthetic generic',
+  'category': 'other', 'dosage_form': 'tablet', 'strength': 'synthetic',
+  'manufacturer': 'Original', 'barcode': 'SYNTHETIC', 'rxnorm_code': null,
+  'unit_price': null, 'is_controlled': false, 'is_active': true,
+  'updated_at': '2030-01-01T00:00:00Z',
+};
+const _catalogueBatch = <String, dynamic>{
+  'id': 12, 'clinic_id': 7, 'drug_id': 11, 'supplier_id': null, 'batch_number': 'B1',
+  'quantity_on_hand': 2, 'reorder_level': 1, 'expiry_date': '2099-01-01',
+};
+const _catalogueLab = <String, dynamic>{
+  'id': 13, 'clinic_id': 7, 'name': 'Synthetic test', 'code': 'SYNTEST',
+  'sample_type': 'blood', 'is_active': false, 'price': null, 'critical_low': null,
+  'critical_high': null, 'reference_range': null, 'unit': null,
+};
+const _catalogueCases = <SaOperation, _Case>{
+  SaOperation.pharmacyBatchDetail: _Case({'id': '12'}, '/api/v1/pharmacy/batches/12', 'GET', {},
+    {'success': true, 'data': _catalogueBatch}, {}),
+  SaOperation.pharmacyExpiringBatches: _Case({'page': '1', 'per_page': '20', 'days': '30'},
+    '/api/v1/pharmacy/batches/expiring?page=1&per_page=20&days=30', 'GET', {},
+    {'success': true, 'data': {'items': [_catalogueBatch], 'page': 1, 'per_page': 20, 'total': 1}}, {}),
+  SaOperation.pharmacyDrugCreate: _Case({'name': 'Synthetic drug', 'generic_name': 'Synthetic generic',
+    'category': 'other', 'dosage_form': 'tablet', 'strength': 'synthetic', 'manufacturer': 'Original',
+    'barcode': 'SYNTHETIC', 'is_controlled': 'false'}, '/api/v1/pharmacy/drugs', 'POST',
+    {'name': 'Synthetic drug', 'generic_name': 'Synthetic generic', 'category': 'other',
+    'dosage_form': 'tablet', 'strength': 'synthetic', 'manufacturer': 'Original',
+    'barcode': 'SYNTHETIC', 'is_controlled': false}, {'success': true, 'data': _catalogueDrug}, {}),
+  SaOperation.pharmacyDrugMetadata: _Case({'id': '11', 'manufacturer': 'New'}, '/api/v1/pharmacy/drugs/11', 'PATCH',
+    {'manufacturer': 'New'}, {'success': true, 'data': {
+  'id': 11, 'clinic_id': 7, 'name': 'Synthetic drug', 'generic_name': 'Synthetic generic',
+  'category': 'other', 'dosage_form': 'tablet', 'strength': 'synthetic',
+  'manufacturer': 'New', 'barcode': 'SYNTHETIC', 'rxnorm_code': null,
+  'unit_price': null, 'is_controlled': false, 'is_active': true,
+  'updated_at': '2030-01-01T00:00:00Z',
+}},
+    {'/api/v1/pharmacy/drugs/11': {'success': true, 'data': _catalogueDrug}}),
+  SaOperation.pharmacyBatchCreate: _Case({'drug_id': '11', 'batch_number': 'B1', 'quantity_on_hand': '2',
+    'expiry_date': '2099-01-01', 'reorder_level': '1'}, '/api/v1/pharmacy/batches', 'POST',
+    {'drug_id': 11, 'batch_number': 'B1', 'quantity_on_hand': 2, 'expiry_date': '2099-01-01', 'reorder_level': 1},
+    {'success': true, 'data': _catalogueBatch}, {'/api/v1/pharmacy/drugs/11': {'success': true, 'data': _catalogueDrug}}),
+  SaOperation.pharmacyDrugActivate: _Case({'id': '11'}, '/api/v1/pharmacy/drugs/11/activate', 'POST', {},
+    {'success': true, 'data': _catalogueDrug},
+    {'/api/v1/pharmacy/drugs/11': {'success': true, 'data': {
+  'id': 11, 'clinic_id': 7, 'name': 'Synthetic drug', 'generic_name': 'Synthetic generic',
+  'category': 'other', 'dosage_form': 'tablet', 'strength': 'synthetic',
+  'manufacturer': 'Original', 'barcode': 'SYNTHETIC', 'rxnorm_code': null,
+  'unit_price': null, 'is_controlled': false, 'is_active': false,
+  'updated_at': '2030-01-01T00:00:00Z',
+}}}),
+  SaOperation.pharmacyDrugDeactivate: _Case({'id': '11'}, '/api/v1/pharmacy/drugs/11/deactivate', 'POST', {},
+    {'success': true, 'data': {
+  'id': 11, 'clinic_id': 7, 'name': 'Synthetic drug', 'generic_name': 'Synthetic generic',
+  'category': 'other', 'dosage_form': 'tablet', 'strength': 'synthetic',
+  'manufacturer': 'Original', 'barcode': 'SYNTHETIC', 'rxnorm_code': null,
+  'unit_price': null, 'is_controlled': false, 'is_active': false,
+  'updated_at': '2030-01-01T00:00:00Z',
+}},
+    {'/api/v1/pharmacy/drugs/11': {'success': true, 'data': _catalogueDrug}}),
+  SaOperation.labCatalogueList: _Case({'page': '1', 'per_page': '20', 'active_only': 'false'},
+    '/api/v1/lab/tests?page=1&per_page=20&active_only=false', 'GET', {},
+    {'success': true, 'data': {'items': [_catalogueLab], 'page': 1, 'per_page': 20, 'total': 1}}, {}),
+  SaOperation.labCatalogueDetail: _Case({'id': '13'}, '/api/v1/lab/tests/13', 'GET', {},
+    {'success': true, 'data': _catalogueLab}, {}),
+  SaOperation.labCatalogueDraft: _Case({'name': 'Synthetic test', 'code': 'SYNTEST', 'sample_type': 'blood'},
+    '/api/v1/lab/tests', 'POST', {'name': 'Synthetic test', 'code': 'SYNTEST', 'sample_type': 'blood', 'is_active': false},
+    {'success': true, 'data': _catalogueLab}, {}),
+};
+
+Map<String, dynamic> _historyRecord({int prescription = 31, int record = 11,
+    String status = 'partially_dispensed', int lineRecord = 11,
+    bool duplicate = false, int quantity = 2, int? item = 12}) {
+  Map<String, dynamic> line() => {
+    'id': 21, 'dispense_record_id': lineRecord, 'batch_id': 41,
+    'prescription_item_id': item, 'quantity_dispensed': quantity,
+  };
+  return {
+    'id': record, 'prescription_id': prescription, 'dispensed_by_id': 51,
+    'status': status, 'dispensed_at': '2030-01-01T00:00:00Z',
+    'created_at': '2030-01-01T00:00:00Z', 'updated_at': '2030-01-01T00:00:00Z',
+    'notes': 'private clinical text', 'items': [line(), if (duplicate) line()],
+  };
+}
+
 void main() {
+  for (final role in ['admin', 'pharmacist']) {
+    for (final op in [SaOperation.pharmacyDispenseHistory, SaOperation.pharmacyDispenseDetail]) {
+      test('dispense history $role exact ${op.name}', () async {
+        final guard = SessionNavigationGuard()..markSessionAvailable();
+        addTearDown(guard.dispose);
+        final list = op == SaOperation.pharmacyDispenseHistory;
+        var calls = 0;
+        final client = MockClient((r) async {
+          calls++;
+          expect(r.method, 'GET');
+          expect(r.headers['authorization'], 'Bearer token');
+          expect(r.body, isEmpty);
+          expect(r.url.path, list ? '/api/v1/pharmacy/prescriptions/31/dispense-records' : '/api/v1/pharmacy/dispense/11');
+          expect(r.url.queryParameters, list ? {'page': '1', 'per_page': '20'} : <String, String>{});
+          return _reply({'success': true, 'data': list ? {
+            'items': [_historyRecord()], 'total': 1, 'page': 1, 'per_page': 20,
+          } : _historyRecord()});
+        });
+        addTearDown(client.close);
+        final source = _source(client, guard, admin: role == 'admin', pharmacist: role == 'pharmacist', role: role, staging: false);
+        final actor = await source.session();
+        expect(source.allows(actor, op), isTrue);
+        final result = await source.read(actor, op, list ? {
+          'prescription_id': '31', 'page': '1', 'per_page': '20',
+        } : {'id': '11', 'prescription_id': '31'});
+        expect(result.rows.single['id'], 11);
+        expect(result.rows.single['prescription_id'], 31);
+        expect(result.rows.single['allocation_count'], 1);
+        expect(result.rows.single['allocations'], 'Line 21 | item 12 | batch 41 | quantity 2');
+        expect(jsonEncode(result.rows), isNot(contains('private clinical text')));
+        expect(calls, 1);
+        await expectLater(source.review(actor, op, {}), throwsA(isA<SaUnavailable>()));
+        expect(calls, 1);
+      });
+    }
+  }
+  for (final invalid in ['prescription', 'record', 'line', 'duplicate', 'quantity', 'status', 'clinic']) {
+    test('dispense history rejects $invalid', () async {
+      final guard = SessionNavigationGuard()..markSessionAvailable();
+      addTearDown(guard.dispose);
+      final row = _historyRecord(
+        prescription: invalid == 'prescription' ? 99 : 31,
+        record: invalid == 'record' ? 99 : 11,
+        lineRecord: invalid == 'line' ? 99 : 11,
+        duplicate: invalid == 'duplicate', quantity: invalid == 'quantity' ? -1 : 2,
+        status: invalid == 'status' ? 'unknown' : 'partially_dispensed',
+      );
+      if (invalid == 'clinic') row['clinic_id'] = 99;
+      final client = MockClient((_) async => _reply({'success': true, 'data': row}));
+      addTearDown(client.close);
+      final source = _source(client, guard, admin: false, pharmacist: true, role: 'pharmacist');
+      await expectLater(source.read(await source.session(), SaOperation.pharmacyDispenseDetail,
+          {'id': '11', 'prescription_id': '31'}), throwsFormatException);
+    });
+  }
+  test('dispense history preserves explicitly unlinked legacy zero quantity', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final client = MockClient((_) async => _reply({'success': true, 'data': _historyRecord(item: null, quantity: 0)}));
+    addTearDown(client.close);
+    final source = _source(client, guard);
+    final result = await source.read(await source.session(), SaOperation.pharmacyDispenseDetail, {'id': '11', 'prescription_id': '31'});
+    expect(result.rows.single['allocations'], 'Line 21 | item unlinked legacy | batch 41 | quantity 0');
+  });
+  test('dispense history rejects mismatched pagination', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final client = MockClient((_) async => _reply({'success': true, 'data': {
+      'items': [_historyRecord()], 'total': 1, 'page': 2, 'per_page': 20,
+    }}));
+    addTearDown(client.close);
+    final source = _source(client, guard);
+    await expectLater(source.read(await source.session(), SaOperation.pharmacyDispenseHistory,
+        {'prescription_id': '31', 'page': '1', 'per_page': '20'}), throwsFormatException);
+  });
+  test('dispense history rejects repeated record IDs', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final client = MockClient((_) async => _reply({'success': true, 'data': {
+      'items': [_historyRecord(), _historyRecord()], 'total': 2, 'page': 1, 'per_page': 20,
+    }}));
+    addTearDown(client.close);
+    final source = _source(client, guard);
+    await expectLater(source.read(await source.session(), SaOperation.pharmacyDispenseHistory,
+        {'prescription_id': '31', 'page': '1', 'per_page': '20'}), throwsFormatException);
+  });
+  test('dispense history discards late response after session invalidation', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final client = MockClient((_) async {
+      guard.invalidate();
+      return _reply({'success': true, 'data': _historyRecord()});
+    });
+    addTearDown(client.close);
+    final source = _source(client, guard, admin: false, pharmacist: true, role: 'pharmacist');
+    await expectLater(source.read(await source.session(), SaOperation.pharmacyDispenseDetail,
+        {'id': '11', 'prescription_id': '31'}), throwsA(isA<SaUnavailable>()));
+  });
+  test('dispense history denies non-authorized roles before HTTP', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    var calls = 0;
+    final client = MockClient((_) async { calls++; throw StateError('Unexpected HTTP'); });
+    addTearDown(client.close);
+    for (final role in ['doctor', 'nurse', 'super_admin']) {
+      final source = _source(client, guard, admin: false, doctor: role == 'doctor', nurse: role == 'nurse', role: role);
+      final actor = await source.session();
+      for (final op in [SaOperation.pharmacyDispenseHistory, SaOperation.pharmacyDispenseDetail]) {
+        expect(source.allows(actor, op), isFalse);
+        await expectLater(source.read(actor, op, op == SaOperation.pharmacyDispenseHistory ? {'prescription_id': '31', 'page': '1', 'per_page': '20'} : {'id': '11', 'prescription_id': '31'}), throwsA(isA<SaUnavailable>()));
+      }
+    }
+    expect(calls, 0);
+  });
+  const pharmacistCatalogue = <SaOperation>{
+    SaOperation.pharmacyBatchDetail,
+    SaOperation.pharmacyExpiringBatches,
+    SaOperation.pharmacyDrugCreate,
+    SaOperation.pharmacyDrugMetadata,
+    SaOperation.pharmacyBatchCreate,
+  };
+  const adminCatalogue = <SaOperation>{
+    SaOperation.pharmacyBatchDetail,
+    SaOperation.pharmacyExpiringBatches,
+    SaOperation.pharmacyDrugActivate,
+    SaOperation.pharmacyDrugDeactivate,
+    SaOperation.labCatalogueList,
+    SaOperation.labCatalogueDetail,
+    SaOperation.labCatalogueDraft,
+  };
+  for (final role in ['admin', 'pharmacist']) {
+    final allowed = role == 'admin' ? adminCatalogue : pharmacistCatalogue;
+    for (final op in allowed) {
+      test('catalogue $role exact ${op.name}', () async {
+        final c = _catalogueCases[op]!;
+        var calls = 0;
+        var reads = 0;
+        final client = MockClient((r) async {
+          expect(r.headers['authorization'], 'Bearer token');
+          final path = r.url.path + (r.url.hasQuery ? '?${r.url.query}' : '');
+          if (r.method == c.verb && path == c.path) {
+            calls++;
+            if (op.writes) {
+              expect(jsonDecode(r.body), c.body);
+            } else {
+              expect(r.body, isEmpty);
+            }
+            return _reply(c.response);
+          }
+          expect(r.method, 'GET');
+          expect(c.reads.containsKey(path), isTrue, reason: path);
+          reads++;
+          return _reply(c.reads[path]!);
+        });
+        addTearDown(client.close);
+        final guard = SessionNavigationGuard()..markSessionAvailable();
+        addTearDown(guard.dispose);
+        final source = _source(client, guard, admin: role == 'admin',
+            pharmacist: role == 'pharmacist', role: role);
+        final actor = await source.session();
+        expect(source.allows(actor, op), isTrue);
+        final SaResult result;
+        if (op.writes) {
+          final review = await source.review(actor, op, c.fields);
+          expect(calls, 0);
+          expect(reads, c.reads.length);
+          result = await source.submit(review);
+          expect(reads, 2 * c.reads.length);
+          await expectLater(source.submit(review), throwsA(isA<Wd09cfAlreadyAttempted>()));
+        } else {
+          result = await source.read(actor, op, c.fields);
+          expect(reads, 0);
+        }
+        expect(calls, 1);
+        expect(result.rows, hasLength(1));
+      });
+    }
+  }
+  test('catalogue exact role and double staging boundary', () async {
+    var calls = 0;
+    final client = MockClient((_) async {
+      calls++;
+      throw StateError('Unexpected HTTP');
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    for (final role in ['admin', 'pharmacist', 'doctor', 'nurse', 'super_admin']) {
+      for (final staged in [false, true]) {
+        for (final catalogue in [false, true]) {
+          final source = _source(client, guard, admin: role == 'admin',
+              pharmacist: role == 'pharmacist', doctor: role == 'doctor', nurse: role == 'nurse',
+              role: role, staging: staged, catalogueStaged: catalogue);
+          final actor = await source.session();
+          final allowed = role == 'admin' ? adminCatalogue : role == 'pharmacist' ? pharmacistCatalogue : <SaOperation>{};
+          for (final e in _catalogueCases.entries) {
+            final op = e.key;
+            final yes = allowed.contains(op) && (!op.writes || (staged && catalogue));
+            expect(source.allows(actor, op), yes, reason: '$role $op');
+            if (!yes) {
+              await expectLater(op.writes ? source.review(actor, op, e.value.fields) : source.read(actor, op, e.value.fields),
+                  throwsA(isA<SaUnavailable>()));
+            }
+          }
+        }
+      }
+    }
+    expect(calls, 0);
+  });
+  test('catalogue rejects invalid classification and clinical edits', () {
+    final drug = _catalogueCases[SaOperation.pharmacyDrugCreate]!.fields;
+    expect(() => SaOperation.pharmacyDrugCreate.prepare({...drug, 'category': 'controlled_substance'}), throwsFormatException);
+    expect(() => SaOperation.pharmacyDrugMetadata.prepare({'id': '11', 'strength': 'different'}), throwsFormatException);
+    expect(() => SaOperation.pharmacyDrugMetadata.prepare({'id': '11'}), throwsFormatException);
+    expect(() => SaOperation.labCatalogueDraft.prepare({..._catalogueCases[SaOperation.labCatalogueDraft]!.fields, 'is_active': 'true'}), throwsFormatException);
+    expect(() => SaOperation.labCatalogueDraft.prepare({..._catalogueCases[SaOperation.labCatalogueDraft]!.fields, 'critical_high': '5'}), throwsFormatException);
+  });
+  test('catalogue rejects shared drug metadata mutation and foreign batch', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    var calls = 0;
+    final client = MockClient((r) async {
+      calls++;
+      expect(r.method, 'GET');
+      return _reply(r.url.path.contains('/drugs/')
+          ? {'success': true, 'data': {..._catalogueDrug, 'clinic_id': null}}
+          : {'success': true, 'data': {..._catalogueBatch, 'clinic_id': 9}});
+    });
+    addTearDown(client.close);
+    final source = _source(client, guard, admin: false, pharmacist: true, role: 'pharmacist');
+    final s = await source.session();
+    await expectLater(source.review(s, SaOperation.pharmacyDrugMetadata,
+        _catalogueCases[SaOperation.pharmacyDrugMetadata]!.fields), throwsFormatException);
+    await expectLater(source.read(s, SaOperation.pharmacyBatchDetail, {'id': '12'}), throwsFormatException);
+    expect(calls, 2);
+  });
+  test('catalogue mismatched medication receipt cannot replay', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    var writes = 0;
+    final client = MockClient((r) async {
+      if (r.method == 'PATCH') {
+        writes++;
+        return _reply({'success': true, 'data': {..._catalogueDrug, 'manufacturer': 'New', 'strength': 'changed'}});
+      }
+      expect(r.method, 'GET');
+      return _reply({'success': true, 'data': _catalogueDrug});
+    });
+    addTearDown(client.close);
+    final source = _source(client, guard, admin: false, pharmacist: true, role: 'pharmacist');
+    final review = await source.review(await source.session(), SaOperation.pharmacyDrugMetadata,
+        _catalogueCases[SaOperation.pharmacyDrugMetadata]!.fields);
+    await expectLater(source.submit(review), throwsFormatException);
+    await expectLater(source.submit(review), throwsA(isA<Wd09cfAlreadyAttempted>()));
+    expect(writes, 1);
+  });
+  test('catalogue inactive test cannot receive active receipt', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    var writes = 0;
+    final client = MockClient((r) async {
+      expect(r.method, 'POST');
+      writes++;
+      return _reply({'success': true, 'data': {..._catalogueLab, 'is_active': true}});
+    });
+    addTearDown(client.close);
+    final source = _source(client, guard);
+    final review = await source.review(await source.session(), SaOperation.labCatalogueDraft,
+        _catalogueCases[SaOperation.labCatalogueDraft]!.fields);
+    await expectLater(source.submit(review), throwsFormatException);
+    await expectLater(source.submit(review), throwsA(isA<Wd09cfAlreadyAttempted>()));
+    expect(writes, 1);
+  });
+  test('catalogue late batch read is discarded', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final client = MockClient((_) async {
+      guard.invalidate();
+      return _reply({'success': true, 'data': _catalogueBatch});
+    });
+    addTearDown(client.close);
+    final source = _source(client, guard, admin: false, pharmacist: true, role: 'pharmacist');
+    await expectLater(source.read(await source.session(), SaOperation.pharmacyBatchDetail, {'id': '12'}),
+        throwsA(isA<SaUnavailable>()));
+  });
+  const nurseExpected = <SaOperation>{
+    SaOperation.adminWardCreate,
+    SaOperation.adminWardUpdate,
+    SaOperation.adminBedCreate,
+    SaOperation.adminBedMaintenance,
+    SaOperation.adminReservations,
+    SaOperation.adminReservationDetail,
+    SaOperation.adminBedReservation,
+    SaOperation.adminReservationCancel,
+  };
+  for (final op in nurseExpected) {
+    test('nurse ward contract ${op.name}', () async {
+      final c = _cases[op]!;
+      var finalCalls = 0;
+      var preReads = 0;
+      final client = MockClient((r) async {
+        expect(r.headers['authorization'], 'Bearer token');
+        final path = r.url.path + (r.url.hasQuery ? '?${r.url.query}' : '');
+        if (r.method == c.verb && path == c.path) {
+          finalCalls++;
+          if (c.verb == 'GET') {
+            expect(r.body, isEmpty);
+          } else {
+            expect(jsonDecode(r.body), c.body);
+          }
+          return _reply(c.response);
+        }
+        expect(r.method, 'GET');
+        expect(c.reads.containsKey(path), isTrue, reason: path);
+        preReads++;
+        return _reply(c.reads[path]!);
+      });
+      addTearDown(client.close);
+      final guard = SessionNavigationGuard()..markSessionAvailable();
+      addTearDown(guard.dispose);
+      final source = _source(client, guard, admin: false,
+          nurse: true, role: 'nurse');
+      final actor = await source.session();
+      expect(source.allows(actor, op), isTrue);
+      final SaResult result;
+      if (op.writes) {
+        final review = await source.review(actor, op, c.fields);
+        expect(finalCalls, 0);
+        expect(preReads, c.reads.length);
+        result = await source.submit(review);
+        expect(preReads, 2 * c.reads.length);
+        await expectLater(source.submit(review),
+            throwsA(isA<Wd09cfAlreadyAttempted>()));
+      } else {
+        result = await source.read(actor, op, c.fields);
+        expect(preReads, 0);
+      }
+      expect(finalCalls, 1);
+      expect(result.rows, hasLength(1));
+    });
+  }
+  test('nurse exact ward allowlist and all writes staged', () async {
+    var calls = 0;
+    final client = MockClient((_) async {
+      calls++;
+      throw StateError('Unexpected HTTP');
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    for (final staging in [false, true]) {
+      final source = _source(client, guard, admin: false, nurse: true,
+          role: 'nurse', staging: staging);
+      final actor = await source.session();
+      final expected = nurseExpected.where((op) => staging || !op.writes).toSet();
+      expect(SaOperation.values.where((op) => source.allows(actor, op)).toSet(), expected);
+      for (final op in SaOperation.values.where((op) => !expected.contains(op))) {
+        await expectLater(op.writes ? source.review(actor, op, {}) : source.read(actor, op, {}),
+            throwsA(isA<SaUnavailable>()));
+      }
+    }
+    expect(calls, 0);
+  });
+  test('nurse rejects foreign roles missing scope and mixed modes', () async {
+    final client = MockClient((_) async => throw StateError('Unexpected HTTP'));
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    for (final role in ['admin', 'super_admin', 'doctor', 'pharmacist', 'accountant', 'patient', 'lab_technician', 'receptionist', 'driver', 'paramedic', 'emt', 'ambulance_dispatcher', 'ambulance_coordinator', 'other']) {
+      await expectLater(_source(client, guard, admin: false, nurse: true, role: role).session(), throwsA(isA<SaUnavailable>()));
+    }
+    for (final source in [
+      _source(client, guard, admin: false, nurse: true, role: 'nurse', clinic: null),
+      _source(client, guard, admin: false, nurse: true, role: 'nurse', tenant: null),
+      _source(client, guard, admin: true, nurse: true, role: 'nurse'),
+      _source(client, guard, admin: false, doctor: true, nurse: true, role: 'nurse'),
+      _source(client, guard, admin: false, pharmacist: true, nurse: true, role: 'nurse'),
+    ]) {
+      await expectLater(source.session(), throwsA(isA<SaUnavailable>()));
+    }
+  });
+  test('nurse late ward response is discarded', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final c = _cases[SaOperation.adminReservations]!;
+    var calls = 0;
+    final client = MockClient((_) async {
+      calls++;
+      guard.invalidate();
+      return _reply(c.response);
+    });
+    addTearDown(client.close);
+    final source = _source(client, guard, admin: false, nurse: true, role: 'nurse', staging: false);
+    final actor = await source.session();
+    await expectLater(source.read(actor, SaOperation.adminReservations, c.fields), throwsA(isA<SaUnavailable>()));
+    expect(calls, 1);
+  });
+  test('nurse changed reservation bed receipt is rejected and never replayed', () async {
+    final c = _cases[SaOperation.adminReservationCancel]!;
+    var writes = 0;
+    final client = MockClient((r) async {
+      final path = r.url.path + (r.url.hasQuery ? '?${r.url.query}' : '');
+      if (r.method == 'POST') {
+        writes++;
+        expect(path, c.path);
+        final row = Map<String, dynamic>.of(c.response['reservation'] as Map<String, dynamic>);
+        row['bed_id'] = 999;
+        return _reply({...c.response, 'reservation': row});
+      }
+      expect(r.method, 'GET');
+      return _reply(c.reads[path]!);
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final source = _source(client, guard, admin: false, nurse: true, role: 'nurse');
+    final actor = await source.session();
+    final review = await source.review(actor, SaOperation.adminReservationCancel, c.fields);
+    expect(writes, 0);
+    await expectLater(source.submit(review), throwsFormatException);
+    await expectLater(source.submit(review), throwsA(isA<Wd09cfAlreadyAttempted>()));
+    expect(writes, 1);
+  });
+  const pharmacistExpected = <SaOperation>{
+    SaOperation.adminLowStock,
+    SaOperation.adminSuppliers,
+    SaOperation.adminSupplierDetail,
+    SaOperation.adminSupplierCreate,
+    SaOperation.adminBatches,
+    SaOperation.adminBatchDetail,
+    SaOperation.adminBatchCreate,
+    SaOperation.adminBatchUpdate,
+    SaOperation.adminExpiringBatches,
+    SaOperation.adminStockMovements,
+    SaOperation.adminStockMovement,
+    SaOperation.adminTransfers,
+    SaOperation.adminTransferDetail,
+    SaOperation.adminTransferCreate,
+    SaOperation.adminTransferApprove,
+    SaOperation.adminTransferComplete,
+    SaOperation.adminTransferCancel,
+  };
+  for (final op in pharmacistExpected) {
+    test('pharmacist inventory contract ${op.name}', () async {
+      final c = _cases[op]!;
+      var finalCalls = 0;
+      var preReads = 0;
+      final client = MockClient((r) async {
+        expect(r.headers['authorization'], 'Bearer token');
+        final path = r.url.path + (r.url.hasQuery ? '?${r.url.query}' : '');
+        if (r.method == c.verb && path == c.path) {
+          finalCalls++;
+          if (c.verb == 'GET') {
+            expect(r.body, isEmpty);
+          } else {
+            expect(jsonDecode(r.body), c.body);
+          }
+          return _reply(c.response);
+        }
+        expect(r.method, 'GET');
+        expect(c.reads.containsKey(path), isTrue, reason: path);
+        preReads++;
+        return _reply(c.reads[path]!);
+      });
+      addTearDown(client.close);
+      final guard = SessionNavigationGuard()..markSessionAvailable();
+      addTearDown(guard.dispose);
+      final source = _source(client, guard, admin: false,
+          pharmacist: true, role: 'pharmacist');
+      final actor = await source.session();
+      expect(source.allows(actor, op), isTrue);
+      final SaResult result;
+      if (op.writes) {
+        final review = await source.review(actor, op, c.fields);
+        expect(finalCalls, 0);
+        expect(preReads, c.reads.length);
+        result = await source.submit(review);
+        expect(preReads, 2 * c.reads.length);
+        await expectLater(source.submit(review),
+            throwsA(isA<Wd09cfAlreadyAttempted>()));
+      } else {
+        result = await source.read(actor, op, c.fields);
+        expect(preReads, 0);
+      }
+      expect(finalCalls, 1);
+      expect(result.rows, hasLength(1));
+    });
+  }
+  test('pharmacist exact inventory allowlist and all writes staged', () async {
+    var calls = 0;
+    final client = MockClient((_) async {
+      calls++;
+      throw StateError('Unexpected HTTP');
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    for (final staging in [false, true]) {
+      final source = _source(client, guard, admin: false, pharmacist: true,
+          role: 'pharmacist', staging: staging);
+      final actor = await source.session();
+      final expected = {...pharmacistExpected,
+        SaOperation.pharmacyBatchDetail,
+        SaOperation.pharmacyExpiringBatches,
+        SaOperation.pharmacyDrugCreate,
+        SaOperation.pharmacyDrugMetadata,
+        SaOperation.pharmacyBatchCreate,
+        SaOperation.pharmacyDispenseHistory,
+        SaOperation.pharmacyDispenseDetail,
+      }.where((op) => staging || !op.writes).toSet();
+      expect(SaOperation.values.where((op) => source.allows(actor, op)).toSet(), expected);
+      for (final op in SaOperation.values.where((op) => !expected.contains(op))) {
+        await expectLater(op.writes ? source.review(actor, op, {}) : source.read(actor, op, {}),
+            throwsA(isA<SaUnavailable>()));
+      }
+    }
+    expect(calls, 0);
+  });
+  test('pharmacist rejects foreign roles missing scope and mixed modes', () async {
+    final client = MockClient((_) async => throw StateError('Unexpected HTTP'));
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    for (final role in ['admin', 'super_admin', 'doctor', 'nurse', 'accountant', 'patient', 'lab_technician', 'receptionist', 'driver', 'paramedic', 'emt', 'ambulance_dispatcher', 'ambulance_coordinator', 'other']) {
+      await expectLater(_source(client, guard, admin: false, pharmacist: true, role: role).session(), throwsA(isA<SaUnavailable>()));
+    }
+    for (final source in [
+      _source(client, guard, admin: false, pharmacist: true, role: 'pharmacist', clinic: null),
+      _source(client, guard, admin: false, pharmacist: true, role: 'pharmacist', tenant: null),
+      _source(client, guard, admin: true, pharmacist: true, role: 'pharmacist'),
+      _source(client, guard, admin: false, doctor: true, pharmacist: true, role: 'pharmacist'),
+    ]) {
+      await expectLater(source.session(), throwsA(isA<SaUnavailable>()));
+    }
+  });
+  test('pharmacist late inventory response is discarded', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final c = _cases[SaOperation.adminLowStock]!;
+    var calls = 0;
+    final client = MockClient((_) async {
+      calls++;
+      guard.invalidate();
+      return _reply(c.response);
+    });
+    addTearDown(client.close);
+    final source = _source(client, guard, admin: false, pharmacist: true, role: 'pharmacist', staging: false);
+    final actor = await source.session();
+    await expectLater(source.read(actor, SaOperation.adminLowStock, c.fields), throwsA(isA<SaUnavailable>()));
+    expect(calls, 1);
+  });
+  test('pharmacist foreign transfer receipt is rejected and never replayed', () async {
+    final c = _cases[SaOperation.adminTransferApprove]!;
+    var writes = 0;
+    final client = MockClient((r) async {
+      final path = r.url.path + (r.url.hasQuery ? '?${r.url.query}' : '');
+      if (r.method == 'POST') {
+        writes++;
+        expect(path, c.path);
+        final row = Map<String, dynamic>.of(c.response['data'] as Map<String, dynamic>);
+        row['source_clinic_id'] = 999;
+        return _reply({...c.response, 'data': row});
+      }
+      expect(r.method, 'GET');
+      return _reply(c.reads[path]!);
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final source = _source(client, guard, admin: false, pharmacist: true, role: 'pharmacist');
+    final actor = await source.session();
+    final review = await source.review(actor, SaOperation.adminTransferApprove, c.fields);
+    expect(writes, 0);
+    await expectLater(source.submit(review), throwsFormatException);
+    await expectLater(source.submit(review), throwsA(isA<Wd09cfAlreadyAttempted>()));
+    expect(writes, 1);
+  });
   const doctorExtended = <SaOperation>{
     SaOperation.adminClinics,
     SaOperation.adminClinicDetail,

@@ -146,7 +146,7 @@ def test_chat_realtime_e2e(
     assert recipient_participant.clinic_id == clinic.id
     assert recipient_participant.status is ParticipantStatus.PENDING
 
-    participant_response = client.patch(
+    forced_accept_response = client.patch(
         (
             "/api/v1/chat/conversations/"
             f"{conversation_id}/participants/"
@@ -158,6 +158,16 @@ def test_chat_realtime_e2e(
         headers=sender_headers,
     )
 
+    assert forced_accept_response.status_code == 422
+    assert forced_accept_response.get_json()["error"] == "Staff invitations must be accepted by the invited user"
+    db.session.refresh(recipient_participant)
+    assert recipient_participant.status is ParticipantStatus.PENDING
+
+    participant_response = client.post(
+        f"/api/v1/chat/management/invitations/{recipient_participant.id}/respond",
+        json={"status": "accepted"},
+        headers=recipient_headers,
+    )
     assert participant_response.status_code == 200, (
         participant_response.get_json()
     )

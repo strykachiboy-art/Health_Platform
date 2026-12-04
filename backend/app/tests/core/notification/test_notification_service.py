@@ -899,7 +899,7 @@ def test_deliver_with_provider_rejects_missing_patient_profile(
 
         with pytest.raises(
             NotFoundError,
-            match="Patient profile",
+            match="^Notification delivery target unavailable$",
         ):
             notification_service._deliver_with_provider(
                 notification
@@ -937,7 +937,7 @@ def test_deliver_with_provider_rejects_missing_staff_profile(
 
         with pytest.raises(
             NotFoundError,
-            match="Staff profile",
+            match="^Notification delivery target unavailable$",
         ):
             notification_service._deliver_with_provider(
                 notification
@@ -1079,7 +1079,7 @@ def test_deliver_with_provider_rejects_cross_clinic_patient(
 
         with pytest.raises(
             NotFoundError,
-            match="Patient profile",
+            match="^Notification delivery target unavailable$",
         ):
             notification_service._deliver_with_provider(
                 notification
@@ -1124,7 +1124,7 @@ def test_deliver_with_provider_rejects_cross_clinic_staff(
 
         with pytest.raises(
             NotFoundError,
-            match="Notification recipient",
+            match="^Notification delivery target unavailable$",
         ):
             notification_service._deliver_with_provider(
                 notification
@@ -1170,8 +1170,8 @@ def test_deliver_with_provider_rejects_inactive_user(
         )
 
         with pytest.raises(
-            ValidationError,
-            match="inactive",
+            NotFoundError,
+            match="^Notification delivery target unavailable$",
         ):
             notification_service._deliver_with_provider(
                 notification

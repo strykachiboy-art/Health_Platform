@@ -202,14 +202,510 @@ _CHAT_F_BOUND_PAYROLL_CASES = {
 }
 
 
+
+# UR03-R01: only the reviewed legacy route contracts get real synthetic grants.
+_UR03_R01_BOUND_CASES = {
+    '/modules/asset_control/test_asset_route.py': frozenset({
+        'test_assign_asset_forwards_context',
+        'test_assign_asset_maps_conflict',
+        'test_assign_asset_serializes_response',
+        'test_cancel_maintenance_forwards_context',
+        'test_cancel_maintenance_maps_conflict',
+        'test_complete_maintenance_allows_missing_body',
+        'test_complete_maintenance_forwards_context',
+        'test_complete_maintenance_maps_not_found',
+        'test_create_asset_allows_accountant',
+        'test_create_asset_allows_admin',
+        'test_create_asset_forwards_authenticated_context',
+        'test_create_asset_serializes_response',
+        'test_dispose_asset_accepts_reason_only',
+        'test_dispose_asset_maps_not_found',
+        'test_dispose_asset_maps_validation_error',
+        'test_dispose_asset_success',
+        'test_get_asset_assignment_forwards_context',
+        'test_get_asset_assignment_maps_not_found',
+        'test_get_asset_history_forwards_context',
+        'test_get_asset_history_maps_not_found',
+        'test_get_asset_maintenance_forwards_context',
+        'test_get_asset_maintenance_maps_not_found',
+        'test_get_asset_maps_conflict',
+        'test_get_asset_maps_not_found',
+        'test_get_asset_serializes_asset',
+        'test_get_asset_success',
+        'test_list_asset_assignments_serializes_pagination',
+        'test_list_asset_assignments_verifies_asset_and_forwards_query',
+        'test_list_asset_history_verifies_asset_and_forwards_query',
+        'test_list_asset_maintenance_verifies_asset_and_forwards_query',
+        'test_list_assets_allows_accountant',
+        'test_list_assets_allows_admin',
+        'test_list_assets_forwards_authenticated_clinic',
+        'test_list_assets_forwards_filters',
+        'test_list_assets_forwards_pagination',
+        'test_list_assets_returns_empty_result',
+        'test_list_assets_serializes_items_and_pagination',
+        'test_response_serializes_asset_enum_values',
+        'test_retire_asset_allows_empty_json_body',
+        'test_retire_asset_allows_missing_body',
+        'test_retire_asset_maps_conflict',
+        'test_retire_asset_maps_not_found',
+        'test_retire_asset_passes_schema',
+        'test_retire_asset_success',
+        'test_return_asset_allows_missing_body',
+        'test_return_asset_forwards_context',
+        'test_return_asset_maps_not_found',
+        'test_schedule_maintenance_forwards_context',
+        'test_schedule_maintenance_maps_conflict',
+        'test_start_maintenance_allows_missing_body',
+        'test_start_maintenance_forwards_context',
+        'test_start_maintenance_maps_conflict',
+        'test_unexpected_exception_is_not_exposed',
+        'test_update_asset_allows_partial_fields',
+        'test_update_asset_maps_conflict',
+        'test_update_asset_maps_not_found',
+        'test_update_asset_serializes_response',
+        'test_update_asset_success',
+    }),
+    '/modules/clinical_orders/test_diet_orders.py': frozenset({
+        'test_doctor_route_can_create_and_nurse_can_view',
+        'test_route_cancel_allows_new_diet_afterward',
+    }),
+    '/modules/clinical_orders/test_nursing_orders.py': frozenset({
+        'test_route_doctor_creates_nurse_executes_and_views_history',
+    }),
+    '/modules/clinical_orders/test_procedure_orders.py': frozenset({
+        'test_doctor_route_can_create_and_nurse_can_view',
+        'test_route_consent_then_complete',
+    }),
+    '/modules/clinical_records/test_nursing_note_finalization.py': frozenset({
+        'test_get_route_reads_latest_effective_amendment',
+        'test_route_amendment_returns_effective_corrected_note',
+    }),
+}
+
+# UR03-R02-A: exact reviewed legacy route identities only (including parameter IDs).
+# Never grant implicit membership to unrelated or adversarial tests.
+_UR03_R02_BOUND_CASES = {
+    '/modules/appointment/test_appointment_route.py': frozenset({
+        'test_create_appointment_success',
+        'test_create_appointment_domain_error',
+        'test_reschedule_appointment_success',
+        'test_reschedule_appointment_domain_error',
+        'test_confirm_appointment_success',
+        'test_confirm_appointment_domain_error',
+        'test_cancel_appointment_success',
+        'test_cancel_appointment_accepts_empty_payload',
+        'test_cancel_appointment_domain_error',
+        'test_complete_appointment_success',
+        'test_complete_appointment_accepts_empty_payload',
+        'test_complete_appointment_domain_error',
+        'test_mark_appointment_no_show_success',
+        'test_mark_appointment_no_show_domain_error',
+        'test_appointment_routes_allow_configured_roles[admin]',
+        'test_appointment_routes_allow_configured_roles[doctor]',
+        'test_appointment_routes_allow_configured_roles[nurse]',
+        'test_appointment_routes_allow_configured_roles[receptionist]',
+        'test_create_appointment_forwards_idempotency_header',
+    }),
+    '/core/audit/test_audit_route.py': frozenset({
+        'test_list_audit_logs_allows_admin',
+        'test_list_audit_logs_is_tenant_scoped',
+        'test_list_audit_logs_filters_user',
+        'test_list_audit_logs_filters_action',
+        'test_list_audit_logs_filters_entity',
+        'test_list_audit_logs_paginates',
+        'test_list_audit_logs_redacts_sensitive_payloads',
+        'test_get_single_audit_log_returns_record',
+        'test_admin_cannot_get_other_clinic_audit_log',
+        'test_get_single_audit_log_returns_404_when_missing',
+    }),
+    '/core/notification/test_notification_route.py': frozenset({
+        'test_list_notifications_success',
+        'test_list_notifications_custom_pagination',
+        'test_list_notifications_empty_page',
+        'test_list_notifications_empty',
+        'test_list_notifications_not_found',
+        'test_list_notifications_allows_max_per_page',
+        'test_list_unread_notifications_success',
+        'test_list_unread_notifications_custom_pagination',
+        'test_list_unread_notifications_empty',
+        'test_list_unread_notifications_not_found',
+        'test_get_notification_success',
+        'test_get_notification_not_found',
+        'test_get_notification_domain_error',
+        'test_mark_notification_read_success',
+        'test_mark_notification_read_not_found',
+        'test_mark_notification_read_domain_error',
+        'test_mark_all_notifications_read_success',
+        'test_mark_all_notifications_read_zero',
+        'test_mark_all_notifications_read_not_found',
+        'test_get_notification_passes_authenticated_user_and_clinic',
+        'test_list_notifications_passes_authenticated_user_and_clinic',
+        'test_unread_notifications_pass_authenticated_user_and_clinic',
+        'test_mark_notification_read_passes_authenticated_user_and_clinic',
+        'test_mark_all_passes_authenticated_user_and_clinic',
+        'test_notification_response_serializes_optional_fields',
+        'test_notification_response_serializes_all_timestamps',
+        'test_notification_response_serializes_failed_notification',
+        'test_notification_response_serializes_read_notification',
+    }),
+    '/modules/billing/test_billing_route.py': frozenset({
+        'test_create_invoice_success',
+        'test_create_invoice_uses_authenticated_clinic',
+        'test_get_outstanding_invoices_success',
+        'test_get_outstanding_invoices_passes_pagination',
+        'test_get_outstanding_invoices_returns_empty_page',
+        'test_get_outstanding_invoices_returns_last_page',
+        'test_record_payment_success',
+        'test_record_payment_with_gateway_success',
+        'test_record_payment_uses_authenticated_clinic',
+        'test_record_payment_returns_domain_error',
+        'test_record_payment_returns_not_found_error',
+        'test_mark_overdue_invoices_success',
+        'test_mark_overdue_invoices_returns_zero',
+        'test_create_invoice_forwards_idempotency_key_and_authenticated_user',
+        'test_create_invoice_rejects_blank_idempotency_key',
+        'test_record_payment_forwards_idempotency_key_and_authenticated_user',
+        'test_record_payment_rejects_blank_idempotency_key',
+    }),
+    '/modules/ai/test_ai_route.py': frozenset({
+        'test_ai_roles_are_allowed[admin]',
+        'test_ai_roles_are_allowed[doctor]',
+        'test_ai_roles_are_allowed[nurse]',
+        'test_ai_roles_are_allowed[pharmacist]',
+        'test_ai_roles_are_allowed[lab_technician]',
+        'test_drug_interactions_success',
+        'test_drug_interactions_uses_authenticated_clinic_and_user',
+        'test_drug_interactions_passes_client_ip',
+        'test_triage_success',
+        'test_triage_passes_authenticated_context',
+        'test_lab_results_success',
+        'test_lab_results_passes_authenticated_context',
+        'test_lab_results_domain_error',
+    }),
+    '/modules/ai/test_ai_provider_http_boundary.py': frozenset({
+        'test_provider_http_failures_map_to_safe_api_status[429]',
+        'test_provider_http_failures_map_to_safe_api_status[500]',
+        'test_provider_http_failures_map_to_safe_api_status[502]',
+        'test_provider_http_failures_map_to_safe_api_status[503]',
+        'test_provider_http_failures_map_to_safe_api_status[504]',
+        'test_provider_user_intervention_http_failures_preserve_provider_status[400]',
+        'test_provider_user_intervention_http_failures_preserve_provider_status[401]',
+        'test_provider_user_intervention_http_failures_preserve_provider_status[403]',
+        'test_provider_user_intervention_http_failures_preserve_provider_status[404]',
+        'test_provider_user_intervention_http_failures_preserve_provider_status[409]',
+    }),
+    '/app/tests/modules/ambulance/test_ambulance_trip_route.py': frozenset({
+        'test_create_ambulance_trip_success',
+        'test_create_ambulance_trip_passes_payload_to_service',
+        'test_create_ambulance_trip_maps_domain_error',
+        'test_get_ambulance_trips_success',
+        'test_get_ambulance_trips_supports_pagination',
+        'test_get_ambulance_trips_supports_status_filter',
+        'test_get_ambulance_trips_rejects_invalid_status',
+        'test_get_ambulance_trips_rejects_empty_status',
+        'test_ambulance_management_roles_can_create_trip[admin]',
+        'test_ambulance_management_roles_can_create_trip[ambulance_coordinator]',
+        'test_ambulance_view_routes_allow_view_roles[admin]',
+        'test_ambulance_view_routes_allow_view_roles[ambulance_coordinator]',
+        'test_ambulance_view_routes_allow_view_roles[driver]',
+        'test_ambulance_view_routes_allow_view_roles[paramedic]',
+        'test_ambulance_view_routes_allow_view_roles[emt]',
+        'test_create_ambulance_trip_uses_authenticated_clinic',
+    }),
+    '/app/tests/modules/ambulance/test_ambulance_vehicle_route.py': frozenset({
+        'test_create_ambulance_vehicle_success',
+        'test_create_ambulance_vehicle_passes_equipment_level[bls]',
+        'test_create_ambulance_vehicle_passes_equipment_level[als]',
+        'test_create_ambulance_vehicle_passes_equipment_level[cct]',
+        'test_create_ambulance_vehicle_domain_error',
+        'test_get_ambulance_vehicles_success',
+        'test_get_ambulance_vehicles_supports_pagination',
+        'test_get_ambulance_vehicles_empty_page',
+        'test_get_ambulance_vehicles_filters_by_status',
+        'test_get_ambulance_vehicles_rejects_empty_status',
+        'test_get_ambulance_vehicles_rejects_invalid_status',
+        'test_get_ambulance_vehicles_domain_error',
+        'test_update_ambulance_vehicle_status_success',
+        'test_update_ambulance_vehicle_status_domain_error',
+        'test_create_ambulance_vehicle_uses_authenticated_clinic',
+        'test_get_ambulance_vehicles_uses_authenticated_clinic',
+    }),
+}
+
+
+# UR03-R02-C: exact legacy fixture cases; no changes to production authorization.
+_UR03_R02C_BOUND_CASES = {
+    '/modules/chat/socket/test_chat_socket.py': frozenset({
+        'test_socket_connects_authenticated_user',
+        'test_socket_connection_emits_connected_event',
+        'test_socket_joins_authorized_conversation',
+        'test_socket_rejects_non_participant_conversation',
+        'test_socket_rejects_cross_clinic_conversation',
+        'test_socket_rejects_missing_conversation',
+        'test_socket_rejects_non_object_join_payload[None]',
+        'test_socket_rejects_non_object_join_payload[payload1]',
+        'test_socket_rejects_non_object_join_payload[invalid]',
+        'test_socket_rejects_non_object_join_payload[123]',
+        'test_socket_rejects_non_object_join_payload[True]',
+        'test_socket_rejects_invalid_conversation_id[None]',
+        'test_socket_rejects_invalid_conversation_id[0]',
+        'test_socket_rejects_invalid_conversation_id[-1]',
+        'test_socket_rejects_invalid_conversation_id[True]',
+        'test_socket_rejects_invalid_conversation_id[not-an-integer]',
+        'test_socket_leaves_authorized_conversation',
+        'test_socket_rejects_leave_from_unauthorized_conversation',
+        'test_socket_rejects_cross_clinic_leave',
+        'test_socket_rejects_non_object_leave_payload[None]',
+        'test_socket_rejects_non_object_leave_payload[payload1]',
+        'test_socket_rejects_non_object_leave_payload[invalid]',
+        'test_socket_rejects_non_object_leave_payload[123]',
+        'test_socket_rejects_non_object_leave_payload[True]',
+        'test_socket_rejects_invalid_leave_conversation_id[None]',
+        'test_socket_rejects_invalid_leave_conversation_id[0]',
+        'test_socket_rejects_invalid_leave_conversation_id[-1]',
+        'test_socket_rejects_invalid_leave_conversation_id[True]',
+        'test_socket_rejects_invalid_leave_conversation_id[not-an-integer]',
+        'test_socket_disconnects_cleanly',
+    }),
+    '/core/notification/test_notification_route.py': frozenset({
+        'test_list_notifications_first_page',
+        'test_list_notifications_middle_page',
+        'test_list_notifications_last_page',
+        'test_list_notifications_domain_error',
+        'test_list_unread_notifications_domain_error',
+        'test_mark_all_notifications_read_domain_error',
+    }),
+    '/modules/ai/test_ai_route.py': frozenset({
+        'test_drug_interactions_domain_error',
+        'test_drug_interactions_response_contract',
+        'test_triage_response_contract',
+        'test_lab_results_response_contract',
+    }),
+    '/modules/ai/test_ai_provider_http_boundary.py': frozenset({
+        'test_provider_user_intervention_http_failures_preserve_provider_status[422]',
+    }),
+    '/modules/ai/test_ai_provider_unavailable_boundary.py': frozenset({
+        'test_route_missing_openai_configuration_fails_closed',
+    }),
+    '/modules/billing/test_billing_route.py': frozenset({
+        'test_create_invoice_returns_domain_error',
+        'test_get_outstanding_invoices_returns_domain_error',
+        'test_mark_overdue_invoices_returns_domain_error',
+    }),
+    '/modules/billing/test_payment_orchestration_route.py': frozenset({
+        'test_payment_orchestration_requires_idempotency_key',
+        'test_payment_orchestration_pending_returns_202',
+        'test_payment_orchestration_failed_returns_422',
+        'test_payment_orchestration_success_returns_201',
+    }),
+}
+
+
+_UR03_R02D_BOUND_CASES = {
+    '/modules/ambulance/test_ambulance_service.py': frozenset({
+        'test_create_vehicle_creates_with_equipment_level',
+        'test_create_vehicle_rejects_duplicate_plate',
+        'test_create_vehicle_rejects_non_available_status',
+        'test_request_trip_creates_emergency_trip',
+        'test_request_trip_requires_admission[discharge_transport]',
+        'test_request_trip_requires_admission[inter_facility_transfer]',
+        'test_request_trip_uses_admission_patient',
+    }),
+    '/core/clinical_safety/test_clinical_safety_routes.py': frozenset({
+        'test_acknowledge_alert_forwards_authenticated_user',
+        'test_create_global_rule_requires_super_admin',
+        'test_create_rule_forwards_authenticated_context',
+        'test_get_alert_forwards_current_clinic',
+        'test_list_alerts_is_clinic_scoped',
+        'test_resolve_alert_forwards_authenticated_user',
+    }),
+    '/core/clinical_safety/test_clinical_alert_query_contract.py': frozenset({
+        'test_get_route_passes_every_advertised_filter_to_service',
+        'test_route_clinic_is_from_authenticated_context_not_query',
+    }),
+    '/modules/chat/test_p24g_engagement_contract.py': frozenset({
+        'test_mentions_author_only_accepted_user_and_server_list',
+        'test_mentions_disallow_nonparticipant_and_foreign_target',
+        'test_reaction_authoritative_create_repeat_list_and_delete',
+        'test_reaction_cross_clinic_and_pending_deny',
+        'test_reaction_deleted_message_disallowed',
+        'test_reaction_rejects_unknown_and_missing_membership',
+    }),
+    '/modules/chat/test_p24g_read_receipts_unread.py': frozenset({
+        'test_backward_mark_route_conflicts_without_rewind',
+        'test_unread_route_is_authoritative_and_authenticated',
+        'test_unread_route_rejects_foreign_scope_and_unaccepted',
+    }),
+    '/modules/ai/test_ai_tenant_isolation_boundary.py': frozenset({
+        'test_drug_interactions_cross_clinic_patient_fails_closed_before_provider',
+        'test_lab_results_cross_clinic_order_fails_closed_before_provider',
+        'test_triage_cross_clinic_patient_fails_closed_before_provider',
+    }),
+    '/core/emergency_access/test_emergency_access_routes.py': frozenset({
+        'test_gets_visible_grant',
+        'test_rejects_foreign_clinic_grant',
+    }),
+}
+
+
+# UR03 R02E: exact worker, clinical and idempotency fixture identities only.
+_UR03_R02E_BOUND_CASES = {'/tests/core/notification/providers/test_smtp_circuit_breaker.py': ['test_circuit_open_does_not_consume_notification_retry_budget',
+                                                                     'test_real_provider_failure_still_consumes_retry_budget'],
+ '/tests/core/notification/test_notification_ack_boundary.py': ['test_provider_success_with_local_ack_failure_retries_without_duplicate_delivery',
+                                                                'test_provider_idempotency_key_is_stable_across_direct_delivery_attempts'],
+ '/tests/core/notification/test_notification_provider_failure_matrix.py': ['test_notification_provider_failure_matrix_is_retryable[failure0-provider '
+                                                                           'timeout]',
+                                                                           'test_notification_provider_failure_matrix_is_retryable[failure1-provider '
+                                                                           'connection failed]',
+                                                                           'test_notification_provider_failure_matrix_is_retryable[failure2-HTTP '
+                                                                           '503 Service Unavailable]',
+                                                                           'test_notification_provider_failure_matrix_is_retryable[failure3-provider '
+                                                                           'internal failure]',
+                                                                           'test_notification_provider_false_result_is_retryable'],
+ '/tests/core/notification/test_notification_service.py': ['test_deliver_with_provider_push_uses_factory',
+                                                           'test_deliver_with_provider_staff_email_uses_staff_email',
+                                                           'test_deliver_with_provider_staff_email_falls_back_to_user_email',
+                                                           'test_deliver_with_provider_staff_sms_uses_staff_phone',
+                                                           'test_deliver_with_provider_rejects_unsupported_channel',
+                                                           'test_deliver_notification_push_uses_provider',
+                                                           'test_deliver_notification_push_provider_rejection_marks_failed',
+                                                           'test_deliver_notification_push_provider_exception_marks_failed',
+                                                           'test_deliver_notification_success',
+                                                           'test_deliver_notification_provider_rejection_marks_failed',
+                                                           'test_deliver_notification_provider_exception_marks_failed',
+                                                           'test_deliver_notification_truncates_provider_error'],
+ '/tests/core/notification/test_notification_unknown_outcome_retry.py': ['test_unknown_provider_outcome_retries_with_same_key_without_duplicate_delivery',
+                                                                         'test_repeated_unknown_provider_outcome_remains_retryable'],
+ '/tests/core/security/test_background_job_tenant_context.py': ['test_notification_background_job_requires_matching_clinic'],
+ '/tests/e2e/test_notification_chat_combined_failure_regression.py': ['test_notification_combined_failure_chain_is_recoverable',
+                                                                      'test_chat_combined_failure_chain_recovers_to_terminal_state'],
+ '/tests/e2e/test_notification_chat_cross_clinic.py': ['test_chat_outbox_emits_only_to_source_clinic_recipients'],
+ '/tests/e2e/test_notification_chat_terminal_idempotency.py': ['test_processed_chat_outbox_event_is_terminal_and_not_emitted_again'],
+ '/tests/e2e/test_phase9_gate3_appointment_idempotency.py': ['test_gate3_appointment_idempotency_same_key_same_payload',
+                                                             'test_gate3_appointment_idempotency_same_key_different_payload'],
+ '/tests/e2e/test_phase9_gate3_billing_payment_idempotency.py': ['test_gate3_billing_payment_idempotency_replay_and_conflict'],
+ '/tests/e2e/test_phase9_gate3_consultation_idempotency.py': ['test_gate3_consultation_idempotency_same_key_same_payload',
+                                                              'test_gate3_consultation_idempotency_same_key_different_payload'],
+ '/tests/e2e/test_phase9_gate3_prescription_pharmacy_idempotency.py': ['test_gate3_prescription_idempotency_replay_and_conflict',
+                                                                       'test_gate3_pharmacy_dispense_idempotency_replay_and_conflict'],
+ '/tests/modules/chat/tasks/test_chat_outbox_ack_boundary.py': ['test_chat_successful_emit_with_local_ack_failure_is_retried_safely',
+                                                                'test_chat_local_ack_failure_does_not_mark_event_processed'],
+ '/tests/modules/chat/tasks/test_chat_outbox_crash_recovery.py': ['test_recovered_chat_event_is_reprocessed_successfully'],
+ '/tests/modules/chat/tasks/test_chat_outbox_failure_matrix.py': ['test_chat_outbox_socketio_failure_matrix_is_retryable[failure0-Socket.IO '
+                                                                  'provider timeout]',
+                                                                  'test_chat_outbox_socketio_failure_matrix_is_retryable[failure1-Socket.IO '
+                                                                  'connection failed]',
+                                                                  'test_chat_outbox_socketio_failure_matrix_is_retryable[failure2-Socket.IO '
+                                                                  'unavailable]',
+                                                                  'test_chat_outbox_socketio_retry_preserves_event_identity'],
+ '/tests/modules/clinical_records/test_consultation_finalization.py': ['test_finalize_route_is_doctor_only_and_forwards_author',
+                                                                       'test_nurse_cannot_finalize_consultation_route',
+                                                                       'test_amend_route_forwards_full_document_and_returns_amendment']}
+_UR03_R02E_DELIVERY_STAFF_CASES = {'/tests/core/notification/providers/test_smtp_circuit_breaker.py': ['test_circuit_open_does_not_consume_notification_retry_budget',
+                                                                     'test_real_provider_failure_still_consumes_retry_budget'],
+ '/tests/core/notification/test_notification_ack_boundary.py': ['test_provider_success_with_local_ack_failure_retries_without_duplicate_delivery',
+                                                                'test_provider_idempotency_key_is_stable_across_direct_delivery_attempts'],
+ '/tests/core/notification/test_notification_provider_failure_matrix.py': ['test_notification_provider_failure_matrix_is_retryable[failure0-provider '
+                                                                           'timeout]',
+                                                                           'test_notification_provider_failure_matrix_is_retryable[failure1-provider '
+                                                                           'connection failed]',
+                                                                           'test_notification_provider_failure_matrix_is_retryable[failure2-HTTP '
+                                                                           '503 Service Unavailable]',
+                                                                           'test_notification_provider_failure_matrix_is_retryable[failure3-provider '
+                                                                           'internal failure]',
+                                                                           'test_notification_provider_false_result_is_retryable'],
+ '/tests/core/notification/test_notification_service.py': ['test_deliver_with_provider_push_uses_factory',
+                                                           'test_deliver_with_provider_rejects_unsupported_channel',
+                                                           'test_deliver_notification_push_uses_provider',
+                                                           'test_deliver_notification_push_provider_rejection_marks_failed',
+                                                           'test_deliver_notification_push_provider_exception_marks_failed',
+                                                           'test_deliver_notification_success',
+                                                           'test_deliver_notification_provider_rejection_marks_failed',
+                                                           'test_deliver_notification_provider_exception_marks_failed',
+                                                           'test_deliver_notification_truncates_provider_error'],
+ '/tests/core/notification/test_notification_unknown_outcome_retry.py': ['test_unknown_provider_outcome_retries_with_same_key_without_duplicate_delivery',
+                                                                         'test_repeated_unknown_provider_outcome_remains_retryable'],
+ '/tests/e2e/test_notification_chat_combined_failure_regression.py': ['test_notification_combined_failure_chain_is_recoverable']}
+_UR03_R02E_CLINICAL_STAFF_CASES = {'/tests/modules/clinical_records/test_consultation_finalization.py': ['test_finalize_route_is_doctor_only_and_forwards_author',
+                                                                       'test_nurse_cannot_finalize_consultation_route',
+                                                                       'test_amend_route_forwards_full_document_and_returns_amendment']}
+
+def _ur03_r02e_exact(request, cases):
+    path = str(request.node.path).replace('\\', '/')
+    return any(path.endswith(tail) and request.node.name in names
+               for tail, names in cases.items())
+
+
+# UR03 R02H: exact historical workflow actors only.
+# Existing factory creates genuine active grants for their assigned clinic;
+# no role bypass, no cross-clinic grant, no Super Admin membership.
+_UR03_R02H_BOUND_CASES = {'/tests/core/emergency_access/test_gate15_new_resource_integration.py': ['test_nursing_note_break_glass_read_surface',
+                                                                          'test_care_plan_break_glass_read_surface',
+                                                                          'test_medication_administration_break_glass_read_surface',
+                                                                          'test_medication_reconciliation_break_glass_read_surface',
+                                                                          'test_discharge_summary_break_glass_read_surface',
+                                                                          'test_emergency_header_does_not_bypass_clinical_write_roles'],
+ '/tests/e2e/test_ai_external_integration_e2e.py': ['test_ai_external_integration_e2e'],
+ '/tests/e2e/test_audit_api_e2e.py': ['test_audit_api_e2e'],
+ '/tests/e2e/test_background_notifications_e2e.py': ['test_background_notifications_e2e'],
+ '/tests/e2e/test_billing_e2e.py': ['test_billing_e2e'],
+ '/tests/e2e/test_chat_realtime_e2e.py': ['test_chat_realtime_e2e'],
+ '/tests/e2e/test_consultation_laboratory.py': ['test_consultation_laboratory_e2e'],
+ '/tests/e2e/test_consultation_prescription_pharmacy.py': ['test_consultation_prescription_pharmacy_e2e'],
+ '/tests/e2e/test_emergency_access_clinical_safety_e2e.py': ['test_emergency_access_clinical_safety_e2e',
+                                                             'test_emergency_access_pharmacy_dispense_reads_are_scoped_and_audited',
+                                                             'test_emergency_access_patient_scoped_lists_are_scoped_and_audited',
+                                                             'test_patient_read_scope_does_not_authorize_patient_clinical_lists'],
+ '/tests/e2e/test_emergency_access_expiry_route_e2e.py': ['test_expired_emergency_grant_is_denied_by_patient_route'],
+ '/tests/e2e/test_gate21_golden_hospital_workflow.py': ['test_gate21_golden_hospital_workflow'],
+ '/tests/e2e/test_gate22_golden_negative_tests.py': ['test_gate22_unknown_patient_barcode_is_durable_fail_closed',
+                                                     'test_gate22_wrong_medication_scan_cannot_authorize_administration',
+                                                     'test_gate22_verification_event_cannot_be_reused_for_different_administration',
+                                                     'test_gate22_verified_event_expires_outside_administration_window',
+                                                     'test_gate22_emar_write_rbac_and_idempotency_header_fail_closed',
+                                                     'test_gate22_cross_tenant_patient_barcode_fails_without_identity_leak',
+                                                     'test_gate22_discharge_requires_reconciliation_and_doctor_role',
+                                                     'test_gate22_draft_discharge_reconciliation_blocks_discharge',
+                                                     'test_gate22_cross_tenant_admission_read_is_not_found_and_does_not_leak'],
+ '/tests/e2e/test_hie_external_integration_e2e.py': ['test_hie_external_integration_e2e'],
+ '/tests/e2e/test_hie_failure_matrix.py': ['test_hie_failure_matrix_persists_failure_semantics',
+                                           'test_hie_failure_recovery_creates_one_submission_per_attempt'],
+ '/tests/e2e/test_inactive_patient_policy_routes_e2e.py': ['test_inactive_patient_cannot_create_appointment_via_api',
+                                                           'test_inactive_patient_cannot_start_consultation_via_api',
+                                                           'test_inactive_patient_cannot_create_lab_order_via_api',
+                                                           'test_inactive_patient_cannot_create_prescription_via_api',
+                                                           'test_inactive_patient_profile_remains_readable_via_api',
+                                                           'test_inactive_patient_appointment_history_remains_readable_via_api',
+                                                           'test_inactive_patient_consultation_history_remains_readable_via_api',
+                                                           'test_inactive_patient_lab_history_remains_readable_via_api',
+                                                           'test_inactive_patient_prescription_history_remains_readable_via_api'],
+ '/tests/e2e/test_patient_appointment_consultation.py': ['test_patient_appointment_consultation_e2e'],
+ '/tests/e2e/test_phase9_gate11_cross_domain_ai_failure_e2e.py': ['test_gate11_cross_domain_ai_failure_preserves_lab_and_hie_state'],
+ '/tests/e2e/test_phase9_gate11_cross_domain_billing_failure_e2e.py': ['test_gate11_cross_domain_billing_payment_failure_rolls_back_and_recovers'],
+ '/tests/e2e/test_phase9_gate11_cross_domain_failure_e2e.py': ['test_gate11_cross_domain_db_failure_rolls_back_pharmacy_and_recovers'],
+ '/tests/e2e/test_phase9_gate11_cross_domain_hie_failure_e2e.py': ['test_gate11_cross_domain_hie_failure_preserves_clinical_state'],
+ '/tests/e2e/test_phase9_gate11_cross_domain_notification_failure_e2e.py': ['test_gate11_cross_domain_notification_provider_failure_is_retryable'],
+ '/tests/e2e/test_phase9_gate11_cross_domain_unknown_outcome_e2e.py': ['test_gate11_cross_domain_unknown_outcome_replays_one_prescription'],
+ '/tests/e2e/test_phase9_gate12_slice1_remote_clinic_network_chaos_e2e.py': ['test_gate12_slice1_remote_clinic_unknown_outcome_reconciles_one_consultation'],
+ '/tests/e2e/test_phase9_gate12_slice2_pharmacy_network_chaos_e2e.py': ['test_gate12_slice2_pharmacy_network_unknown_outcome_reconciles_one_dispense'],
+ '/tests/e2e/test_phase9_gate12_slice3_payment_timeout_unknown_outcome_e2e.py': ['test_gate12_slice3_payment_timeout_unknown_outcome_reconciles_one_settlement'],
+ '/tests/e2e/test_reporting_file_storage_e2e.py': ['test_reporting_file_storage_e2e'],
+ '/tests/e2e/test_security_audit_cross_domain_e2e.py': ['test_security_audit_cross_domain_e2e'],
+ '/tests/e2e/test_stripe_payment_intent_unknown_outcome_recovery_e2e.py': ['test_stripe_payment_intent_unknown_outcome_recovers_one_settlement'],
+ '/tests/e2e/test_ward_ambulance_e2e.py': ['test_ward_ambulance_e2e']}
+
+
 def _gapb_legacy_auth_target(request):
     path = str(request.node.path).replace('\\', '/')
+    if any(path.endswith(tail) and request.node.name in names
+           for tail, names in (*_UR03_R02_BOUND_CASES.items(), *_UR03_R02C_BOUND_CASES.items(), *_UR03_R02D_BOUND_CASES.items(), *_UR03_R02E_BOUND_CASES.items(), *_UR03_R02H_BOUND_CASES.items())):
+        return True
     if any(path.endswith(tail) for tail in _GAPB_LEGACY_AUTH_MODULES):
         return True
     name = request.node.name.split('[', 1)[0]
     return any(
         path.endswith(tail) and name in names
-        for tail, names in (*_GAP05_BOUND_READ_CASES.items(), *_BB01_BOUND_ROUTE_CASES.items(), *_CHAT_F_BOUND_PAYROLL_CASES.items())
+        for tail, names in (*_GAP05_BOUND_READ_CASES.items(), *_BB01_BOUND_ROUTE_CASES.items(), *_CHAT_F_BOUND_PAYROLL_CASES.items(), *_UR03_R01_BOUND_CASES.items())
     )
 
 
@@ -429,8 +925,15 @@ def make_user(db, request):
 
 
 @pytest.fixture()
-def user(make_user, clinic):
+def user(make_user, clinic, request):
     from app.core.enums.role_enums import Role
+
+    # Worker delivery requires both real memberships and an active linked
+    # staff profile. Only the exact reviewed recipient cases use this actor.
+    if _ur03_r02e_exact(request, _UR03_R02E_DELIVERY_STAFF_CASES):
+        make_staff = request.getfixturevalue('make_staff')
+        return make_staff(clinic, role=Role.ADMIN,
+                          user_overrides={'email': 'admin@test.com'}).user
 
     return make_user(
         clinic,
@@ -651,7 +1154,11 @@ def make_staff(db, make_user):
 
 
 @pytest.fixture()
-def staff(make_staff, clinic):
+def staff(make_staff, clinic, request):
+    if _ur03_r02e_exact(request, _UR03_R02E_CLINICAL_STAFF_CASES):
+        from app.core.enums.role_enums import Role
+        role = Role.NURSE if request.node.name == 'test_nurse_cannot_finalize_consultation_route' else Role.DOCTOR
+        return make_staff(clinic, role=role)
     return make_staff(clinic)
 
 

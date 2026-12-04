@@ -71,7 +71,6 @@ def test_revision_roundtrip_and_retained_guard(app,db,trip_context):
 @pytest.mark.parametrize("terminal_action", ["cancel", "reassign"])
 def test_native_loopback_audio_and_autonomous_trip_cancellation(app,db,client,trip_context,terminal_action):
     from contextlib import ExitStack
-    from app.modules.ambulance.services import ambulance_service
     from app.modules.chat.models.media_attendance_model import MediaAttendance
     from app.modules.chat.services.media_runtime_service import Runtime,EngineRejected
     from app.tests.modules.chat.test_chat_media_gateway import executable,connect,eventually,send,verify_received
@@ -88,11 +87,14 @@ def test_native_loopback_audio_and_autonomous_trip_cancellation(app,db,client,tr
         send(cb,b);verify_received(ca,a["tracks"],b["slot"],video=False)
         db.session.commit()
         if terminal_action == "cancel":
-            ambulance_service.cancel_trip(tid,"Synthetic cancellation")
+            response = client.post(f"/api/v1/ambulance/trips/{tid}/cancel",
+                                   headers=hs["dispatcher"],
+                                   json={"reason": "Synthetic cancellation"})
+            data(response)
         else:
             version=db.session.get(AmbulanceCallRoom,tid).team_version
-            calls.assign_team(cid,tid,ids["dispatcher"][1],er_staff_id=ids["outsider"][0],
-                              dispatcher_staff_id=ids["dispatcher"][0],expected_team_version=version)
+            data(assign(client,c,er_staff_id=ids["outsider"][0],
+                        expected_team_version=version))
         db.session.commit()
         def settled():
             if not media.lock.acquire(timeout=0.1):

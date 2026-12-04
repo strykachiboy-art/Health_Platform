@@ -72,7 +72,7 @@ Map<String, String> _staff() => <String, String>{
 
 void main() {
   test('WD09C-F action matrix includes all 15 roles without escalation', () {
-    expect(Wd09cfAction.values, hasLength(19));
+    expect(Wd09cfAction.values, hasLength(20));
     const roles = <String>{
       'super_admin',
       'admin',
@@ -132,6 +132,7 @@ void main() {
         'staff_id': '5',
         'pay_period_start': '2026-02-30',
         'pay_period_end': '2026-03-02',
+        'currency': 'NGN',
         'base_salary': '100',
       }),
       throwsFormatException,
@@ -443,6 +444,7 @@ void main() {
             'staff_id': '8',
             'pay_period_start': '2026-11-01',
             'pay_period_end': '2026-11-30',
+            'currency': 'NGN',
             'base_salary': '500',
           },
         ),
@@ -455,6 +457,7 @@ void main() {
             'staff_id': '8',
             'pay_period_start': '2026-11-01',
             'pay_period_end': '2026-11-30',
+            'currency': 'NGN',
             'base_salary': '500',
           },
         ),

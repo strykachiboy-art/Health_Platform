@@ -50,7 +50,7 @@ def test_inactive_patient_cannot_start_consultation_via_api(
     make_authenticated_staff,
     make_patient,
 ):
-    staff, headers = make_authenticated_staff(clinic, Role.ADMIN)
+    staff, headers = make_authenticated_staff(clinic, Role.DOCTOR)
     patient = make_patient(clinic, is_active=False)
 
     response = client.post(

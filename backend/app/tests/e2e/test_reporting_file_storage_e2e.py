@@ -250,13 +250,13 @@ def test_reporting_file_storage_e2e(
         headers=second_admin_headers,
     )
 
-    assert foreign_get_response.status_code == 422
+    assert foreign_get_response.status_code == 404
 
     foreign_get_body = foreign_get_response.get_json()
 
     assert foreign_get_body["success"] is False
     assert foreign_get_body["error"] == (
-        "Unauthorized clinic access"
+        "Report not found"
     )
 
     # ================================================================

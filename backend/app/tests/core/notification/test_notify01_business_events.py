@@ -111,7 +111,8 @@ def test_ambulance_assignment_call_and_cancel(client,db,trip_context):
     assert len(team)==4 and {n.user_id for n in team}==expected
     s=data(start(client,trip_context));assert s==data(start(client,trip_context))
     assert [n.user_id for n in rows(db,cid,'chat_live_session') if n.reference_id==s['id']]==[ids['er'][1]]
-    ambulance.cancel_trip(tid,'Synthetic cancellation')
+    data(client.post(f'/api/v1/ambulance/trips/{tid}/cancel', headers=hs['dispatcher'],
+        json={'reason':'Synthetic cancellation'}))
     check(db,cid,'ambulance_cancelled',expected)
 
 

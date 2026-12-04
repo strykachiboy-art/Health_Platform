@@ -91,13 +91,43 @@ def test_protected_request_fails_closed_when_redis_times_out(
     assert response.status_code == 401
 
 
+
+def _r02g_bound_headers(user, clinic):
+    from app.extensions import db
+    from app.modules.clinic.models.organization_model import TenantMembership, ClinicMembership
+    from app.core.auth.user.services.user_service import issue_auth_tokens
+
+    assert user.clinic_id == clinic.id and user.is_active
+    tenant = db.session.execute(db.select(TenantMembership).where(
+        TenantMembership.user_id == user.id,
+        TenantMembership.organization_id == clinic.organization_id,
+    )).scalar_one_or_none()
+    if tenant is None:
+        db.session.add(TenantMembership(user_id=user.id, organization_id=clinic.organization_id,
+            role="member", status="active", is_active=True))
+        db.session.flush()
+    membership = db.session.execute(db.select(ClinicMembership).where(
+        ClinicMembership.user_id == user.id, ClinicMembership.clinic_id == clinic.id,
+    )).scalar_one_or_none()
+    if membership is None:
+        db.session.add(ClinicMembership(user_id=user.id, organization_id=clinic.organization_id,
+            clinic_id=clinic.id, role=user.role.value, is_active=True))
+        db.session.flush()
+    pair = issue_auth_tokens(user, clinic_context_id=clinic.id)
+    assert pair["clinic_context_id"] == clinic.id
+    assert pair["tenant_id"] == str(clinic.organization_id)
+    return {"Authorization": "Bearer " + pair["access_token"]}
+
+
 def test_authorization_recovers_after_redis_restores(
     client,
-    user,
-    auth_headers_for,
+    clinic,
+    make_staff,
     monkeypatch,
 ):
-    headers = auth_headers_for(user)
+    from app.core.enums.role_enums import Role
+    staff = make_staff(clinic, role=Role.ADMIN)
+    headers = _r02g_bound_headers(staff.user, clinic)
 
     monkeypatch.setattr(
         extensions,
