@@ -84,6 +84,9 @@ class Config:
         "GOOGLE_CLIENT_SECRET"
     )
 
+    GOOGLE_WINDOWS_CLIENT_ID = os.environ.get("GOOGLE_WINDOWS_CLIENT_ID", "")
+    GOOGLE_WINDOWS_CLIENT_SECRET = os.environ.get("GOOGLE_WINDOWS_CLIENT_SECRET", "")
+
     GOOGLE_REDIRECT_URI = os.environ.get(
         "GOOGLE_REDIRECT_URI",
         "http://localhost:5000/api/v1/auth/google/callback",
