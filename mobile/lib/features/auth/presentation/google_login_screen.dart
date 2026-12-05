@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' as platform show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
@@ -326,6 +328,10 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
             const bool.fromEnvironment('WD01_AUTH_DIAGNOSTICS') &&
                 widget.enableDesktopGoogleSignIn
             ? 'WD01 sign-in diagnostic: $wd01Diagnostic.'
+            : error is ApiException && error.statusCode == 409
+            ? 'An account already exists or its Google identity differs. Sign in with the existing method, then link Google in Profile and clinic.'
+            : error is ApiException && error.statusCode == 429
+            ? 'Too many sign-in attempts. Wait before trying again.'
             : 'Google sign-in could not be completed. '
                   'Check your connection or configuration and try again.';
       });
@@ -393,14 +399,20 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
         _errorMessage = null;
         _statusMessage = 'Verify your authenticator to continue.';
       });
-    } catch (_) {
+    } catch (error) {
       final restored = await _restoreOrRequireRecovery();
       _applyNavigationState(restored);
       if (!mounted) return;
       setState(() {
         _sessionState = restored;
         _busy = false;
-        _errorMessage = 'Email sign-in could not be completed. Check your credentials or connection.';
+        _errorMessage = error is ApiException ? switch(error.statusCode) {
+          401 => 'Email or password not accepted. Check your credentials.',
+          429 => 'Too many sign-in attempts. Wait before trying again.',
+          _ => error.kind == ApiFailureKind.connection || error.kind == ApiFailureKind.timeout
+            ? 'Connection could not be verified. Check the configured HTTPS endpoint and certificate.'
+            : 'Email sign-in could not be completed. Check your credentials or connection.',
+        } : 'Email sign-in could not be completed. Check your credentials or connection.';
       });
     } finally {
       if (mounted) _passwordController.clear();
@@ -695,6 +707,9 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
             const SizedBox(height: 12),
           ],
         ],
+        if (!platform.kIsWeb && platform.defaultTargetPlatform == platform.TargetPlatform.windows &&
+            !widget.enableDesktopGoogleSignIn)
+          const Text('Google sign-in is not configured in this Windows build.'),
         if (widget.enableNativeGoogleSignIn || widget.enableDesktopGoogleSignIn)
           SizedBox(
             width: double.infinity,
@@ -739,6 +754,10 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
             label: const Text('Open home'),
           ),
         ),
+        if (const bool.fromEnvironment('CSP_WIN09_ACCOUNT_ENABLED') &&
+            session.role.toUpperCase() == 'PATIENT')
+          OutlinedButton.icon(onPressed: _busy ? null : () => context.push<void>('/account'),
+            icon: const Icon(Icons.person_outline), label: const Text('Profile and patient enrollment')),
         const SizedBox(height: 12),
         if (const {
           'ADMIN',

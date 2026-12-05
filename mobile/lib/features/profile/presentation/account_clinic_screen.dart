@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../data/win09_account_remote.dart';
+import 'win09_account_panel.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
@@ -241,6 +243,8 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
   Widget build(BuildContext context) {
     final session = _session;
     final superAdmin = session?.role.trim().toUpperCase() == 'SUPER_ADMIN';
+    final win09 = win09AccountEnabled && session != null && !superAdmin
+        ? widget.profileDataSource.win09Account(session) : null;
     return Scaffold(
       appBar: AppBar(title: const Text('Profile and clinic')),
       body: _loading
@@ -285,6 +289,9 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
                       label: const Text('Copy clinical Patient ID'),
                     ),
                 ],
+                if (win09 != null && !_changing)
+                  Win09AccountPanel(remote: win09, actor: session,
+                      signOut: widget.signOutCoordinator),
                 const SizedBox(height: 16),
                 OutlinedButton.icon(
                   key: const ValueKey('p24f-account-security'),

@@ -17,6 +17,7 @@ import 'package:clinic_system_pro/features/chat/data/models/clinic_chat_read_mod
 import '../data/chat_f_scoped_client.dart';
 import 'chat_f_memory_camera.dart';
 import 'chat_f_screen_protection.dart';
+import 'win09_docx_preview.dart';
 
 const bool clinicChatMediaBuildEnabled = bool.fromEnvironment(
   'CLINIC_CHAT_MEDIA_ENABLED',
@@ -210,8 +211,10 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer>
     try {
       final caps = await widget.source.capabilities(widget.conversationId);
       if (!mounted || generation != _generation || !widget.enabled) return false;
-      if (kind == 'audio' ? caps.voice : caps.document) return true;
-      setState(() => _notice = kind == 'audio'
+      if (kind == 'image' ? caps.gallery : kind == 'audio' ? caps.voice : caps.document) return true;
+      setState(() => _notice = kind == 'image'
+          ? 'Image import is not authorized for this conversation.'
+          : kind == 'audio'
           ? 'Voice notes are not enabled for this conversation.'
           : 'Documents are not enabled for this conversation.');
     } on ApiException catch (error) {
@@ -224,6 +227,46 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer>
       }
     }
     return false;
+  }
+
+  Future<void> _gallery() async {
+    if (!_canUse || !widget.source.imageImportEnabled || _recordingNow) return;
+    final generation = _generation;
+    setState(() { _busy = true; _notice = null; });
+    Uint8List? bytes;
+    try {
+      if (!await _configured('image', generation) ||
+          !await ChatFScreenProtection.verified() || !mounted || generation != _generation) {
+        return;
+      }
+      final file = await FilePicker.pickFile(type: FileType.custom,
+          allowedExtensions: ['jpg','jpeg','png']);
+      if (file == null || !mounted || generation != _generation) return;
+      final length = await file.length();
+      if (!mounted || generation != _generation) return;
+      if (length == null || length <= 0 || length > 8 * 1024 * 1024) {
+        setState(() => _notice = 'Choose a JPEG or PNG up to 8 MB.');
+        return;
+      }
+      final name = file.name.toLowerCase();
+      final mime = name.endsWith('.png') ? 'image/png' :
+          (name.endsWith('.jpg') || name.endsWith('.jpeg') ? 'image/jpeg' : null);
+      if (mime == null) return;
+      bytes = await file.readAsBytes();
+      if (!mounted || generation != _generation || !await ChatFScreenProtection.verified() ||
+          !mounted || generation != _generation) {
+        return;
+      }
+      final selected = bytes;
+      bytes = null;
+      setState(() => _busy = false);
+      _select(ClinicChatMediaSelection(kind:'image',name:'clinical-image.${mime == 'image/png' ? 'png' : 'jpg'}',mime:mime,bytes:selected),generation);
+    } on Object {
+      if (mounted && generation == _generation) setState(() => _notice = 'Protected image selection unavailable.');
+    } finally {
+      _wipe(bytes);
+      if (mounted && generation == _generation) setState(() => _busy = false);
+    }
   }
 
   Future<void> _document() async {
@@ -399,7 +442,9 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer>
       _notice = null;
     });
     try {
-      if (!await _configured(item.kind, generation) || !mounted || generation != _generation) {
+      if (!await _configured(item.kind, generation) ||
+          (item.kind == 'image' && !await ChatFScreenProtection.verified()) ||
+          !mounted || generation != _generation) {
         if (mounted && generation == _generation) setState(() => _busy = false);
         return;
       }
@@ -476,9 +521,11 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer>
             ),
             IconButton(
               key: const ValueKey('chat-f-gallery'),
-              tooltip:
-                  'Gallery image import disabled by protected capture policy',
-              onPressed: null,
+              tooltip: widget.source.imageImportEnabled
+                  ? 'Import authorized staff image (JPEG or PNG)'
+                  : 'Gallery image import disabled by protected capture policy',
+              onPressed: _canUse && !_recordingNow && widget.source.imageImportEnabled
+                  ? _gallery : null,
               icon: const Icon(Icons.photo_library_outlined),
             ),
             IconButton(
@@ -579,6 +626,7 @@ class _ClinicChatMediaAttachmentTileState
   AudioPlayer? _player;
   Uint8List? _bytes;
   Uint8List? _pdfPage;
+  String? _docxText;
   int _pdfIndex = 0;
   bool _nativeVoice = false;
   static const _voiceChannel = MethodChannel('clinic_system_pro/protected_media');
@@ -668,6 +716,7 @@ class _ClinicChatMediaAttachmentTileState
     _generation++;
     unawaited(_stopVoice());
     _wipePdfPage();
+    _docxText = null;
     unawaited(_player?.dispose());
     _player = null;
     final oldBytes = _bytes;
@@ -744,6 +793,7 @@ class _ClinicChatMediaAttachmentTileState
       await _stopVoice();
       if (!mounted || generation != _generation) { data.fillRange(0, data.length, 0); return; }
       _wipePdfPage();
+      _docxText = null;
       final oldBytes = _bytes;
       if (oldBytes != null) {
         unawaited(MemoryImage(oldBytes).evict());
@@ -770,10 +820,17 @@ class _ClinicChatMediaAttachmentTileState
       } else if (widget.attachment.mimeType == 'application/pdf') {
         await _renderPdfPage(0, generation);
       } else if (widget.attachment.mimeType.contains('wordprocessingml')) {
-        // No external viewer or unprotected temporary clinical file.
-        _bytes?.fillRange(0, _bytes!.length, 0);
+        // Only extract bounded text. No active Office content or external viewer.
+        final text = previewWin09Docx(data);
+        final protected = await ChatFScreenProtection.verified();
+        if (!mounted || generation != _generation || !protected) {
+          if (mounted && generation == _generation) setState(_clear);
+          return;
+        }
+        data.fillRange(0, data.length, 0);
         _bytes = null;
-        _notice = 'DOCX received securely. In-app DOCX rendering is not available yet.';
+        _docxText = text;
+        _notice = 'DOCX text preview only. Layout, images and other parts are omitted.';
       }
       if (mounted && generation == _generation) setState(() => _busy = false);
     } on ApiException catch (error) {
@@ -821,6 +878,13 @@ class _ClinicChatMediaAttachmentTileState
           icon: const Icon(Icons.stop_circle_outlined),
           label: const Text('Stop playback'),
         ),
+      if (_docxText != null) ...[
+        const Text('Document text preview · not the original formatted document'),
+        ConstrainedBox(constraints: const BoxConstraints(maxHeight: 360, maxWidth: 540),
+          child: SingleChildScrollView(child: Padding(padding: const EdgeInsets.all(12),
+            child: Text(_docxText!, style: Theme.of(context).textTheme.bodyMedium)))),
+        TextButton(onPressed: _busy ? null : () => setState(_clear), child: const Text('Close document')),
+      ],
       if (_pdfPage != null) ...[
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 540, maxHeight: 420),

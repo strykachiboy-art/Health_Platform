@@ -1,6 +1,7 @@
 // ignore_for_file: prefer_initializing_formals
 
 import 'package:clinic_system_pro/core/models/clinic_hours_status.dart';
+import 'win09_account_remote.dart';
 import 'package:clinic_system_pro/core/networking/api_client.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
@@ -123,6 +124,11 @@ class ProfileRemoteDataSource {
   final ApiClient _apiClient;
   final Future<AuthSessionState> Function() loadSession;
   final SessionNavigationGuard? sessionNavigationGuard;
+
+  Win09AccountRemote? win09Account(AuthTokenResponse actor) {
+    final guard = sessionNavigationGuard;
+    return guard == null ? null : Win09AccountRemote(_apiClient, loadSession, guard, expectedActor: actor);
+  }
 
   Future<AuthenticatedProfile> fetchMyProfile() async {
     final guard = sessionNavigationGuard;

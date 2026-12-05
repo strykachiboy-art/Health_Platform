@@ -60,16 +60,17 @@ bool FlutterWindow::OnCreate() {
           return uint32_t(b[0]) | (uint32_t(b[1]) << 8) |
                  (uint32_t(b[2]) << 16) | (uint32_t(b[3]) << 24);
         };
-        if (!protected_window || !bytes || bytes->size() < 44 || bytes->size() > 5 * 1024 * 1024 + 44 ||
+        const uint32_t size32 = static_cast<uint32_t>(bytes->size());
+        if (!protected_window || !bytes || size32 < 44U || size32 > (5U * 1024U * 1024U + 44U) ||
             std::memcmp(bytes->data(), "RIFF", 4) != 0 ||
             std::memcmp(bytes->data()+8, "WAVEfmt ", 8) != 0 ||
-            u32(bytes->data()+4) != bytes->size()-8 || u32(bytes->data()+16) != 16 ||
-            (u32(bytes->data()+20) != 0x00010001 && u32(bytes->data()+20) != 0x00020001) ||
-            u32(bytes->data()+24) < 8000 || u32(bytes->data()+24) > 48000 ||
-            u32(bytes->data()+32) != (u32(bytes->data()+20) == 0x00010001 ? 0x00100002 : 0x00100004) ||
-            u32(bytes->data()+28) != u32(bytes->data()+24) * (u32(bytes->data()+20) == 0x00010001 ? 2 : 4) ||
+            u32(bytes->data()+4) != (size32 - 8U) || u32(bytes->data()+16) != 16U ||
+            (u32(bytes->data()+20) != 0x00010001U && u32(bytes->data()+20) != 0x00020001U) ||
+            u32(bytes->data()+24) < 8000U || u32(bytes->data()+24) > 48000U ||
+            u32(bytes->data()+32) != (u32(bytes->data()+20) == 0x00010001U ? 0x00100002U : 0x00100004U) ||
+            u32(bytes->data()+28) != u32(bytes->data()+24) * (u32(bytes->data()+20) == 0x00010001U ? 2U : 4U) ||
             std::memcmp(bytes->data()+36, "data", 4) != 0 ||
-            u32(bytes->data()+40) != bytes->size()-44 || (bytes->size()-44)%2 != 0) {
+            u32(bytes->data()+40) != (size32 - 44U) || (size32 - 44U) % 2U != 0U) {
           result->Success(flutter::EncodableValue(false)); return;
         }
         voice_bytes_ = *bytes;

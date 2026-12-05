@@ -40,6 +40,7 @@ class ClinicChatMediaRemoteDataSource {
     required this.read,
     this._client,
     this.timeout = const Duration(seconds: 40),
+    this.imageImportEnabled = const bool.fromEnvironment('CSP_WIN09_CHAT_IMAGE_IMPORT'),
   });
 
   final ClinicChatReadRemoteDataSource read;
@@ -49,6 +50,7 @@ class ClinicChatMediaRemoteDataSource {
   Future<http.StreamedResponse> _send(http.BaseRequest request) =>
       _client?.send(request) ?? read.apiClient.sendScopedMediaRequest(request);
   final Duration timeout;
+  final bool imageImportEnabled;
   bool _outcomeUnconfirmed = false;
 
   bool get outcomeUnconfirmed => _outcomeUnconfirmed;
@@ -90,7 +92,7 @@ class ClinicChatMediaRemoteDataSource {
       a.refreshToken == b.refreshToken;
 
   /// Server-owned configuration. A configured provider is not a health claim.
-  Future<({bool document, bool voice, bool readAttachment})> capabilities(int conversationId) async {
+  Future<({bool document, bool voice, bool readAttachment, bool gallery})> capabilities(int conversationId) async {
     if (conversationId <= 0) throw const FormatException('Invalid conversation.');
     final revision = read.sessionNavigationGuard.revision;
     final before = await _session(revision);
@@ -133,7 +135,8 @@ class ClinicChatMediaRemoteDataSource {
     }
     return (document: data['document_upload_configured'] as bool,
         voice: data['voice_upload_configured'] as bool,
-        readAttachment: data['attachment_read_configured'] as bool);
+        readAttachment: data['attachment_read_configured'] as bool,
+        gallery: imageImportEnabled && data['gallery_import_allowed'] == true);
   }
 
   static void validate(ClinicChatMediaSelection item) {
@@ -184,9 +187,14 @@ class ClinicChatMediaRemoteDataSource {
       throw const ClinicChatSessionUnavailable();
     }
     if (selection.kind == 'image') {
-      throw const FormatException(
-        'Images require protected camera authorization.',
-      );
+      if (!imageImportEnabled || selection.bytes.length > 8 * 1024 * 1024 ||
+          !const {'image/jpeg','image/png'}.contains(selection.mime) ||
+          current.patientId != null ||
+          !const {ClinicChatKind.direct,ClinicChatKind.group}.contains(current.kind) ||
+          !(await capabilities(conversationId)).gallery ||
+          !_same(before, await _session(revision))) {
+        throw const FormatException('Images require authorized staff image import or protected capture.');
+      }
     }
     final path = 'api/v1/chat/conversations/$conversationId/media';
     final uri = read.apiClient.config.endpoint(path);
@@ -293,11 +301,13 @@ class ClinicChatMediaRemoteDataSource {
           canonical.clinicId != before.clinicContextId ||
           canonical.senderId != before.userId ||
           returned.senderId != before.userId ||
-          canonical.kind != (selection.kind == 'audio' ? ClinicMessageKind.audio : ClinicMessageKind.file) ||
+          canonical.kind != (selection.kind == 'audio' ? ClinicMessageKind.audio :
+              selection.kind == 'image' ? ClinicMessageKind.image : ClinicMessageKind.file) ||
           canonical.kind != returned.kind ||
           returned.attachments.length != 1 ||
           canonical.attachments.single.id != returned.attachments.single.id ||
-          canonical.attachments.single.mimeType != selection.mime) {
+          canonical.attachments.single.mimeType != (selection.kind == 'image' ? 'image/png' : selection.mime) ||
+          returned.attachments.single.mimeType != canonical.attachments.single.mimeType) {
         throw const ClinicChatSessionUnavailable();
       }
       return canonical;

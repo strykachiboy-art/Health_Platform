@@ -87,6 +87,37 @@ class ApiClient {
     return _client.send(request);
   }
 
+  /// Exact WIN09 private account endpoints; borrow the pinned client without
+  /// permitting redirects or arbitrary bearer-token destinations.
+  Future<http.StreamedResponse> sendScopedWin09AccountRequest(http.Request request) async {
+    final uri = request.url;
+    final secure = uri.scheme == 'https' || (uri.scheme == 'http' &&
+        const ['127.0.0.1','localhost','::1'].contains(uri.host));
+    final path = uri.path;
+    final method = request.method;
+    final mime = request.headers['Content-Type'];
+    final read = method == 'GET' && const {
+      '/api/v1/profile/me/avatar-status', '/api/v1/profile/me/avatar',
+      '/api/v1/profile/me/patient-enrollment',
+    }.contains(path) && request.bodyBytes.isEmpty;
+    final delete = method == 'DELETE' && path == '/api/v1/profile/me/avatar' && request.bodyBytes.isEmpty;
+    final upload = method == 'POST' && path == '/api/v1/profile/me/avatar' &&
+        const {'image/jpeg','image/png'}.contains(mime) &&
+        request.bodyBytes.isNotEmpty && request.bodyBytes.length <= 5 * 1024 * 1024;
+    final json = method == 'POST' && (const {
+      '/api/v1/profile/me/patient-enrollment/challenge', '/api/v1/auth/google/desktop/link',
+    }.contains(path) || RegExp(r'^/api/v1/patients/[1-9][0-9]*/account-link$').hasMatch(path)) &&
+        mime?.split(';').first == 'application/json' && request.bodyBytes.isNotEmpty && request.bodyBytes.length <= 32768;
+    final bearer = request.headers['Authorization'] ?? '';
+    if (!secure || uri.origin != config.baseUri.origin || uri.userInfo.isNotEmpty ||
+        uri.hasQuery || uri.hasFragment || request.followRedirects ||
+        !bearer.startsWith('Bearer ') || bearer.length <= 7 ||
+        request.headers['Cache-Control'] != 'no-store' || !(read || delete || upload || json)) {
+      throw StateError('Invalid private account request.');
+    }
+    return _client.send(request);
+  }
+
   /// Synchronously notifies the app when a bearer-authenticated request
   /// receives HTTP 401. The callback must start cleanup without waiting
   /// for the request or its replay worker to finish.
