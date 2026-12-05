@@ -179,6 +179,23 @@ class _Harness {
 }
 
 void main() {
+  test('confirmed REST write refreshes canonical history without reconnect', () async {
+    final h = _Harness();
+    addTearDown(h.close);
+    final socket = await h.connect();
+    final before = h.reads;
+    h.text = 'Confirmed on server';
+    await h.controller.refreshVerifiedHistory();
+    expect(h.controller.state, ClinicChatRealtimeState.ready);
+    expect(h.controller.messages!.items.single.content, 'Confirmed on server');
+    expect(h.reads, before + 1);
+    expect(h.sockets, hasLength(1));
+    expect(socket.disposed, isFalse);
+    h.guard.invalidate();
+    expect(h.controller.messages, isNull);
+    expect(socket.disposed, isTrue);
+  });
+
   test('handshake joins then REST read supplies all clinical text', () async {
     final h = _Harness();
     addTearDown(h.close);

@@ -55,6 +55,38 @@ class ApiClient {
     return _client.send(request);
   }
 
+  /// Borrow the configured API transport for private media. This supports
+  /// multipart without creating a second TLS client or exposing its ownership.
+  Future<http.StreamedResponse> sendScopedMediaRequest(
+    http.BaseRequest request,
+  ) async {
+    final uri = request.url;
+    final secure = uri.scheme == 'https' ||
+        (uri.scheme == 'http' &&
+            const ['127.0.0.1', 'localhost', '::1'].contains(uri.host));
+    final upload = request is http.MultipartRequest &&
+        request.method == 'POST' &&
+        RegExp(r'^/api/v1/chat/conversations/[1-9][0-9]*/media$')
+            .hasMatch(uri.path);
+    final download = request is http.Request &&
+        request.method == 'GET' &&
+        RegExp(r'^/api/v1/chat/messages/[1-9][0-9]*/attachments/[1-9][0-9]*$')
+            .hasMatch(uri.path);
+    final authorization = request.headers['Authorization'] ?? '';
+    final capabilities = request is http.Request &&
+        request.method == 'GET' &&
+        RegExp(r'^/api/v1/chat/conversations/[1-9][0-9]*/media-capabilities$')
+            .hasMatch(uri.path);
+    if (!secure || uri.origin != config.baseUri.origin ||
+        uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment ||
+        !(upload || download || capabilities) || request.followRedirects ||
+        !authorization.startsWith('Bearer ') || authorization.length <= 7 ||
+        request.headers['Cache-Control'] != 'no-store') {
+      throw StateError('Invalid scoped media request.');
+    }
+    return _client.send(request);
+  }
+
   /// Synchronously notifies the app when a bearer-authenticated request
   /// receives HTTP 401. The callback must start cleanup without waiting
   /// for the request or its replay worker to finish.

@@ -113,8 +113,8 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
         _page = result;
         _appliedSearch = search;
         _loading = false;
-        if (result.items.isNotEmpty && _selectedConversationId == null) {
-          _selectedConversationId = result.items.first.id;
+        if (!result.items.any((item) => item.id == _selectedConversationId)) {
+          _selectedConversationId = null;
         }
       });
     } on Object {
@@ -231,7 +231,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
                   )
                 : null,
             icon: const Icon(Icons.add_comment_outlined),
-            label: const Text('Initiate new conversation / collaboration'),
+            label: const Text('New conversation'),
           ),
           const SizedBox(height: 12),
         ],
@@ -246,8 +246,10 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
           key: const ValueKey('chat-b-search-field'),
           controller: _search,
           maxLength: 200,
+          onSubmitted: (_) { if (!_loading) unawaited(_load(search: _search.text.trim())); },
           decoration: InputDecoration(
             labelText: 'Search conversations',
+            counterText: '',
             prefixIcon: const Icon(Icons.search, size: 20),
             isDense: true,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
@@ -347,7 +349,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Secure end-to-end healthcare collaboration workspace',
+              'Clinic-authorized messaging and collaboration',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey),
             ),
           ],
@@ -369,7 +371,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
     final page = _page;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Clinic messages'),
+        title: const Text('Clinic Connect'),
         actions: [
           if (chatFStaged)
             IconButton(
@@ -408,7 +410,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
                 return Row(
                   children: [
                     SizedBox(
-                      width: 350,
+                      width: constraints.maxWidth < 980 ? 278 : 320,
                       child: Container(
                         decoration: BoxDecoration(
                           border: Border(

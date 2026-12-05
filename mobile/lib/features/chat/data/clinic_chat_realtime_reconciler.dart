@@ -48,6 +48,7 @@ class ClinicChatRealtimeReconciler extends ChangeNotifier {
   bool _disposed = false;
   bool _syncing = false;
   bool _needsSync = false;
+  int _requestedPage = 1;
   final Set<int> _seenEventIds = <int>{};
 
   ClinicChatRealtimeState get state => _state;
@@ -75,6 +76,7 @@ class ClinicChatRealtimeReconciler extends ChangeNotifier {
     _revision = null;
     _syncing = false;
     _needsSync = false;
+    _requestedPage = 1;
     _messages = null;
     _conversation = null;
     _seenEventIds.clear();
@@ -258,7 +260,7 @@ class ClinicChatRealtimeReconciler extends ChangeNotifier {
         await _checkSession(epoch);
         final approved = await read.getConversation(conversationId);
         if (!_active(epoch)) return;
-        final page = await read.listMessages(conversationId: conversationId);
+        final page = await read.listMessages(conversationId: conversationId, page: _requestedPage);
         if (!_active(epoch)) return;
         await _checkSession(epoch);
         if (approved.id != conversationId ||
@@ -279,6 +281,19 @@ class ClinicChatRealtimeReconciler extends ChangeNotifier {
     } finally {
       if (_epoch == epoch) _syncing = false;
     }
+  }
+
+  /// Re-read canonical history without disposing the joined socket.
+  /// An actual disconnect/session revision still drops the entire snapshot.
+  Future<void> refreshVerifiedHistory({int page = 1}) async {
+    if (_disposed || !(_state == ClinicChatRealtimeState.ready ||
+        _state == ClinicChatRealtimeState.syncing) || !_active(_epoch)) {
+      return;
+    }
+    if (page < 1) throw ArgumentError.value(page, 'page');
+    _requestedPage = page;
+    _needsSync = true;
+    await _sync(_epoch);
   }
 
   /// Hides all formerly loaded messages immediately. A further start() is

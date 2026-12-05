@@ -3,6 +3,10 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' as platform show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/services.dart';
+import 'package:printing/printing.dart';
+import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:record/record.dart';
 import 'package:uuid/uuid.dart';
@@ -16,7 +20,7 @@ import 'chat_f_screen_protection.dart';
 
 const bool clinicChatMediaBuildEnabled = bool.fromEnvironment(
   'CLINIC_CHAT_MEDIA_ENABLED',
-  defaultValue: true,
+  defaultValue: false,
 );
 
 class ClinicChatMediaComposer extends StatefulWidget {
@@ -40,12 +44,13 @@ class ClinicChatMediaComposer extends StatefulWidget {
       _ClinicChatMediaComposerState();
 }
 
-class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer> {
+class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer>
+    with WidgetsBindingObserver {
   ClinicChatMediaSelection? _selection;
   AudioRecorder? _recorder;
   StreamSubscription<Uint8List>? _chunks;
   Timer? _recordLimit;
-  BytesBuilder _recording = BytesBuilder(copy: false);
+  BytesBuilder _recording = BytesBuilder(copy: true);
   bool _busy = false;
   bool _recordingNow = false;
   bool _locked = false;
@@ -55,6 +60,7 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.source.read.sessionNavigationGuard.addListener(_onSessionChanged);
   }
 
@@ -71,7 +77,8 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer> {
       widget.source.read.sessionNavigationGuard.addListener(_onSessionChanged);
       _clear();
     }
-    if (oldWidget.conversationId != widget.conversationId ||
+    if (!identical(oldWidget.source, widget.source) ||
+        oldWidget.conversationId != widget.conversationId ||
         oldWidget.enabled != widget.enabled) {
       _clear();
     }
@@ -91,7 +98,8 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer> {
     _recordingNow = false;
     _wipe(_selection?.bytes);
     _selection = null;
-    _recording = BytesBuilder(copy: false);
+    _wipe(_recording.takeBytes());
+    _recording = BytesBuilder(copy: true);
     _notice = null;
     _busy = false;
   }
@@ -102,7 +110,16 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (mounted && (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached)) {
+      setState(_clear);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.source.read.sessionNavigationGuard.removeListener(_onSessionChanged);
     _clear();
     final recorder = _recorder;
@@ -189,16 +206,46 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer> {
     }
   }
 
+  Future<bool> _configured(String kind, int generation) async {
+    try {
+      final caps = await widget.source.capabilities(widget.conversationId);
+      if (!mounted || generation != _generation || !widget.enabled) return false;
+      if (kind == 'audio' ? caps.voice : caps.document) return true;
+      setState(() => _notice = kind == 'audio'
+          ? 'Voice notes are not enabled for this conversation.'
+          : 'Documents are not enabled for this conversation.');
+    } on ApiException catch (error) {
+      if (mounted && generation == _generation) {
+        setState(() => _notice = 'Media capability check failed (HTTP ${error.statusCode ?? "unknown"}).');
+      }
+    } on Object {
+      if (mounted && generation == _generation) {
+        setState(() => _notice = 'Media configuration could not be verified.');
+      }
+    }
+    return false;
+  }
+
   Future<void> _document() async {
     if (!_canUse) return;
     final generation = _generation;
+    setState(() { _busy = true; _notice = null; });
     try {
+      if (!await _configured('document', generation)) return;
       final file = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: ['pdf', 'docx'],
       );
-      if (file == null) return;
+      if (file == null || !mounted || generation != _generation) return;
+      final int? length = await file.length();
+      if (!mounted || generation != _generation) return;
+      if (length == null || length <= 0 || length > 25 * 1024 * 1024) {
+        setState(() => _notice = 'Document exceeds the supported size limit.');
+        return;
+      }
       final data = await file.readAsBytes();
+      if (!mounted || generation != _generation) { _wipe(data); return; }
+      setState(() => _busy = false);
       final lower = file.name.toLowerCase();
       final mime = lower.endsWith('.pdf')
           ? 'application/pdf'
@@ -222,44 +269,58 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer> {
       if (mounted && generation == _generation) {
         setState(() => _notice = 'Document selection unavailable.');
       }
+    } finally {
+      if (mounted && generation == _generation) setState(() => _busy = false);
     }
   }
 
   Future<void> _startRecording() async {
     if (!_canUse || _selection != null || _recordingNow) return;
+    final generation = _generation;
+    bool current() => mounted && generation == _generation &&
+        widget.enabled && widget.source.read.sessionNavigationGuard.canAccessProtectedRoutes;
+    setState(() { _busy = true; _notice = 'Opening microphone…'; });
+    AudioRecorder? recorder;
     try {
-      final recorder = _recorder ??= AudioRecorder();
+      if (!await _configured('audio', generation) || !current()) return;
+      recorder = _recorder ??= AudioRecorder();
       if (!await recorder.hasPermission()) {
-        if (mounted) setState(() => _notice = 'Microphone permission denied.');
+        if (current()) setState(() => _notice = 'Microphone permission denied.');
         return;
       }
-      _recording = BytesBuilder(copy: false);
-      final chunks = await recorder.startStream(
-        const RecordConfig(
-          encoder: AudioEncoder.pcm16bits,
-          sampleRate: 16000,
-          numChannels: 1,
-        ),
-      );
+      if (!current()) return;
+      _wipe(_recording.takeBytes());
+      _recording = BytesBuilder(copy: true);
+      final chunks = await recorder.startStream(const RecordConfig(
+        encoder: AudioEncoder.pcm16bits, sampleRate: 16000, numChannels: 1,
+      ));
+      if (!current()) { await recorder.cancel(); return; }
+      setState(() { _recordingNow = true; _notice = null; });
       _chunks = chunks.listen((part) {
-        _recording.add(part);
-        if (_recording.length > 5 * 1024 * 1024) {
+        if (!current() || !_recordingNow) return;
+        if (_recording.length + part.length > 4800000) {
           unawaited(_stopRecording());
+          return;
+        }
+        _recording.add(part);
+      }, onError: (Object error) {
+        if (current()) {
+          setState(() {
+            _clear();
+            _notice = 'Microphone stream interrupted. Record again.';
+          });
         }
       });
-      if (!mounted || !_canUse) {
-        await recorder.cancel();
-        return;
-      }
-      setState(() {
-        _recordingNow = true;
-        _notice = null;
-      });
       _recordLimit = Timer(const Duration(seconds: 150), () {
-        unawaited(_stopRecording());
+        if (current()) unawaited(_stopRecording());
       });
     } on Object {
-      if (mounted) setState(() => _notice = 'Voice recorder unavailable.');
+      if (recorder != null) {
+        try { await recorder.cancel(); } on Object { /* no content logged */ }
+      }
+      if (current()) setState(() { _recordingNow = false; _notice = 'Voice recorder unavailable.'; });
+    } finally {
+      if (current()) setState(() => _busy = false);
     }
   }
 
@@ -284,7 +345,10 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer> {
     header.setUint16(34, 16, Endian.little);
     four(36, 'data');
     header.setUint32(40, pcm.length, Endian.little);
-    return Uint8List.fromList([...header.buffer.asUint8List(), ...pcm]);
+    final wav = Uint8List(44 + pcm.length);
+    wav.setRange(0, 44, header.buffer.asUint8List());
+    wav.setRange(44, wav.length, pcm);
+    return wav;
   }
 
   Future<void> _stopRecording() async {
@@ -292,14 +356,16 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer> {
     final generation = _generation;
     _recordLimit?.cancel();
     _recordLimit = null;
-    setState(() => _recordingNow = false);
+    setState(() { _recordingNow = false; _busy = true; });
     try {
       await _recorder?.stop();
       await _chunks?.cancel();
       _chunks = null;
+      if (!mounted || generation != _generation) return;
       final raw = _recording.takeBytes();
-      _recording = BytesBuilder(copy: false);
-      if (raw.length < 3200 || raw.length > 5 * 1024 * 1024) {
+      _recording = BytesBuilder(copy: true);
+      setState(() => _busy = false);
+      if (raw.length < 3200 || raw.length > 4800000 || raw.length.isOdd) {
         _wipe(raw);
         if (mounted) {
           setState(() => _notice = 'Recording length not supported.');
@@ -318,8 +384,8 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer> {
         generation,
       );
     } on Object {
-      if (mounted) {
-        setState(() => _notice = 'Recording could not be completed.');
+      if (mounted && generation == _generation) {
+        setState(() { _busy = false; _notice = 'Recording could not be completed.'; });
       }
     }
   }
@@ -333,6 +399,10 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer> {
       _notice = null;
     });
     try {
+      if (!await _configured(item.kind, generation) || !mounted || generation != _generation) {
+        if (mounted && generation == _generation) setState(() => _busy = false);
+        return;
+      }
       await widget.source.upload(
         conversationId: widget.conversationId,
         selection: item,
@@ -356,12 +426,25 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer> {
         });
         widget.onOutcomeUnconfirmed();
       }
+    } on ApiException catch (error) {
+      if (mounted && generation == _generation) {
+        setState(() {
+          _busy = false;
+          _notice = switch (error.statusCode) {
+            401 => 'Session expired. Sign in again before sending.',
+            403 || 404 => 'Attachment access or clinic policy denied this upload.',
+            413 => 'Attachment exceeds the server size limit.',
+            422 || 400 => error.serverMessage ?? 'The server rejected this file or its media validation (HTTP ${error.statusCode}).',
+            429 => 'Server rate limit reached. Wait before sending again.',
+            _ => 'Upload rejected (HTTP ${error.statusCode ?? "unknown"}).',
+          };
+        });
+      }
     } on Object {
       if (mounted && generation == _generation) {
         setState(() {
           _busy = false;
-          _notice =
-              'Media upload rejected or unavailable. Review before retrying.';
+          _notice = 'Media unavailable. Check the verified session and connection.';
         });
       }
     }
@@ -378,7 +461,9 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer> {
           children: [
             IconButton(
               key: const ValueKey('chat-f-camera'),
-              tooltip: 'Capture clinical photo',
+              tooltip: ChatFScreenProtection.supportsStill
+                  ? 'Capture clinical photo'
+                  : 'Protected camera not supported on this device',
               onPressed:
                   _canUse &&
                       !_recordingNow &&
@@ -418,7 +503,7 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer> {
           const Text('Recording voice note · maximum 150 seconds'),
         if (selected != null) ...[
           Text(
-            'Selected ${selected.kind} · ${selected.bytes.length} bytes',
+            '${selected.name} · ${(selected.bytes.length / 1024).toStringAsFixed(0)} KB',
             key: const ValueKey('chat-f-selection'),
           ),
           Row(
@@ -493,6 +578,76 @@ class _ClinicChatMediaAttachmentTileState
     with WidgetsBindingObserver {
   AudioPlayer? _player;
   Uint8List? _bytes;
+  Uint8List? _pdfPage;
+  int _pdfIndex = 0;
+  bool _nativeVoice = false;
+  static const _voiceChannel = MethodChannel('clinic_system_pro/protected_media');
+
+  bool get _windows => platform.defaultTargetPlatform == platform.TargetPlatform.windows;
+
+  Future<void> _stopVoice() async {
+    if (_nativeVoice) {
+      _nativeVoice = false;
+      try { await _voiceChannel.invokeMethod<bool>('stopWav'); }
+      on Object { /* native destruction also stops playback */ }
+    }
+    final player = _player;
+    if (player != null) {
+      try { await player.stop(); } on Object { /* no private content logged */ }
+    }
+  }
+
+  void _wipePdfPage() {
+    final page = _pdfPage;
+    _pdfPage = null;
+    if (page != null) {
+      unawaited(MemoryImage(page).evict());
+      page.fillRange(0, page.length, 0);
+    }
+  }
+
+  Future<void> _renderPdfPage(int index, int generation) async {
+    final document = _bytes;
+    if (document == null || index < 0 || index > 199 ||
+        !await ChatFScreenProtection.verified() || !mounted || generation != _generation) {
+      throw StateError('Protected PDF unavailable.');
+    }
+    // Render only one bounded page at a time; never open an external viewer.
+    final raster = await Printing.raster(document, pages: [index], dpi: 72)
+        .first.timeout(const Duration(seconds: 15));
+    if (raster.width < 1 || raster.height < 1 || raster.width * raster.height > 4000000) {
+      throw const FormatException('PDF page exceeds preview limit.');
+    }
+    final png = await raster.toPng();
+    final protected = await ChatFScreenProtection.verified();
+    if (!mounted || generation != _generation || !protected) {
+      png.fillRange(0, png.length, 0);
+      if (mounted && generation == _generation) setState(_clear);
+      return;
+    }
+    _wipePdfPage();
+    _pdfPage = png;
+    _pdfIndex = index;
+    _notice = 'Protected PDF · page ${index + 1}';
+  }
+
+  Future<void> _navigatePdf(int index) async {
+    if (_busy || _bytes == null) return;
+    final generation = _generation;
+    setState(() => _busy = true);
+    try {
+      await _renderPdfPage(index, generation);
+    } on Object {
+      if (mounted && generation == _generation) {
+        final protected = await ChatFScreenProtection.verified();
+        if (mounted && generation == _generation) {
+          if (!protected) { setState(_clear); } else { _notice = 'Page unavailable or end of document.'; }
+        }
+      }
+    } finally {
+      if (mounted && generation == _generation) setState(() => _busy = false);
+    }
+  }
   bool _busy = false;
   String? _notice;
   int _generation = 0;
@@ -511,7 +666,8 @@ class _ClinicChatMediaAttachmentTileState
 
   void _clear() {
     _generation++;
-    unawaited(_player?.stop());
+    unawaited(_stopVoice());
+    _wipePdfPage();
     unawaited(_player?.dispose());
     _player = null;
     final oldBytes = _bytes;
@@ -539,9 +695,12 @@ class _ClinicChatMediaAttachmentTileState
         _onSessionChanged,
       );
       widget.source.read.sessionNavigationGuard.addListener(_onSessionChanged);
+      _clear();
     }
-    if (oldWidget.attachment.id != widget.attachment.id ||
-        oldWidget.message.id != widget.message.id) {
+    if (!identical(oldWidget.source, widget.source) ||
+        oldWidget.attachment.id != widget.attachment.id ||
+        oldWidget.message.id != widget.message.id ||
+        widget.message.status == ClinicMessageStatus.deleted) {
       _clear();
     }
   }
@@ -560,12 +719,15 @@ class _ClinicChatMediaAttachmentTileState
       return;
     }
     final generation = _generation;
-    setState(() => _busy = true);
+    setState(() { _busy = true; _notice = null; });
     try {
       if (!await ChatFScreenProtection.verified() ||
           !mounted ||
           generation != _generation) {
-        throw StateError('Protected media display unavailable.');
+        if (mounted && generation == _generation) {
+          setState(() { _clear(); _notice = 'Protected display is unavailable on this device.'; });
+        }
+        return;
       }
       final data = await widget.source.download(
         message: widget.message,
@@ -579,6 +741,9 @@ class _ClinicChatMediaAttachmentTileState
         data.fillRange(0, data.length, 0);
         return;
       }
+      await _stopVoice();
+      if (!mounted || generation != _generation) { data.fillRange(0, data.length, 0); return; }
+      _wipePdfPage();
       final oldBytes = _bytes;
       if (oldBytes != null) {
         unawaited(MemoryImage(oldBytes).evict());
@@ -586,24 +751,43 @@ class _ClinicChatMediaAttachmentTileState
       }
       _bytes = data;
       if (widget.attachment.mimeType.startsWith('audio/')) {
-        final player = _player ??= AudioPlayer();
-        await player.setAudioSource(
-          _MemoryAudioSource(data, widget.attachment.mimeType),
-        );
-        if (mounted && generation == _generation) unawaited(player.play());
-      } else if (widget.attachment.mimeType == 'application/pdf' ||
-          widget.attachment.mimeType.contains('wordprocessingml')) {
-        // Do not hand protected PHI to an unverified external viewer.
+        if (_windows) {
+          if (widget.attachment.mimeType != 'audio/wav') {
+            throw const FormatException('Windows private playback requires WAV.');
+          }
+          _nativeVoice = true;
+          if (await _voiceChannel.invokeMethod<bool>('playWav', data) != true ||
+              !mounted || generation != _generation) {
+            await _stopVoice();
+            throw StateError('Private voice playback unavailable.');
+          }
+          _notice = 'Voice note · stop playback below';
+        } else {
+          final player = _player ??= AudioPlayer();
+          await player.setAudioSource(_MemoryAudioSource(data, widget.attachment.mimeType));
+          if (mounted && generation == _generation) unawaited(player.play());
+        }
+      } else if (widget.attachment.mimeType == 'application/pdf') {
+        await _renderPdfPage(0, generation);
+      } else if (widget.attachment.mimeType.contains('wordprocessingml')) {
+        // No external viewer or unprotected temporary clinical file.
         _bytes?.fillRange(0, _bytes!.length, 0);
         _bytes = null;
-        _notice = 'Document verified. Secure in-app preview is not enabled.';
+        _notice = 'DOCX received securely. In-app DOCX rendering is not available yet.';
       }
       if (mounted && generation == _generation) setState(() => _busy = false);
+    } on ApiException catch (error) {
+      if (mounted && generation == _generation) {
+        setState(() {
+          _clear();
+          _notice = 'Attachment retrieval failed (HTTP ${error.statusCode ?? "unknown"}).';
+        });
+      }
     } on Object {
       if (mounted && generation == _generation) {
         setState(() {
-          _busy = false;
-          _notice = 'Attachment unavailable or access changed.';
+          _clear();
+          _notice = 'Attachment unavailable, unsupported or access changed.';
         });
       }
     }
@@ -613,6 +797,10 @@ class _ClinicChatMediaAttachmentTileState
   Widget build(BuildContext context) => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
+      Text(widget.attachment.fileName ??
+          (widget.attachment.mimeType.startsWith('audio/') ? 'Voice note' : 'Private attachment'),
+          maxLines: 2, overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.labelLarge),
       TextButton.icon(
         key: ValueKey('chat-f-download-${widget.attachment.id}'),
         onPressed: _busy ? null : _open,
@@ -624,6 +812,30 @@ class _ClinicChatMediaAttachmentTileState
         ),
       ),
       if (_busy) const LinearProgressIndicator(),
+      if (_bytes != null && widget.attachment.mimeType.startsWith('audio/'))
+        TextButton.icon(
+          onPressed: () async {
+            await _stopVoice();
+            if (mounted) setState(() => _notice = 'Playback stopped.');
+          },
+          icon: const Icon(Icons.stop_circle_outlined),
+          label: const Text('Stop playback'),
+        ),
+      if (_pdfPage != null) ...[
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 540, maxHeight: 420),
+          child: Image.memory(_pdfPage!, fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => const Text('Preview unavailable')),
+        ),
+        Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          IconButton(tooltip: 'Previous PDF page', onPressed: _busy || _pdfIndex == 0
+              ? null : () => _navigatePdf(_pdfIndex - 1), icon: const Icon(Icons.chevron_left)),
+          Text('Page ${_pdfIndex + 1}'),
+          IconButton(tooltip: 'Next PDF page', onPressed: _busy || _pdfIndex >= 199
+              ? null : () => _navigatePdf(_pdfIndex + 1), icon: const Icon(Icons.chevron_right)),
+          TextButton(onPressed: _busy ? null : () => setState(_clear), child: const Text('Close preview')),
+        ]),
+      ],
       if (_bytes != null && widget.attachment.mimeType.startsWith('image/'))
         Image.memory(
           _bytes!,

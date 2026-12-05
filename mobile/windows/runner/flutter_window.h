@@ -7,6 +7,8 @@
 #include <flutter/standard_method_codec.h>
 
 #include <memory>
+#include <vector>
+#include <cstdint>
 
 #include "win32_window.h"
 
@@ -25,6 +27,9 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  void StopVoiceNote();
+  std::vector<uint8_t> voice_bytes_;
+
   // The project to run.
   flutter::DartProject project_;
 

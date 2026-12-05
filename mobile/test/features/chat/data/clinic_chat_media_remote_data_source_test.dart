@@ -91,6 +91,32 @@ ClinicChatReadRemoteDataSource read(
 );
 
 void main() {
+  test('capabilities bind exact clinic and conversation, deny mismatched replies', () async {
+    var clinic = 3;
+    final client = MockClient((req) async {
+      expect(req.url.path, '/api/v1/chat/conversations/10/media-capabilities');
+      expect(req.headers['authorization'], 'Bearer synthetic-token');
+      return http.Response(jsonEncode({'success': true, 'data': {
+        'clinic_id': clinic, 'conversation_id': 10,
+        'document_upload_configured': true,
+        'voice_upload_configured': false,
+        'attachment_read_configured': true,
+        'provider_health_verified': false,
+      }}), 200);
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final media = ClinicChatMediaRemoteDataSource(read: read(client, guard));
+    final caps = await media.capabilities(10);
+    expect(caps.document, isTrue);
+    expect(caps.voice, isFalse);
+    expect(caps.readAttachment, isTrue);
+    clinic = 99;
+    await expectLater(media.capabilities(10), throwsFormatException);
+    media.dispose();
+  });
+
   test('media metadata is strictly scoped to the canonical message', () {
     final item = ClinicChatMessage.fromJson(
       message(),

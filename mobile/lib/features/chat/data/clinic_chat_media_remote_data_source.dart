@@ -38,26 +38,29 @@ class ClinicChatMediaSelection {
 class ClinicChatMediaRemoteDataSource {
   ClinicChatMediaRemoteDataSource({
     required this.read,
-    http.Client? client,
+    this._client,
     this.timeout = const Duration(seconds: 40),
-  }) : _client = client ?? read.apiClient.client,
-       _ownsClient = false;
+  });
 
   final ClinicChatReadRemoteDataSource read;
-  final http.Client _client;
-  final bool _ownsClient;
+  final http.Client? _client;
+  bool _disposed = false;
+
+  Future<http.StreamedResponse> _send(http.BaseRequest request) =>
+      _client?.send(request) ?? read.apiClient.sendScopedMediaRequest(request);
   final Duration timeout;
   bool _outcomeUnconfirmed = false;
 
   bool get outcomeUnconfirmed => _outcomeUnconfirmed;
 
   void dispose() {
-    if (_ownsClient) _client.close();
+    // The API boundary owns its transport. An injected client is caller-owned.
+    _disposed = true;
   }
 
   Future<AuthTokenResponse> _session(int revision) async {
     final guard = read.sessionNavigationGuard;
-    if (guard.revision != revision || !guard.canAccessProtectedRoutes) {
+    if (_disposed || guard.revision != revision || !guard.canAccessProtectedRoutes) {
       throw const ClinicChatSessionUnavailable();
     }
     final state = await read.loadSession();
@@ -71,7 +74,7 @@ class ClinicChatMediaRemoteDataSource {
         item.accessToken.trim() != item.accessToken ||
         item.refreshToken.isEmpty ||
         item.role.trim().isEmpty ||
-        guard.revision != revision ||
+        _disposed || guard.revision != revision ||
         !guard.canAccessProtectedRoutes) {
       throw const ClinicChatSessionUnavailable();
     }
@@ -82,8 +85,56 @@ class ClinicChatMediaRemoteDataSource {
       a.userId == b.userId &&
       a.clinicContextId == b.clinicContextId &&
       a.role == b.role &&
+      a.tenantId == b.tenantId &&
       a.accessToken == b.accessToken &&
       a.refreshToken == b.refreshToken;
+
+  /// Server-owned configuration. A configured provider is not a health claim.
+  Future<({bool document, bool voice, bool readAttachment})> capabilities(int conversationId) async {
+    if (conversationId <= 0) throw const FormatException('Invalid conversation.');
+    final revision = read.sessionNavigationGuard.revision;
+    final before = await _session(revision);
+    final uri = read.apiClient.config.endpoint('api/v1/chat/conversations/$conversationId/media-capabilities');
+    if (!ChatFScopedClient.protectedEndpoint(uri)) throw const ClinicChatSessionUnavailable();
+    final request = http.Request('GET', uri)
+      ..followRedirects = false
+      ..headers['Authorization'] = 'Bearer ${before.accessToken}'
+      ..headers['Cache-Control'] = 'no-store'
+      ..headers['Accept'] = 'application/json';
+    final streamed = await _send(request).timeout(timeout);
+    if (streamed.statusCode == 401) read.apiClient.onAuthenticationRejected?.call();
+    if (streamed.statusCode != 200) {
+      final sub = streamed.stream.listen((_) {});
+      await sub.cancel();
+      throw ApiException(kind: ApiFailureKind.httpStatus,
+          message: 'Media capability unavailable.', uri: uri, statusCode: streamed.statusCode);
+    }
+    final buffer = BytesBuilder(copy: true);
+    final watch = Stopwatch()..start();
+    await for (final chunk in streamed.stream.timeout(timeout)) {
+      if (buffer.length + chunk.length > 65536 || watch.elapsed > timeout ||
+          _disposed || read.sessionNavigationGuard.revision != revision) {
+        throw const ClinicChatSessionUnavailable();
+      }
+      buffer.add(chunk);
+    }
+    final response = ClinicChatDecode.object(jsonDecode(utf8.decode(buffer.takeBytes())));
+    final after = await _session(revision);
+    if (!_same(before, after) || response['success'] != true) {
+      throw const ClinicChatSessionUnavailable();
+    }
+    final data = ClinicChatDecode.object(response['data']);
+    if (data['clinic_id'] != before.clinicContextId ||
+        data['conversation_id'] != conversationId ||
+        data['document_upload_configured'] is! bool ||
+        data['voice_upload_configured'] is! bool ||
+        data['attachment_read_configured'] is! bool) {
+      throw const FormatException('Invalid media capability response.');
+    }
+    return (document: data['document_upload_configured'] as bool,
+        voice: data['voice_upload_configured'] as bool,
+        readAttachment: data['attachment_read_configured'] as bool);
+  }
 
   static void validate(ClinicChatMediaSelection item) {
     const types = <String, Set<String>>{
@@ -139,8 +190,13 @@ class ClinicChatMediaRemoteDataSource {
     }
     final path = 'api/v1/chat/conversations/$conversationId/media';
     final uri = read.apiClient.config.endpoint(path);
+    if (!ChatFScopedClient.protectedEndpoint(uri)) {
+      throw const ClinicChatSessionUnavailable();
+    }
     final request = http.MultipartRequest('POST', uri)
       ..followRedirects = false
+      ..headers['Cache-Control'] = 'no-store'
+
       ..headers['Authorization'] = 'Bearer ${before.accessToken}'
       ..headers['Accept'] = 'application/json'
       ..fields['kind'] = selection.kind
@@ -158,8 +214,19 @@ class ClinicChatMediaRemoteDataSource {
     );
     late final http.Response response;
     try {
-      final streamed = await _client.send(request).timeout(timeout);
-      response = await http.Response.fromStream(streamed).timeout(timeout);
+      final streamed = await _send(request).timeout(timeout);
+      final bytes = BytesBuilder(copy: true);
+      final watch = Stopwatch()..start();
+      await for (final chunk in streamed.stream.timeout(timeout)) {
+        if (bytes.length + chunk.length > 1024 * 1024 ||
+            watch.elapsed > timeout || _disposed ||
+            read.sessionNavigationGuard.revision != revision) {
+          throw const ClinicChatMediaOutcomeUnconfirmed();
+        }
+        bytes.add(chunk);
+      }
+      response = http.Response.bytes(bytes.takeBytes(), streamed.statusCode,
+          headers: streamed.headers);
     } on Object {
       _outcomeUnconfirmed = true;
       throw const ClinicChatMediaOutcomeUnconfirmed();
@@ -172,16 +239,36 @@ class ClinicChatMediaRemoteDataSource {
         _outcomeUnconfirmed = true;
         throw const ClinicChatMediaOutcomeUnconfirmed();
       }
+      String? reason;
+      try {
+        final failure = jsonDecode(utf8.decode(response.bodyBytes));
+        final error = failure is Map ? failure['error'] : null;
+        const safeReasons = {
+          'Chat media failed the security scan',
+          'Voice recording duration is invalid',
+          'Audio validation is not configured',
+          'Chat media signature does not match the declared type',
+          'Unsupported chat media MIME type',
+          'Invalid media body',
+          'Invalid media fields',
+          'Invalid media body size',
+          'Unsupported media request',
+          'Chat media exceeds the absolute size limit',
+          'Invalid media filename',
+        };
+        if (error is String && safeReasons.contains(error)) reason = error;
+      } on FormatException { /* Never display arbitrary response bodies. */ }
       throw ApiException(
         kind: ApiFailureKind.httpStatus,
         message: 'Media upload rejected by backend.',
         uri: uri,
         statusCode: response.statusCode,
+        serverMessage: reason,
       );
     }
     Map<String, dynamic> body;
     try {
-      final decoded = jsonDecode(response.body);
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       body = ClinicChatDecode.object(decoded);
     } on Object {
       _outcomeUnconfirmed = true;
@@ -191,19 +278,26 @@ class ClinicChatMediaRemoteDataSource {
       _outcomeUnconfirmed = true;
       throw const ClinicChatMediaOutcomeUnconfirmed();
     }
-    final returned = ClinicChatMessage.fromJson(
-      ClinicChatDecode.object(body['data']),
-      expectedClinicId: before.clinicContextId!,
-      expectedConversationId: conversationId,
-    );
     try {
+      final returned = ClinicChatMessage.fromJson(
+        ClinicChatDecode.object(body['data']),
+        expectedClinicId: before.clinicContextId!,
+        expectedConversationId: conversationId,
+      );
       final canonical = await read.getMessage(returned.id);
       final after = await _session(revision);
       if (!_same(before, after) ||
           canonical.conversationId != conversationId ||
           canonical.attachments.length != 1 ||
           canonical.id != returned.id ||
-          canonical.kind != returned.kind) {
+          canonical.clinicId != before.clinicContextId ||
+          canonical.senderId != before.userId ||
+          returned.senderId != before.userId ||
+          canonical.kind != (selection.kind == 'audio' ? ClinicMessageKind.audio : ClinicMessageKind.file) ||
+          canonical.kind != returned.kind ||
+          returned.attachments.length != 1 ||
+          canonical.attachments.single.id != returned.attachments.single.id ||
+          canonical.attachments.single.mimeType != selection.mime) {
         throw const ClinicChatSessionUnavailable();
       }
       return canonical;
@@ -349,23 +443,35 @@ class ClinicChatMediaRemoteDataSource {
         verified.attachments.every((a) => a.id != attachment.id)) {
       throw const ClinicChatSessionUnavailable();
     }
+    final canonicalAttachment = verified.attachments.singleWhere(
+      (item) => item.id == attachment.id,
+    );
+    final preflight = await _session(revision);
+    if (!_same(before, preflight) ||
+        canonicalAttachment.mimeType != attachment.mimeType ||
+        canonicalAttachment.fileSizeBytes != attachment.fileSizeBytes) {
+      throw const ClinicChatSessionUnavailable();
+    }
     final uri = read.apiClient.config.endpoint(
       'api/v1/chat/messages/${message.id}/attachments/${attachment.id}',
     );
-    if (attachment.mimeType.startsWith('image/') &&
-        !ChatFScopedClient.protectedEndpoint(uri)) {
+    if (!ChatFScopedClient.protectedEndpoint(uri)) {
       throw const ClinicChatSessionUnavailable();
     }
     final req = http.Request('GET', uri)
       ..followRedirects = false
+      ..headers['Cache-Control'] = 'no-store'
+
       ..headers['Authorization'] = 'Bearer ${before.accessToken}'
       ..headers['Accept'] = 'application/octet-stream';
-    final response = await _client.send(req).timeout(timeout);
+    final response = await _send(req).timeout(timeout);
     if (response.statusCode == 401) {
       read.apiClient.onAuthenticationRejected?.call();
     }
     if (response.statusCode != 200 ||
         (response.contentLength ?? 0) > 25 * 1024 * 1024) {
+      final subscription = response.stream.listen((_) {});
+      await subscription.cancel();
       throw ApiException(
         kind: ApiFailureKind.httpStatus,
         message: 'Attachment unavailable.',
@@ -373,20 +479,38 @@ class ClinicChatMediaRemoteDataSource {
         statusCode: response.statusCode,
       );
     }
+    final mime = response.headers['content-type']?.split(';').first.trim();
+    if (mime != canonicalAttachment.mimeType ||
+        (response.contentLength != null && canonicalAttachment.fileSizeBytes != null &&
+            response.contentLength != canonicalAttachment.fileSizeBytes)) {
+      // Consume no unverified attachment bytes.
+      final subscription = response.stream.listen((_) {});
+      await subscription.cancel();
+      throw const FormatException('Attachment metadata mismatch.');
+    }
     final buffer = BytesBuilder(copy: true);
     final watch = Stopwatch()..start();
-    await for (final chunk in response.stream.timeout(timeout)) {
-      if (buffer.length + chunk.length > 25 * 1024 * 1024 ||
-          watch.elapsed > timeout ||
-          read.sessionNavigationGuard.revision != revision) {
-        throw const ClinicChatSessionUnavailable();
+    try {
+      await for (final chunk in response.stream.timeout(timeout)) {
+        if (buffer.length + chunk.length > 25 * 1024 * 1024 ||
+            watch.elapsed > timeout || _disposed ||
+            !read.sessionNavigationGuard.canAccessProtectedRoutes ||
+            read.sessionNavigationGuard.revision != revision) {
+          throw const ClinicChatSessionUnavailable();
+        }
+        buffer.add(chunk);
       }
-      buffer.add(chunk);
+    } on Object {
+      final partial = buffer.takeBytes();
+      partial.fillRange(0, partial.length, 0);
+      rethrow;
     }
     final received = buffer.takeBytes();
     try {
       final after = await _session(revision);
-      if (!_same(before, after) || received.isEmpty) {
+      if (!_same(before, after) || received.isEmpty ||
+          (canonicalAttachment.fileSizeBytes != null &&
+              received.length != canonicalAttachment.fileSizeBytes)) {
         throw const ClinicChatSessionUnavailable();
       }
       return received;

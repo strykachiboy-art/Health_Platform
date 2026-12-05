@@ -49,6 +49,7 @@ class ClinicChatTextConversationScreen extends StatefulWidget {
 class _ClinicChatTextConversationScreenState
     extends State<ClinicChatTextConversationScreen> {
   final _draft = TextEditingController();
+  final _historyScroll = ScrollController();
   late ClinicChatTextMutationRemoteDataSource _writes;
   late ClinicChatMediaRemoteDataSource _media;
   ClinicChatRealtimeReconciler? _live;
@@ -70,10 +71,7 @@ class _ClinicChatTextConversationScreenState
   void initState() {
     super.initState();
     _writes = ClinicChatTextMutationRemoteDataSource(read: widget.dataSource);
-    _media = ClinicChatMediaRemoteDataSource(
-      read: widget.dataSource,
-      client: widget.dataSource.apiClient.client,
-    );
+    _media = ClinicChatMediaRemoteDataSource(read: widget.dataSource);
     widget.dataSource.sessionNavigationGuard.addListener(_onSessionChanged);
     if (widget.realtimeEnabled) {
       _initLive();
@@ -96,10 +94,7 @@ class _ClinicChatTextConversationScreenState
       widget.dataSource.sessionNavigationGuard.addListener(_onSessionChanged);
       _writes = ClinicChatTextMutationRemoteDataSource(read: widget.dataSource);
       _media.dispose();
-      _media = ClinicChatMediaRemoteDataSource(
-        read: widget.dataSource,
-        client: widget.dataSource.apiClient.client,
-      );
+      _media = ClinicChatMediaRemoteDataSource(read: widget.dataSource);
       _clear();
       if (widget.realtimeEnabled) {
         _initLive();
@@ -116,6 +111,7 @@ class _ClinicChatTextConversationScreenState
     _disposeLive();
     _media.dispose();
     _draft.dispose();
+    _historyScroll.dispose();
     super.dispose();
   }
 
@@ -170,6 +166,19 @@ class _ClinicChatTextConversationScreenState
     unawaited(controller.start());
   }
 
+  void _showLatestVerifiedMessages() {
+    final generation = _generation;
+    final revision = widget.dataSource.sessionNavigationGuard.revision;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_valid(generation, revision) || _page?.page != 1 ||
+          !_historyScroll.hasClients ||
+          (widget.realtimeEnabled && _live?.isReady != true)) {
+        return;
+      }
+      _historyScroll.jumpTo(_historyScroll.position.maxScrollExtent);
+    });
+  }
+
   void _onLiveChanged() {
     if (!mounted || !widget.realtimeEnabled) {
       return;
@@ -179,6 +188,14 @@ class _ClinicChatTextConversationScreenState
       return;
     }
     final state = controller.state;
+    if (state == ClinicChatRealtimeState.syncing && _liveWatchdog == null) {
+      _liveWatchdog = Timer(const Duration(seconds: 25), () {
+        if (mounted && identical(_live, controller) &&
+            controller.state == ClinicChatRealtimeState.syncing) {
+          controller.stop();
+        }
+      });
+    }
     if (state == ClinicChatRealtimeState.ready ||
         state == ClinicChatRealtimeState.unavailable ||
         state == ClinicChatRealtimeState.disposed) {
@@ -195,6 +212,7 @@ class _ClinicChatTextConversationScreenState
         _loading = false;
       });
       unawaited(_verifyLiveActor(controller));
+      _showLatestVerifiedMessages();
     } else {
       // Drop all rendered clinical history during resync or disconnection.
       setState(() {
@@ -292,6 +310,7 @@ class _ClinicChatTextConversationScreenState
       !_busy &&
       !_uncertain &&
       !_writes.writeLocked &&
+      !_media.outcomeUnconfirmed &&
       (!widget.realtimeEnabled ||
           (_live?.isReady == true && _signedInUserId != null)) &&
       _conversation?.status == ClinicChatStatus.active;
@@ -436,11 +455,8 @@ class _ClinicChatTextConversationScreenState
         _draft.clear();
       });
       if (widget.realtimeEnabled) {
-        // A confirmed REST write is never replayed. Begin a fresh socket
-        // handshake and authoritative REST snapshot only if still connected.
-        if (_live?.isReady == true) {
-          _startLive();
-        }
+        // Refresh authoritative REST history on the joined socket, no replay.
+        await _live?.refreshVerifiedHistory();
       } else {
         await _load();
       }
@@ -586,7 +602,8 @@ class _ClinicChatTextConversationScreenState
 
   Widget _buildRealtimeBlockedView(BuildContext context) {
     final state = _live?.state;
-    final isInitializing = state == ClinicChatRealtimeState.connecting ||
+    final isInitializing = _liveAttempt == 0 ||
+        state == ClinicChatRealtimeState.connecting ||
         state == ClinicChatRealtimeState.waitingForJoin ||
         state == ClinicChatRealtimeState.syncing;
 
@@ -687,7 +704,7 @@ class _ClinicChatTextConversationScreenState
 
     final senderLabel = isMe
         ? 'You'
-        : 'Clinician #${item.senderId}';
+        : 'Staff #${item.senderId}';
 
     return Container(
       key: ValueKey('chat-c-message-${item.id}'),
@@ -787,22 +804,22 @@ class _ClinicChatTextConversationScreenState
                   item.safePreview,
                   style: textStyle,
                 ),
+                if (widget.mediaEnabled &&
+                    item.status != ClinicMessageStatus.deleted &&
+                    item.attachments.isNotEmpty)
+                  for (final attachment in item.attachments)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: ClinicChatMediaAttachmentTile(
+                        key: ValueKey('chat-f-media-${item.id}-${attachment.id}'),
+                        source: _media,
+                        message: item,
+                        attachment: attachment,
+                      ),
+                    ),
               ],
             ),
           ),
-          if (widget.mediaEnabled &&
-              item.status != ClinicMessageStatus.deleted &&
-              item.attachments.isNotEmpty)
-            for (final attachment in item.attachments)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: ClinicChatMediaAttachmentTile(
-                  key: ValueKey('chat-f-media-${item.id}-${attachment.id}'),
-                  source: _media,
-                  message: item,
-                  attachment: attachment,
-                ),
-              ),
           if (enabled && item.status != ClinicMessageStatus.deleted)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -865,6 +882,10 @@ class _ClinicChatTextConversationScreenState
     final allowed = guard.canAccessProtectedRoutes;
     final conversation = _conversation;
     final page = _page;
+    final ordered = [...?page?.items]..sort((a, b) {
+      final date = a.createdAt.compareTo(b.createdAt);
+      return date == 0 ? a.id.compareTo(b.id) : date;
+    });
     final enabled = _canWrite;
     final editor = _editing;
     final replying = _replying;
@@ -872,6 +893,8 @@ class _ClinicChatTextConversationScreenState
       appBar: AppBar(
         title: Text(
           conversation != null ? conversation.displayTitle : 'Clinic conversation',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
         actions: [
           if (chatFStaged)
@@ -921,7 +944,11 @@ class _ClinicChatTextConversationScreenState
             onPressed: allowed && !_loading && !_busy
                 ? () {
                     if (widget.realtimeEnabled) {
-                      _startLive();
+                      if (_live?.isReady == true) {
+                        unawaited(_live?.refreshVerifiedHistory(page: page?.page ?? 1));
+                      } else {
+                        _startLive();
+                      }
                     } else {
                       unawaited(_load(page: page?.page ?? 1));
                     }
@@ -940,6 +967,7 @@ class _ClinicChatTextConversationScreenState
           ? _buildRealtimeBlockedView(context)
           : ListView(
               key: const ValueKey('chat-c-history'),
+              controller: _historyScroll,
               padding: const EdgeInsets.all(16),
               children: [
                 Text(
@@ -967,7 +995,7 @@ class _ClinicChatTextConversationScreenState
                       style: TextStyle(color: Theme.of(context).colorScheme.primary),
                     ),
                   ),
-                if (_uncertain)
+                if (_uncertain || _media.outcomeUnconfirmed)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 4),
                     child: Text(
@@ -1001,22 +1029,28 @@ class _ClinicChatTextConversationScreenState
                     child: Center(child: Text('No messages in this conversation.')),
                   ),
                 if (conversation != null && page != null) ...[
-                  if (!widget.realtimeEnabled && page.hasNext)
+                  if (page.hasNext)
                     Center(
                       child: Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: OutlinedButton.icon(
                           key: const ValueKey('chat-c-next'),
-                          onPressed: !_loading && !_busy ? () => _load(page: page.page + 1) : null,
+                          onPressed: !_loading && !_busy ? () {
+                            if (widget.realtimeEnabled) {
+                              unawaited(_live?.refreshVerifiedHistory(page: page.page + 1));
+                            } else {
+                              unawaited(_load(page: page.page + 1));
+                            }
+                          } : null,
                           icon: const Icon(Icons.arrow_upward, size: 16),
                           label: Text('Load older messages (${page.total - page.items.length} remaining)'),
                         ),
                       ),
                     ),
-                  for (var i = 0; i < page.items.length; i++) ...[
+                  for (var i = 0; i < ordered.length; i++) ...[
                     if (i == 0 ||
-                        _formatDateHeader(page.items[i].createdAt) !=
-                            _formatDateHeader(page.items[i - 1].createdAt))
+                        _formatDateHeader(ordered[i].createdAt) !=
+                            _formatDateHeader(ordered[i - 1].createdAt))
                       Center(
                         child: Container(
                           margin: const EdgeInsets.symmetric(vertical: 12),
@@ -1026,7 +1060,7 @@ class _ClinicChatTextConversationScreenState
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
-                            _formatDateHeader(page.items[i].createdAt),
+                            _formatDateHeader(ordered[i].createdAt),
                             style: Theme.of(context).textTheme.labelSmall?.copyWith(
                                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                                   fontWeight: FontWeight.w600,
@@ -1034,15 +1068,21 @@ class _ClinicChatTextConversationScreenState
                           ),
                         ),
                       ),
-                    _buildMessageBubble(context, page.items[i], enabled),
+                    _buildMessageBubble(context, ordered[i], enabled),
                   ],
-                  if (!widget.realtimeEnabled && page.hasPrevious)
+                  if (page.hasPrevious)
                     Center(
                       child: Padding(
                         padding: const EdgeInsets.only(top: 8),
                         child: OutlinedButton.icon(
                           key: const ValueKey('chat-c-previous'),
-                          onPressed: !_loading && !_busy ? () => _load(page: page.page - 1) : null,
+                          onPressed: !_loading && !_busy ? () {
+                            if (widget.realtimeEnabled) {
+                              unawaited(_live?.refreshVerifiedHistory(page: page.page - 1));
+                            } else {
+                              unawaited(_load(page: page.page - 1));
+                            }
+                          } : null,
                           icon: const Icon(Icons.arrow_downward, size: 16),
                           label: const Text('Load newer messages'),
                         ),
@@ -1101,7 +1141,7 @@ class _ClinicChatTextConversationScreenState
                         enabled: enabled,
                         onConfirmed: () {
                           if (widget.realtimeEnabled) {
-                            _startLive();
+                            unawaited(_live?.refreshVerifiedHistory());
                           } else {
                             unawaited(_load());
                           }
@@ -1121,6 +1161,7 @@ class _ClinicChatTextConversationScreenState
                       key: const ValueKey('chat-c-compose'),
                       controller: _draft,
                       enabled: enabled,
+                      minLines: 1,
                       maxLines: 3,
                       maxLength: 5000,
                       onChanged: (_) => setState(() {}),
@@ -1128,7 +1169,9 @@ class _ClinicChatTextConversationScreenState
                         labelText: editor != null
                             ? 'Edit text message'
                             : 'Write text message',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        counterText: '',
+                        filled: true,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)),
                       ),
                     ),
                     Row(

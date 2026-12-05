@@ -1,6 +1,11 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <mmsystem.h>
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <variant>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -36,11 +41,42 @@ bool FlutterWindow::OnCreate() {
   protection_channel_->SetMethodCallHandler(
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
-        if (call.method_name() != "isProtected") { result->NotImplemented(); return; }
         DWORD affinity = 0;
         const bool protected_window = GetHandle() && GetWindowDisplayAffinity(GetHandle(), &affinity)
                                       && affinity == 0x00000011;
-        result->Success(flutter::EncodableValue(protected_window));
+        if (call.method_name() == "isProtected") {
+          result->Success(flutter::EncodableValue(protected_window)); return;
+        }
+        if (call.method_name() == "stopWav") {
+          StopVoiceNote(); result->Success(flutter::EncodableValue(true)); return;
+        }
+        if (call.method_name() != "playWav") { result->NotImplemented(); return; }
+        StopVoiceNote();
+        const auto* args = call.arguments();
+        const auto* bytes = args ? std::get_if<std::vector<uint8_t>>(args) : nullptr;
+        // RIFF/WAVE PCM envelope. The upload backend already validates WAV;
+        // this local boundary accepts only our bounded canonical recording form.
+        auto u32 = [](const uint8_t* b) -> uint32_t {
+          return uint32_t(b[0]) | (uint32_t(b[1]) << 8) |
+                 (uint32_t(b[2]) << 16) | (uint32_t(b[3]) << 24);
+        };
+        if (!protected_window || !bytes || bytes->size() < 44 || bytes->size() > 5 * 1024 * 1024 + 44 ||
+            std::memcmp(bytes->data(), "RIFF", 4) != 0 ||
+            std::memcmp(bytes->data()+8, "WAVEfmt ", 8) != 0 ||
+            u32(bytes->data()+4) != bytes->size()-8 || u32(bytes->data()+16) != 16 ||
+            (u32(bytes->data()+20) != 0x00010001 && u32(bytes->data()+20) != 0x00020001) ||
+            u32(bytes->data()+24) < 8000 || u32(bytes->data()+24) > 48000 ||
+            u32(bytes->data()+32) != (u32(bytes->data()+20) == 0x00010001 ? 0x00100002 : 0x00100004) ||
+            u32(bytes->data()+28) != u32(bytes->data()+24) * (u32(bytes->data()+20) == 0x00010001 ? 2 : 4) ||
+            std::memcmp(bytes->data()+36, "data", 4) != 0 ||
+            u32(bytes->data()+40) != bytes->size()-44 || (bytes->size()-44)%2 != 0) {
+          result->Success(flutter::EncodableValue(false)); return;
+        }
+        voice_bytes_ = *bytes;
+        const bool played = PlaySoundW(reinterpret_cast<LPCWSTR>(voice_bytes_.data()), nullptr,
+                                      SND_MEMORY | SND_ASYNC | SND_NODEFAULT) != FALSE;
+        if (!played) StopVoiceNote();
+        result->Success(flutter::EncodableValue(played));
       });
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -55,7 +91,16 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
+void FlutterWindow::StopVoiceNote() {
+  if (!voice_bytes_.empty()) {
+    PlaySoundW(nullptr, nullptr, 0);
+    SecureZeroMemory(voice_bytes_.data(), voice_bytes_.size());
+    voice_bytes_.clear();
+  }
+}
+
 void FlutterWindow::OnDestroy() {
+  StopVoiceNote();
   if (protection_channel_) {
     protection_channel_->SetMethodCallHandler(nullptr);
     protection_channel_.reset();
@@ -71,6 +116,7 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == WM_ACTIVATEAPP && wparam == FALSE) StopVoiceNote();
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =
