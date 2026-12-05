@@ -12,6 +12,8 @@ import '../data/sa_workspace_contract.dart';
 import '../data/sa_workspace_remote.dart';
 import 'integration_setup_screen.dart';
 import 'patient_booking_policy_screen.dart';
+import 'package:clinic_system_pro/features/settings/data/clinic_settings_remote_data_source.dart';
+import 'package:clinic_system_pro/features/settings/presentation/clinic_settings_screen.dart';
 
 /// Online-only extension of the existing administration hub. The server owns
 /// authorization. No new queue, session store, cache, or offline snapshot.
@@ -425,6 +427,21 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
                 )));
               },
               child: const Text('Configure patient booking eligibility'),
+            ),
+          if (widget.entryOperation == null)
+            OutlinedButton(
+              onPressed: _busy || review != null ? null : () {
+                unawaited(Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                  builder: (_) => ClinicSettingsScreen(
+                    dataSource: ClinicSettingsRemoteDataSource(
+                      apiClient: widget.source.apiClient,
+                      loadSession: widget.source.loadSession,
+                      sessionNavigationGuard: widget.source.guard,
+                    ),
+                  ),
+                )));
+              },
+              child: const Text('Configure clinic settings & chat policies'),
             ),
           const SizedBox(height: 16),
           DropdownButton<SaOperation>(
