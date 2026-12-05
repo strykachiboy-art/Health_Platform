@@ -321,6 +321,29 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                   'Welcome, ${view.name}',
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    if (view.patientId != null)
+                      SelectableText(
+                        'Clinical Patient ID: #${view.patientId}',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                      ),
+                    if (view.patientId != null && view.userId != null)
+                      const SizedBox(width: 16),
+                    if (view.userId != null)
+                      SelectableText(
+                        'Auth User ID: #${view.userId}',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Colors.grey[700],
+                            ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
                 const Text(
                   'Only your own clinic-authorized records are available. Booking requests are not confirmed visits. Lists show at most 30 recent records each.',
                 ),

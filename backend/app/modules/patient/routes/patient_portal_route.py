@@ -158,8 +158,13 @@ def _doctor(staff_id, clinic_id):
 @role_required(Role.PATIENT)
 def me():
     try:
-        _, patient, _ = _patient_context()
-        return _response({'first_name': patient.first_name, 'last_name': patient.last_name})
+        user, patient, _ = _patient_context()
+        return _response({
+            'first_name': patient.first_name,
+            'last_name': patient.last_name,
+            'patient_id': patient.id,
+            'user_id': user.id,
+        })
     except (DomainError, SchemaError) as exc:
         return _failure(exc)
 

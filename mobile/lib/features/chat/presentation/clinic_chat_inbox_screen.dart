@@ -165,6 +165,21 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
               key: const ValueKey('chat-b-inbox'),
               padding: const EdgeInsets.all(16),
               children: [
+                if (chatFStaged) ...[
+                  ElevatedButton.icon(
+                    key: const ValueKey('chat-b-new-convo'),
+                    onPressed: allowed
+                        ? () => Navigator.of(context).push<void>(
+                            MaterialPageRoute<void>(
+                              builder: (_) => ChatFWorkspace(read: widget.dataSource),
+                            ),
+                          )
+                        : null,
+                    icon: const Icon(Icons.chat_bubble_outline),
+                    label: const Text('Initiate new conversation / collaboration'),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 const Text(
                   'Authorized conversations · select to open live messages',
                 ),

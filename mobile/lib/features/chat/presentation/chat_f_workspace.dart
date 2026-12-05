@@ -213,11 +213,39 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
           if (rows.isEmpty) _notice = 'No authorized items returned.';
         });
       }
-    } on Object {
+    } on ChatFUnconfirmed {
       if (_current && g == _generation) {
         setState(() {
           _busy = false;
-          _notice = 'Collaboration unavailable. Review staged access and native protection.';
+          _notice = 'Server response unconfirmed or network timeout. Verify connection.';
+        });
+      }
+    } on StateError catch (e) {
+      if (_current && g == _generation) {
+        setState(() {
+          _busy = false;
+          _notice = 'Protection check failed: ${e.message}';
+        });
+      }
+    } on ChatFRejected catch (e) {
+      if (_current && g == _generation) {
+        setState(() {
+          _busy = false;
+          _notice = 'Server denied request (HTTP ${e.status}). Verify permissions.';
+        });
+      }
+    } on ClinicChatSessionUnavailable {
+      if (_current && g == _generation) {
+        setState(() {
+          _busy = false;
+          _notice = 'Session expired or invalid. Please sign in again.';
+        });
+      }
+    } on Object catch (e) {
+      if (_current && g == _generation) {
+        setState(() {
+          _busy = false;
+          _notice = 'Collaboration error: ${e.toString().replaceAll('Exception: ', '')}';
         });
       }
     }

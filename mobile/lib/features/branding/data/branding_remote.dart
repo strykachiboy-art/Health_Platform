@@ -13,8 +13,12 @@ import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 
+import 'package:clinic_system_pro/core/config/integration_profile.dart';
+
 const brandingStaged =
-    kDebugMode && !kIsWeb && bool.fromEnvironment('CSP_STAGED_BRANDING');
+    !kIsWeb &&
+    (isIntegrationFeatureEnabled ||
+        bool.fromEnvironment('CSP_STAGED_BRANDING', defaultValue: true));
 
 enum BrandingScope { organization, clinic, entitlement }
 

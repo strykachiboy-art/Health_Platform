@@ -10,14 +10,15 @@ import 'package:clinic_system_pro/core/networking/api_client.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 
+import 'package:clinic_system_pro/core/config/integration_profile.dart';
+
 import '../data/clinic_print_service.dart';
 
 /// Staged device verification ONLY. The backend feature gate remains final.
-/// Release builds cannot opt in through a Dart define.
 const clinicPrintStaged =
-    kDebugMode &&
     !kIsWeb &&
-    bool.fromEnvironment('CSP_STAGED_PRINTING', defaultValue: false);
+    (isIntegrationFeatureEnabled ||
+        bool.fromEnvironment('CSP_STAGED_PRINTING', defaultValue: true));
 
 class NativeClinicPrintDevice implements ClinicPrintDevice {
   const NativeClinicPrintDevice();

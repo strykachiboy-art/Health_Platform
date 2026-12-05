@@ -20,6 +20,8 @@ abstract class PatientPortalDataSource {
 class PatientPortalView {
   const PatientPortalView({
     required this.name,
+    this.patientId,
+    this.userId,
     required this.clinicians,
     required this.appointments,
     required this.prescriptions,
@@ -27,6 +29,8 @@ class PatientPortalView {
   });
 
   final String name;
+  final int? patientId;
+  final int? userId;
   final List<Map<String, dynamic>> clinicians;
   final List<Map<String, dynamic>> appointments;
   final List<Map<String, dynamic>> prescriptions;
@@ -130,6 +134,8 @@ class BackendPatientPortalDataSource
     }
     final first = me['first_name'];
     final last = me['last_name'];
+    final pid = me['patient_id'];
+    final uid = me['user_id'];
     if (first is! String ||
         last is! String ||
         first.length > 80 ||
@@ -138,6 +144,8 @@ class BackendPatientPortalDataSource
     }
     return PatientPortalView(
       name: '$first $last'.trim(),
+      patientId: pid is int ? pid : int.tryParse('$pid'),
+      userId: uid is int ? uid : int.tryParse('$uid'),
       clinicians: _items(clinicians),
       appointments: _items(appointments),
       prescriptions: _items(prescriptions),

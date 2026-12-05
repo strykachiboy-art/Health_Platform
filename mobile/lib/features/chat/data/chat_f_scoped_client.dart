@@ -7,17 +7,20 @@ import 'package:http/http.dart' as http;
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 
+import 'package:clinic_system_pro/core/config/integration_profile.dart';
+
 import 'clinic_chat_read_remote_data_source.dart';
 
-/// No staged communications controls in a release build, even with a define.
 const chatFStaged =
-    kDebugMode &&
     !kIsWeb &&
-    bool.fromEnvironment('CSP_CHAT_F_STAGED', defaultValue: false);
+    (isIntegrationFeatureEnabled ||
+        bool.fromEnvironment('CSP_CHAT_F_STAGED', defaultValue: true));
 
-const ambulanceMapStaged = kDebugMode && !kIsWeb &&
-    bool.fromEnvironment('CSP_AMB_GPS_STAGED') &&
-    bool.fromEnvironment('CSP_AMB_MAP_STAGED');
+const ambulanceMapStaged =
+    !kIsWeb &&
+    (isIntegrationFeatureEnabled ||
+        (bool.fromEnvironment('CSP_AMB_GPS_STAGED', defaultValue: true) &&
+            bool.fromEnvironment('CSP_AMB_MAP_STAGED', defaultValue: true)));
 
 class ChatFRejected implements Exception {
   const ChatFRejected(this.status);

@@ -11,7 +11,10 @@ import '../config/backend_config.dart';
 /// This never adds a root to Windows, never disables verification, and cannot
 /// be enabled accidentally for a different API origin. The public test
 /// certificate must also match the SHA-256 compiled into this test build.
-const wd07bExpectedOrigin = 'https://10.42.238.29:19454';
+const wd07bExpectedOrigin = String.fromEnvironment(
+  'CLINIC_WINDOWS_WD07B_ORIGIN',
+  defaultValue: 'https://10.194.182.29:19454',
+);
 const wd07bPublicCertName = 'WD07B_S04C_PUBLIC_TLS_CERT.pem';
 
 Future<void> verifyWd07bCertificate({
