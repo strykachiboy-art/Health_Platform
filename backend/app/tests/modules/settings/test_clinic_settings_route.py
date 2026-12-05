@@ -2225,3 +2225,192 @@ class TestIntegrationConfigRouteSecurity:
         )
 
         assert response.status_code == 401
+
+
+class TestWin07IntegrationCredentialBoundary:
+    @pytest.fixture
+    def bound_headers(self, app, db, make_user):
+        from app.modules.clinic.models.organization_model import (
+            ClinicMembership, TenantMembership,
+        )
+
+        def bound(clinic, role=Role.ADMIN):
+            actor = make_user(clinic=clinic, role=role)
+            tenant = db.session.query(TenantMembership).filter_by(
+                organization_id=clinic.organization_id, user_id=actor.id
+            ).one_or_none()
+            member = db.session.query(ClinicMembership).filter_by(
+                clinic_id=clinic.id, user_id=actor.id
+            ).one_or_none()
+            if tenant is None and member is None:
+                grant(db, clinic, actor)
+            else:
+                assert tenant is not None and member is not None
+            db.session.commit()
+            return headers(app, actor)
+
+        return bound
+
+    @pytest.mark.parametrize("method,suffix,payload", [
+        ("POST", "", {"credentials": {"secret_key": "WIN07_SENTINEL"}}),
+        ("POST", "", {"provider": "paystack", "credentials": {"secret_key": "WIN07_SENTINEL"},
+                      "WIN07_SENTINEL": "WIN07_SENTINEL"}),
+        ("PATCH", "/paystack", {"credentials": "WIN07_SENTINEL"}),
+        ("PATCH", "/paystack", {"configuration": "WIN07_SENTINEL"}),
+        ("POST", "/paystack/rotate", {"credentials": "WIN07_SENTINEL"}),
+    ], ids=["missing-provider", "unknown-key", "patch-credentials", "patch-config", "rotate-credentials"])
+    def test_invalid_write_never_echoes_input(self, client, clinic, bound_headers,
+                                              method, suffix, payload):
+        auth = bound_headers(clinic)
+        before = db.session.query(IntegrationConfig).filter_by(clinic_id=clinic.id).count()
+        response = client.open(INTEGRATIONS_URL + suffix, method=method,
+                               json=payload, headers=auth)
+        assert response.status_code == 422
+        assert b"WIN07_SENTINEL" not in response.data
+        assert response.get_json() == {
+            "success": False,
+            "error": "Validation failed",
+            "details": [{"type": "invalid_integration_payload",
+                         "msg": "Invalid integration request"}],
+        }
+        assert db.session.query(IntegrationConfig).filter_by(clinic_id=clinic.id).count() == before
+
+    def test_disabled_creation_and_rotation_preserve_write_only_credentials(
+        self, client, clinic, bound_headers
+    ):
+        auth = bound_headers(clinic)
+        response = client.post(INTEGRATIONS_URL, headers=auth, json={
+            "provider": "paystack", "is_enabled": False,
+            "credentials": {"secret_key": "WIN07_SYNTHETIC_ORIGINAL"},
+            "configuration": {"environment": "test", "currency": "NGN"},
+        })
+        assert response.status_code == 201
+        created = response.get_json()["data"]
+        assert created["clinic_id"] == clinic.id and created["is_enabled"] is False
+        assert b"WIN07_SYNTHETIC_ORIGINAL" not in response.data
+        assert "credentials" not in created and "encrypted_credentials" not in created
+        row = db.session.get(IntegrationConfig, created["id"])
+        old_ciphertext = row.encrypted_credentials
+        response = client.post(INTEGRATIONS_URL + "/paystack/rotate", headers=auth,
+                               json={"credentials": {"secret_key": "WIN07_SYNTHETIC_NEW"}})
+        assert response.status_code == 200
+        rotated = response.get_json()["data"]
+        assert rotated["credentials_version"] == created["credentials_version"] + 1
+        assert rotated["is_enabled"] is False
+        assert b"WIN07_SYNTHETIC_NEW" not in response.data
+        assert "credentials" not in rotated and "encrypted_credentials" not in rotated
+        db.session.refresh(row)
+        assert row.encrypted_credentials != old_ciphertext
+        assert "WIN07_SYNTHETIC_NEW" not in row.encrypted_credentials
+
+    def test_doctor_cannot_create_integration(self, client, clinic, bound_headers):
+        auth = bound_headers(clinic, Role.DOCTOR)
+        response = client.post(INTEGRATIONS_URL, headers=auth, json={
+            "provider": "paystack", "credentials": {"secret_key": "WIN07_SENTINEL"},
+        })
+        assert response.status_code == 403
+        assert b"WIN07_SENTINEL" not in response.data
+        assert db.session.query(IntegrationConfig).filter_by(clinic_id=clinic.id).count() == 0
+
+    def test_foreign_clinic_cannot_rotate_integration(self, client, clinic, make_clinic,
+                                                       bound_headers):
+        owner = bound_headers(clinic)
+        response = client.post(INTEGRATIONS_URL, headers=owner, json={
+            "provider": "paystack", "credentials": {"secret_key": "WIN07_OWNER"},
+        })
+        assert response.status_code == 201
+        created = response.get_json()["data"]
+        foreign = bound_headers(make_clinic(name="WIN07 foreign clinic"))
+        response = client.post(INTEGRATIONS_URL + "/paystack/rotate", headers=foreign,
+                               json={"credentials": {"secret_key": "WIN07_SENTINEL"}})
+        assert response.status_code == 404
+        assert b"WIN07_SENTINEL" not in response.data
+        row = db.session.get(IntegrationConfig, created["id"])
+        db.session.refresh(row)
+        assert row.credentials_version == created["credentials_version"]
+
+
+    def test_win07_booking_policy_selects_only_clinic_candidates(self, client, clinic,
+            clinic_settings, make_staff, make_clinic, bound_headers):
+        nurse = make_staff(clinic, role=Role.NURSE)
+        pharmacist = make_staff(clinic, role=Role.PHARMACIST)
+        make_staff(clinic, role=Role.DOCTOR)
+        make_staff(clinic, role=Role.NURSE, user_is_active=False)
+        make_staff(make_clinic(), role=Role.NURSE)
+        clinic_settings.operational_preferences = {"appointment_buffer": 15}
+        auth = bound_headers(clinic)
+        url = SETTINGS_URL + "/patient-booking"
+        r = client.get(url, headers=auth)
+        assert r.status_code == 200
+        assert "no-store" in r.headers["Cache-Control"]
+        data = r.json["data"]
+        assert data["clinic_id"] == clinic.id and data["policy_valid"] is True
+        assert data["staff"] == {"nurse": [], "pharmacist": []}
+        assert {(x["staff_id"], x["role"]) for x in data["candidates"]} == {(nurse.id, "nurse"), (pharmacist.id, "pharmacist")}
+        assert data["has_next"] is False
+        body = {"expected_version": data["version"], "staff": {"nurse": [nurse.id], "pharmacist": [pharmacist.id]}}
+        r = client.patch(url, json=body, headers=auth)
+        assert r.status_code == 200
+        assert r.json["data"]["version"] == data["version"] + 1
+        assert r.json["data"]["staff"] == body["staff"]
+        db.session.refresh(clinic_settings)
+        assert clinic_settings.operational_preferences == {"appointment_buffer": 15, "patient_self_booking_staff": body["staff"]}
+        assert client.get(url, headers=auth).json["data"]["staff"] == body["staff"]
+        r = client.patch(url, json={"expected_version": data["version"] + 1, "staff": {"nurse": [], "pharmacist": []}}, headers=auth)
+        assert r.status_code == 200
+        assert r.json["data"]["staff"] == {"nurse": [], "pharmacist": []}
+
+    @pytest.mark.parametrize("scenario", ["foreign", "wrong-role", "inactive", "boolean", "duplicate"])
+    def test_win07_booking_policy_rejects_invalid_staff(self, client, clinic, clinic_settings,
+            make_staff, make_clinic, bound_headers, scenario):
+        staff = make_staff(make_clinic() if scenario == "foreign" else clinic,
+                           role=Role.DOCTOR if scenario == "wrong-role" else Role.NURSE,
+                           user_is_active=scenario != "inactive")
+        auth = bound_headers(clinic)
+        version = clinic_settings.version
+        original = dict(clinic_settings.operational_preferences)
+        ids = [True] if scenario == "boolean" else [staff.id, staff.id] if scenario == "duplicate" else [staff.id]
+        r = client.patch(SETTINGS_URL + "/patient-booking", headers=auth, json={
+            "expected_version": version, "staff": {"nurse": ids, "pharmacist": []}})
+        assert r.status_code == 422
+        db.session.refresh(clinic_settings)
+        assert clinic_settings.version == version
+        assert clinic_settings.operational_preferences == original
+
+    def test_win07_booking_policy_stale_version(self, client, clinic, clinic_settings, bound_headers):
+        auth = bound_headers(clinic)
+        version = clinic_settings.version
+        url = SETTINGS_URL + "/patient-booking"
+        r = client.patch(url, headers=auth, json={"expected_version": version, "staff": {"nurse": [], "pharmacist": []}})
+        assert r.status_code == 200
+        r = client.patch(url, headers=auth, json={"expected_version": version, "staff": {"nurse": [], "pharmacist": []}})
+        assert r.status_code == 409
+        db.session.refresh(clinic_settings)
+        assert clinic_settings.version == version + 1
+
+    def test_win07_booking_policy_doctor_denied(self, client, clinic, clinic_settings, bound_headers):
+        auth = bound_headers(clinic, Role.DOCTOR)
+        url = SETTINGS_URL + "/patient-booking"
+        assert client.get(url, headers=auth).status_code == 403
+        assert client.patch(url, headers=auth, json={"expected_version": clinic_settings.version, "staff": {"nurse": [], "pharmacist": []}}).status_code == 403
+
+    def test_win07_booking_policy_disabled_settings(self, client, clinic, disabled_clinic_settings, bound_headers):
+        auth = bound_headers(clinic)
+        url = SETTINGS_URL + "/patient-booking"
+        r = client.get(url, headers=auth)
+        assert r.status_code == 200 and r.json["data"]["settings_enabled"] is False
+        r = client.patch(url, headers=auth, json={"expected_version": disabled_clinic_settings.version, "staff": {"nurse": [], "pharmacist": []}})
+        assert r.status_code == 409
+
+    def test_win07_booking_policy_generic_update_requires_version(self, client, clinic, clinic_settings, make_staff, bound_headers):
+        nurse = make_staff(clinic, role=Role.NURSE)
+        auth = bound_headers(clinic)
+        version = clinic_settings.version
+        prefs = {"patient_self_booking_staff": {"nurse": [nurse.id]}}
+        assert client.patch(SETTINGS_URL, headers=auth, json={"operational_preferences": prefs}).status_code == 422
+        r = client.patch(SETTINGS_URL + f"?expected_version={version}", headers=auth, json={"operational_preferences": prefs})
+        assert r.status_code == 200
+        assert client.patch(SETTINGS_URL, headers=auth, json={"operational_preferences": {}}).status_code == 422
+        db.session.refresh(clinic_settings)
+        assert clinic_settings.version == version + 1
+        assert clinic_settings.operational_preferences["patient_self_booking_staff"]["nurse"] == [nurse.id]

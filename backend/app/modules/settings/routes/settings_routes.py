@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import get_jwt_identity
 from pydantic import ValidationError as PydanticValidationError
 
@@ -28,6 +28,8 @@ from app.modules.settings.services.clinic_settings_service import (
     ensure_clinic_settings,
     get_clinic_settings,
     update_clinic_settings,
+    get_patient_booking_policy,
+    update_patient_booking_policy,
 )
 from app.modules.settings.services.integration_config_service import (
     create_integration_config,
@@ -151,6 +153,22 @@ def _validation_error_response(
     )
 
 
+def _integration_write_validation_error_response():
+    # Pydantic error input, context and locations can contain submitted
+    # credentials or arbitrary caller-supplied keys. Return no such values.
+    return (
+        jsonify(
+            {
+                "success": False,
+                "error": "Validation failed",
+                "details": [{"type": "invalid_integration_payload",
+                             "msg": "Invalid integration request"}],
+            }
+        ),
+        422,
+    )
+
+
 def _serialize_settings(
     settings,
 ) -> dict:
@@ -181,6 +199,51 @@ def get_currency_catalogue():
             raise ValidationError("Currency catalogue does not accept query parameters")
         return jsonify({"success": True, "data": {"version": CATALOGUE_VERSION,
                         "scope": "payroll", "items": catalogue_items()}}), 200
+    except Exception as exc:
+        return _handle_route_error(exc)
+
+
+def _booking_policy_response(data):
+    response = jsonify({"success": True, "data": data})
+    response.headers["Cache-Control"] = "private, no-store, max-age=0"
+    return response, 200
+
+
+def _booking_policy_clinic():
+    # Patient self-booking is still a staged capability. Do not broaden
+    # activation or the existing selected-clinic Admin authority here.
+    if not current_app.testing:
+        from app.core.exceptions import ServiceUnavailableError
+        raise ServiceUnavailableError("Patient booking configuration is staged")
+    return _get_current_clinic_id(_get_current_user())
+
+
+@settings_bp.get("/clinic/patient-booking")
+@role_required(*SETTINGS_WRITE_ROLES)
+def read_patient_booking_policy():
+    try:
+        clinic_id = _booking_policy_clinic()
+        if set(request.args) - {"page"} or len(request.args.getlist("page")) > 1:
+            raise ValidationError("Invalid booking policy query")
+        raw = request.args.get("page", "1")
+        if not raw.isascii() or not raw.isdecimal() or len(raw) > 5 or not 1 <= int(raw) <= 10000:
+            raise ValidationError("Invalid booking policy page")
+        return _booking_policy_response(get_patient_booking_policy(clinic_id, int(raw)))
+    except Exception as exc:
+        return _handle_route_error(exc)
+
+
+@settings_bp.patch("/clinic/patient-booking")
+@role_required(*SETTINGS_WRITE_ROLES)
+def write_patient_booking_policy():
+    try:
+        clinic_id = _booking_policy_clinic()
+        raw = request.get_json(silent=True)
+        if request.args or not isinstance(raw, dict) or set(raw) != {"expected_version", "staff"}:
+            raise ValidationError("Invalid booking policy request")
+        return _booking_policy_response(update_patient_booking_policy(
+            clinic_id, expected_version=raw["expected_version"], staff=raw["staff"],
+        ))
     except Exception as exc:
         return _handle_route_error(exc)
 
@@ -487,8 +550,8 @@ def create_integration():
             201,
         )
 
-    except PydanticValidationError as exc:
-        return _validation_error_response(exc)
+    except PydanticValidationError:
+        return _integration_write_validation_error_response()
 
     except Exception as exc:
         return _handle_route_error(exc)
@@ -589,8 +652,8 @@ def update_integration(provider: str):
             200,
         )
 
-    except PydanticValidationError as exc:
-        return _validation_error_response(exc)
+    except PydanticValidationError:
+        return _integration_write_validation_error_response()
 
     except Exception as exc:
         return _handle_route_error(exc)
@@ -726,8 +789,8 @@ def rotate_integration(provider: str):
             200,
         )
 
-    except PydanticValidationError as exc:
-        return _validation_error_response(exc)
+    except PydanticValidationError:
+        return _integration_write_validation_error_response()
 
     except Exception as exc:
         return _handle_route_error(exc)

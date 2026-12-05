@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, jsonify, request, g, current_app
 from pydantic import BaseModel, ConfigDict, Field, ValidationError as SchemaError, field_validator
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from app.extensions import db
 from app.core.auth.user.models.user_model import User
@@ -24,6 +24,7 @@ from app.modules.appointment.services.appointment_service import (
     create_appointment, cancel_appointment, get_appointments_for_patient,
 )
 from app.modules.staff.models.staff_model import Staff
+from app.modules.settings.models.clinic_settings import ClinicSettings
 from app.modules.prescription.models.prescription_model import Prescription
 from app.modules.billing.models.billing_model import Invoice
 
@@ -138,28 +139,81 @@ def _booking_times(start, end):
     return start_utc.replace(tzinfo=None), end_utc.replace(tzinfo=None)
 
 
-def _doctor(staff_id, clinic_id):
-    row = db.session.execute(
-        select(Staff).join(User, Staff.user_id == User.id).where(
-            Staff.id == staff_id,
-            Staff.clinic_id == clinic_id,
-            Staff.status == StaffStatus.ACTIVE,
-            User.role == Role.DOCTOR,
-            User.is_active.is_(True),
-            User.clinic_id == clinic_id,
-        )
-    ).scalar_one_or_none()
+# Existing doctor bookings remain the default. Only explicit clinic-owned
+# staff/role pairs can add an in-person nursing or medication consultation.
+# No new clinical privileges, prescriptions, laboratory or imaging orders.
+_DOCTOR_BOOKING_TYPES = (
+    AppointmentType.IN_PERSON, AppointmentType.TELEMEDICINE, AppointmentType.FOLLOW_UP,
+)
+_BOOKABLE_EXTRA_ROLES = (Role.NURSE, Role.PHARMACIST)
+_SERVICE_BY_ROLE = {
+    Role.DOCTOR: 'doctor_consultation',
+    Role.NURSE: 'nursing_visit',
+    Role.PHARMACIST: 'medication_consultation',
+}
+
+
+def _configured_booking_staff(clinic_id):
+    settings = db.session.execute(select(ClinicSettings).where(
+        ClinicSettings.clinic_id == clinic_id,
+        ClinicSettings.is_enabled.is_(True),
+    )).scalar_one_or_none()
+    prefs = settings.operational_preferences if settings is not None else None
+    raw = prefs.get('patient_self_booking_staff') if isinstance(prefs, dict) else None
+    # Malformed or missing configuration never expands access.
+    if not isinstance(raw, dict) or set(raw) - {role.value for role in _BOOKABLE_EXTRA_ROLES}:
+        return {}
+    result = {}
+    for role in _BOOKABLE_EXTRA_ROLES:
+        ids = raw.get(role.value, [])
+        if (not isinstance(ids, list) or len(ids) > 1000 or
+                any(type(i) is not int or not 0 < i <= 2147483647 for i in ids)):
+            return {}
+        result[role] = tuple(sorted(set(ids)))
+    return result
+
+
+def _eligible_clinicians(clinic_id):
+    allowed = [User.role == Role.DOCTOR]
+    for role, staff_ids in _configured_booking_staff(clinic_id).items():
+        if staff_ids:
+            allowed.append(and_(User.role == role, Staff.id.in_(staff_ids)))
+    return select(Staff, User.role).join(User, Staff.user_id == User.id).where(
+        Staff.clinic_id == clinic_id,
+        Staff.status == StaffStatus.ACTIVE,
+        User.is_active.is_(True),
+        User.clinic_id == clinic_id,
+        or_(*allowed),
+    )
+
+
+def _booking_types(role):
+    return _DOCTOR_BOOKING_TYPES if role == Role.DOCTOR else (AppointmentType.IN_PERSON,)
+
+
+def _booking_clinician(staff_id, clinic_id, appointment_type):
+    row = db.session.execute(_eligible_clinicians(clinic_id).where(
+        Staff.id == staff_id,
+    )).one_or_none()
     if row is None:
         raise NotFoundError('Clinician unavailable')
-    return row
+    staff, role = row
+    if appointment_type not in _booking_types(role):
+        raise ValidationError('Unsupported appointment type for selected clinician')
+    return staff
 
 
 @patient_portal_bp.get('/me')
 @role_required(Role.PATIENT)
 def me():
     try:
-        _, patient, _ = _patient_context()
-        return _response({'first_name': patient.first_name, 'last_name': patient.last_name})
+        user, patient, _ = _patient_context()
+        return _response({
+            'first_name': patient.first_name,
+            'last_name': patient.last_name,
+            'patient_id': patient.id,
+            'user_id': user.id,
+        })
     except (DomainError, SchemaError) as exc:
         return _failure(exc)
 
@@ -169,18 +223,15 @@ def me():
 def clinicians():
     try:
         _, _, clinic_id = _patient_context()
-        rows = db.session.execute(
-            select(Staff).join(User, Staff.user_id == User.id).where(
-                Staff.clinic_id == clinic_id,
-                Staff.status == StaffStatus.ACTIVE,
-                User.role == Role.DOCTOR,
-                User.is_active.is_(True),
-                User.clinic_id == clinic_id,
-            ).order_by(Staff.last_name, Staff.first_name, Staff.id).limit(100)
-        ).scalars().all()
+        rows = db.session.execute(_eligible_clinicians(clinic_id).order_by(
+            Staff.last_name, Staff.first_name, Staff.id,
+        ).limit(100)).all()
         return _response({'items': [
-            {'id': row.id, 'name': f'{row.first_name} {row.last_name}', 'specialty': row.specialty}
-            for row in rows
+            {'id': row.id, 'name': f'{row.first_name} {row.last_name}',
+             'specialty': row.specialty, 'role': role.value,
+             'service': _SERVICE_BY_ROLE[role],
+             'appointment_types': [kind.value for kind in _booking_types(role)]}
+            for row, role in rows
         ], 'availability_verified': False})
     except (DomainError, SchemaError) as exc:
         return _failure(exc)
@@ -210,7 +261,7 @@ def book():
         payload = PatientBookingSchema.model_validate(raw)
         if payload.appointment_type not in (AppointmentType.IN_PERSON, AppointmentType.TELEMEDICINE, AppointmentType.FOLLOW_UP):
             raise ValidationError('Unsupported self-service appointment type')
-        _doctor(payload.staff_id, clinic_id)
+        _booking_clinician(payload.staff_id, clinic_id, payload.appointment_type)
         start, end = _booking_times(payload.scheduled_start, payload.scheduled_end)
         key = request.headers.get('Idempotency-Key', '')
         if not isinstance(key, str) or not (16 <= len(key) <= 128) or not key.isascii() or not all(c.isalnum() or c in '-_' for c in key):

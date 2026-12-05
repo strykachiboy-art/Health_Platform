@@ -6,6 +6,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
+from app.core.auth.user.models.user_model import User
+from app.core.enums.role_enums import Role
+from app.core.enums.staff_enums import StaffStatus
+from app.modules.staff.models.staff_model import Staff
 from app.modules.clinic.models.clinic_model import Clinic
 from app.modules.settings.models.clinic_settings import ClinicSettings
 from app.modules.settings.schemas.clinic_settings import (
@@ -66,6 +70,94 @@ def _settings_data(
     )
 
 
+_BOOKING_KEY = "patient_self_booking_staff"
+_BOOKING_ROLES = {"nurse": Role.NURSE, "pharmacist": Role.PHARMACIST}
+
+
+def _parse_booking_policy(raw):
+    if not isinstance(raw, dict) or set(raw) - set(_BOOKING_ROLES):
+        raise ValidationError("Invalid clinician booking policy")
+    result = {}
+    for name in _BOOKING_ROLES:
+        ids = raw.get(name, [])
+        if (not isinstance(ids, list) or len(ids) > 1000 or
+                any(type(i) is not int or not 0 < i <= 2147483647 for i in ids) or
+                len(set(ids)) != len(ids)):
+            raise ValidationError("Invalid clinician booking policy")
+        result[name] = sorted(ids)
+    return result
+
+
+def _active_booking_staff(clinic_id):
+    return select(Staff, User.role).join(User, Staff.user_id == User.id).where(
+        Staff.clinic_id == clinic_id,
+        Staff.status == StaffStatus.ACTIVE,
+        User.clinic_id == clinic_id,
+        User.is_active.is_(True),
+        User.role.in_(tuple(_BOOKING_ROLES.values())),
+    )
+
+
+def _validate_booking_policy(clinic_id, raw):
+    policy = _parse_booking_policy(raw)
+    for name, ids in policy.items():
+        if not ids:
+            continue
+        rows = db.session.execute(_active_booking_staff(clinic_id).where(
+            Staff.id.in_(ids), User.role == _BOOKING_ROLES[name],
+        )).all()
+        if {staff.id for staff, _ in rows} != set(ids):
+            raise ValidationError("Selected clinician unavailable for this service")
+    return policy
+
+
+def _booking_snapshot(settings):
+    prefs = settings.operational_preferences
+    valid = isinstance(prefs, dict)
+    try:
+        policy = _parse_booking_policy(prefs.get(_BOOKING_KEY, {})) if valid else None
+    except ValidationError:
+        valid = False
+        policy = None
+    return {"clinic_id": settings.clinic_id, "version": settings.version,
+            "settings_enabled": settings.is_enabled, "policy_valid": valid,
+            "staff": policy}
+
+
+def get_patient_booking_policy(clinic_id, page):
+    _get_clinic(clinic_id)
+    settings = _get_settings(clinic_id)
+    rows = db.session.execute(_active_booking_staff(clinic_id).order_by(Staff.id)
+                              .offset((page - 1) * 100).limit(101)).all()
+    return {**_booking_snapshot(settings), "page": page, "has_next": len(rows) > 100,
+            "candidates": [{"staff_id": staff.id, "role": role.value,
+                            "name": f"{staff.first_name} {staff.last_name}",
+                            "specialty": staff.specialty, "department_id": staff.department_id}
+                           for staff, role in rows[:100]]}
+
+
+@transactional
+def update_patient_booking_policy(clinic_id, *, expected_version, staff):
+    clinic = _get_clinic(clinic_id)
+    _ensure_active_clinic(clinic)
+    settings = _get_settings(clinic_id, lock=True)
+    if type(expected_version) is not int or expected_version < 1:
+        raise ValidationError("Expected settings version required")
+    if settings.version != expected_version:
+        raise ConflictError("Clinic settings were modified by another request")
+    if not settings.is_enabled:
+        raise ConflictError("Clinic settings are disabled")
+    if not isinstance(settings.operational_preferences, dict):
+        raise ConflictError("Operational preferences require reconciliation")
+    if not isinstance(staff, dict) or set(staff) != set(_BOOKING_ROLES):
+        raise ValidationError("Both clinician role lists are required")
+    policy = _validate_booking_policy(clinic_id, staff)
+    settings.operational_preferences = {**settings.operational_preferences, _BOOKING_KEY: policy}
+    settings.version += 1
+    db.session.flush()
+    return _booking_snapshot(settings)
+
+
 @transactional
 def create_clinic_settings(
     clinic_id: int,
@@ -89,9 +181,13 @@ def create_clinic_settings(
             "Clinic settings already exist"
         )
 
+    data = _settings_data(payload)
+    prefs = data.get("operational_preferences", {})
+    if _BOOKING_KEY in prefs:
+        data["operational_preferences"] = {**prefs, _BOOKING_KEY: _validate_booking_policy(clinic_id, prefs[_BOOKING_KEY])}
     settings = ClinicSettings(
         clinic_id=clinic_id,
-        **_settings_data(payload),
+        **data,
     )
 
     db.session.add(settings)
@@ -150,6 +246,19 @@ def update_clinic_settings(
         raise ValidationError(
             "At least one settings field must be provided"
         )
+
+    if "operational_preferences" in changes:
+        new_prefs = changes["operational_preferences"]
+        old_prefs = settings.operational_preferences
+        if not isinstance(old_prefs, dict):
+            raise ConflictError("Operational preferences require reconciliation")
+        # Preserve existing replacement semantics, but never modify or remove
+        # an eligibility policy via the generic API without its CAS version.
+        if (_BOOKING_KEY in old_prefs or _BOOKING_KEY in new_prefs):
+            if expected_version is None:
+                raise ValidationError("Clinician booking policy requires expected_version")
+            if _BOOKING_KEY in new_prefs:
+                changes["operational_preferences"] = {**new_prefs, _BOOKING_KEY: _validate_booking_policy(clinic_id, new_prefs[_BOOKING_KEY])}
 
     for field, value in changes.items():
         setattr(

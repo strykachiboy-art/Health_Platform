@@ -28,12 +28,16 @@ def _booking(staff_id, *, start=None):
 
 
 def test_patient_profile_self_only(client, enrolled):
-    _, patient, headers = enrolled
+    user, patient, headers = enrolled
     r = client.get('/api/v1/patient-portal/me', headers=headers)
     assert r.status_code == 200
-    assert r.json['data']['first_name'] == patient.first_name
-    assert 'patient_id' not in r.json['data']
-    assert 'clinic_id' not in r.json['data']
+    assert r.json['data'] == {
+        'first_name': patient.first_name,
+        'last_name': patient.last_name,
+        'patient_id': patient.id,
+        'user_id': user.id,
+    }
+    assert 'no-store' in r.headers['Cache-Control']
 
 
 def test_staff_cannot_use_patient_portal(client, clinic, make_user, auth_headers_for):
@@ -206,3 +210,186 @@ def test_booking_cannot_request_emergency_type(client, enrolled, make_staff):
                     headers={**headers, 'Idempotency-Key': 's12-unique-booking-key-05'},
                     json=body)
     assert r.status_code == 422
+
+
+
+def test_win07_profile_uses_distinct_verified_identifiers(client, clinic, make_user,
+                                                     make_patient, auth_headers_for):
+    user = make_user(clinic, role=Role.PATIENT, id=8001)
+    patient = make_patient(clinic, user_id=user.id, id=9001)
+    other_user = make_user(clinic, role=Role.PATIENT, id=8002)
+    other = make_patient(clinic, user_id=other_user.id, id=9002)
+    headers = auth_headers_for(user)
+    r = client.get('/api/v1/patient-portal/me', headers=headers)
+    assert r.status_code == 200
+    assert r.json['data']['patient_id'] == patient.id == 9001
+    assert r.json['data']['user_id'] == user.id == 8001
+    assert patient.id != user.id
+    # Query parameters cannot change the server-owned identity. Preserve the
+    # existing endpoint's query handling rather than introducing a new selector.
+    r = client.get(f'/api/v1/patient-portal/me?patient_id={other.id}&user_id={other_user.id}',
+                   headers=headers)
+    assert r.status_code == 200
+    assert r.json['data']['patient_id'] == patient.id
+    assert r.json['data']['user_id'] == user.id
+
+
+def test_win07_profile_inactive_enrollment_denied(client, clinic, make_user,
+                                                  make_patient, auth_headers_for):
+    user = make_user(clinic, role=Role.PATIENT)
+    make_patient(clinic, user_id=user.id, is_active=False)
+    r = client.get('/api/v1/patient-portal/me', headers=auth_headers_for(user))
+    assert r.status_code == 409
+    assert r.json['code'] == 'PATIENT_ENROLLMENT_REQUIRED'
+    assert 'data' not in r.json
+
+
+def test_win07_profile_wrong_clinic_enrollment_denied(client, clinic, make_clinic,
+                                                     make_user, make_patient,
+                                                     auth_headers_for):
+    user = make_user(clinic, role=Role.PATIENT)
+    other_clinic = make_clinic()
+    make_patient(other_clinic, user_id=user.id)
+    r = client.get('/api/v1/patient-portal/me', headers=auth_headers_for(user))
+    assert r.status_code == 409
+    assert r.json['code'] == 'PATIENT_ENROLLMENT_REQUIRED'
+    assert 'data' not in r.json
+
+
+# WIN07 R02C — explicit, clinic-owned appointment eligibility.
+def _booking_policy(db_session, clinic, policy, *, enabled=True):
+    from app.modules.settings.models.clinic_settings import ClinicSettings
+    row = ClinicSettings(clinic_id=clinic.id, is_enabled=enabled,
+                         operational_preferences={'patient_self_booking_staff': policy})
+    db_session.add(row)
+    db_session.flush()
+    return row
+
+
+def _clinicians(client, headers):
+    r = client.get('/api/v1/patient-portal/clinicians', headers=headers)
+    assert r.status_code == 200
+    assert r.json['data']['availability_verified'] is False
+    return {row['id']: row for row in r.json['data']['items']}
+
+
+def test_win07_default_discovery_only_doctors(client, enrolled, make_staff):
+    _, patient, headers = enrolled
+    doctor = make_staff(patient.clinic, role=Role.DOCTOR)
+    make_staff(patient.clinic, role=Role.NURSE)
+    make_staff(patient.clinic, role=Role.PHARMACIST)
+    rows = _clinicians(client, headers)
+    assert set(rows) == {doctor.id}
+    assert rows[doctor.id]['role'] == 'doctor'
+    assert rows[doctor.id]['service'] == 'doctor_consultation'
+    assert rows[doctor.id]['appointment_types'] == ['in_person', 'telemedicine', 'follow_up']
+
+
+def test_win07_explicit_nurse_and_pharmacist_discovery(client, enrolled, make_staff, db_session):
+    _, patient, headers = enrolled
+    nurse = make_staff(patient.clinic, role=Role.NURSE)
+    pharmacist = make_staff(patient.clinic, role=Role.PHARMACIST)
+    unlisted = make_staff(patient.clinic, role=Role.NURSE)
+    _booking_policy(db_session, patient.clinic, {'nurse': [nurse.id], 'pharmacist': [pharmacist.id]})
+    rows = _clinicians(client, headers)
+    assert set(rows) == {nurse.id, pharmacist.id}
+    assert unlisted.id not in rows
+    assert rows[nurse.id]['service'] == 'nursing_visit'
+    assert rows[pharmacist.id]['service'] == 'medication_consultation'
+    assert all(row['appointment_types'] == ['in_person'] for row in rows.values())
+
+
+def test_win07_wrong_role_and_foreign_clinic_never_discover_or_book(client, enrolled, make_staff, make_clinic, db_session):
+    _, patient, headers = enrolled
+    admin = make_staff(patient.clinic, role=Role.ADMIN)
+    foreign = make_staff(make_clinic(), role=Role.NURSE)
+    inactive = make_staff(patient.clinic, role=Role.NURSE, user_is_active=False)
+    pharmacist = make_staff(patient.clinic, role=Role.PHARMACIST)
+    _booking_policy(db_session, patient.clinic, {'nurse': [admin.id, foreign.id, inactive.id, pharmacist.id]})
+    assert _clinicians(client, headers) == {}
+    for i, staff in enumerate((admin, foreign, inactive, pharmacist)):
+        r = client.post('/api/v1/patient-portal/appointments', headers={**headers,
+            'Idempotency-Key': f'win07-deny-booking-{i:02d}'}, json=_booking(staff.id))
+        assert r.status_code == 404
+    assert db_session.query(Appointment).count() == 0
+
+
+def test_win07_malformed_policy_does_not_expand_eligibility(client, enrolled, make_staff, db_session):
+    _, patient, headers = enrolled
+    nurse = make_staff(patient.clinic, role=Role.NURSE)
+    doctor = make_staff(patient.clinic, role=Role.DOCTOR)
+    _booking_policy(db_session, patient.clinic, {'nurse': [nurse.id, True]})
+    assert set(_clinicians(client, headers)) == {doctor.id}
+    r = client.post('/api/v1/patient-portal/appointments', headers={**headers,
+        'Idempotency-Key': 'win07-malformed-policy-01'}, json=_booking(nurse.id))
+    assert r.status_code == 404
+
+
+def test_win07_disabled_policy_does_not_expand_eligibility(client, enrolled, make_staff, db_session):
+    _, patient, headers = enrolled
+    nurse = make_staff(patient.clinic, role=Role.NURSE)
+    _booking_policy(db_session, patient.clinic, {'nurse': [nurse.id]}, enabled=False)
+    assert _clinicians(client, headers) == {}
+    r = client.post('/api/v1/patient-portal/appointments', headers={**headers,
+        'Idempotency-Key': 'win07-disabled-policy-01'}, json=_booking(nurse.id))
+    assert r.status_code == 404
+
+
+def test_win07_extra_clinicians_reject_remote_and_follow_up_booking(client, enrolled, make_staff, db_session):
+    _, patient, headers = enrolled
+    nurse = make_staff(patient.clinic, role=Role.NURSE)
+    pharmacist = make_staff(patient.clinic, role=Role.PHARMACIST)
+    _booking_policy(db_session, patient.clinic, {'nurse': [nurse.id], 'pharmacist': [pharmacist.id]})
+    for i, staff in enumerate((nurse, pharmacist)):
+        for kind in ('telemedicine', 'follow_up'):
+            body = _booking(staff.id)
+            body['appointment_type'] = kind
+            r = client.post('/api/v1/patient-portal/appointments', headers={**headers,
+                'Idempotency-Key': f'win07-type-deny-{i}-{kind}'}, json=body)
+            assert r.status_code == 422
+    assert db_session.query(Appointment).count() == 0
+
+
+def test_win07_eligible_nurse_real_booking_and_idempotency(client, enrolled, make_staff, db_session):
+    _, patient, headers = enrolled
+    nurse = make_staff(patient.clinic, role=Role.NURSE)
+    _booking_policy(db_session, patient.clinic, {'nurse': [nurse.id]})
+    body = _booking(nurse.id)
+    h = {**headers, 'Idempotency-Key': 'win07-nurse-real-booking-01'}
+    first = client.post('/api/v1/patient-portal/appointments', headers=h, json=body)
+    assert first.status_code == 201
+    second = client.post('/api/v1/patient-portal/appointments', headers=h, json=body)
+    assert second.status_code == 201
+    assert first.json['data']['id'] == second.json['data']['id']
+    rows = db_session.query(Appointment).all()
+    assert len(rows) == 1
+    assert rows[0].staff_id == nurse.id and rows[0].patient_id == patient.id
+    assert rows[0].clinic_id == patient.clinic_id
+
+
+def test_win07_eligible_pharmacist_real_booking_and_overlap(client, enrolled, make_staff, db_session):
+    _, patient, headers = enrolled
+    pharmacist = make_staff(patient.clinic, role=Role.PHARMACIST)
+    _booking_policy(db_session, patient.clinic, {'pharmacist': [pharmacist.id]})
+    body = _booking(pharmacist.id)
+    first = client.post('/api/v1/patient-portal/appointments', headers={**headers,
+        'Idempotency-Key': 'win07-pharmacist-booking-01'}, json=body)
+    assert first.status_code == 201
+    assert first.json['data']['staff_id'] == pharmacist.id
+    second = client.post('/api/v1/patient-portal/appointments', headers={**headers,
+        'Idempotency-Key': 'win07-pharmacist-booking-02'}, json=body)
+    assert second.status_code == 409
+    assert db_session.query(Appointment).count() == 1
+
+
+def test_win07_revoked_staff_policy_denies_new_booking(client, enrolled, make_staff, db_session):
+    _, patient, headers = enrolled
+    nurse = make_staff(patient.clinic, role=Role.NURSE)
+    settings = _booking_policy(db_session, patient.clinic, {'nurse': [nurse.id]})
+    assert nurse.id in _clinicians(client, headers)
+    settings.operational_preferences = {'patient_self_booking_staff': {}}
+    db_session.flush()
+    assert nurse.id not in _clinicians(client, headers)
+    r = client.post('/api/v1/patient-portal/appointments', headers={**headers,
+        'Idempotency-Key': 'win07-revoked-policy-01'}, json=_booking(nurse.id))
+    assert r.status_code == 404
