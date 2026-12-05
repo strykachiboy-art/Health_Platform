@@ -819,7 +819,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
                       ),
                     ),
                   if (!widget.patientOnly && widget.conversationId == null &&
-                      AmbulanceCallWorkspace.roles.contains(_role))
+                      AmbulanceCallWorkspace.hasRole(_role))
                     TextButton(
                       onPressed: _canAct ? () async {
                         await Navigator.of(context).push<void>(MaterialPageRoute<void>(

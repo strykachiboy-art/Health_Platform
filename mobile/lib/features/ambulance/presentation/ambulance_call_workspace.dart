@@ -21,6 +21,11 @@ class AmbulanceCallWorkspace extends StatefulWidget {
   final http.Client? transport;
 
   static const roles = {'admin', 'ambulance_coordinator', 'ambulance_dispatcher', 'driver', 'paramedic', 'emt', 'doctor'};
+
+  static bool hasRole(String? role) {
+    if (role == null) return false;
+    return roles.contains(role.trim().toLowerCase());
+  }
   @override
   State<AmbulanceCallWorkspace> createState() => _AmbulanceCallWorkspaceState();
 }
@@ -72,7 +77,7 @@ class _AmbulanceCallWorkspaceState extends State<AmbulanceCallWorkspace> with Wi
   Future<void> _identify() async {
     try {
       final a = await _api.check();
-      if (!chatFStaged || !AmbulanceCallWorkspace.roles.contains(a.role) || !await ChatFScreenProtection.verified()) {
+      if (!chatFStaged || !AmbulanceCallWorkspace.hasRole(a.role) || !await ChatFScreenProtection.verified()) {
         _invalidate(); return;
       }
       if (_active) {
