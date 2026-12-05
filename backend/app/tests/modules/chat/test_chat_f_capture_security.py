@@ -124,3 +124,31 @@ def test_document_multipart_memory_parser_and_download_audit(client,db,protected
     assert client.get(path,headers=h).data==raw
     assert client.get(path,headers=p[2][1][2]).status_code in (403,404)
     assert db.session.query(AuditLog).filter_by(description='MEDIA_ACCESS_DENIED').count()>=1
+
+
+@pytest.mark.parametrize("actor", [1, 2, 3])
+def test_win08a_media_capabilities_deny_pending_outsider_foreign(client, protected, actor):
+    response = client.get(url(protected, "media-capabilities"), headers=protected[2][1][actor])
+    assert response.status_code in (403, 404)
+
+
+def test_win08a_media_capabilities_configured_and_no_secret(client, app, protected):
+    path = url(protected, "media-capabilities")
+    h = protected[2][1][0]
+    response = client.get(path, headers=h)
+    receipt = data(response)
+    assert receipt == {"clinic_id": protected[2][0][0].clinic_id,
+                       "conversation_id": protected[0],
+                       "document_upload_configured": True,
+                       "voice_upload_configured": True,
+                       "attachment_read_configured": True,
+                       "provider_health_verified": False,
+                       "gallery_import_allowed": False}
+    assert "no-store" in response.headers["Cache-Control"]
+    assert protected[4] not in response.data
+    app.config["CHAT_MEDIA_AUDIO_PROBE_CALLBACK"] = None
+    assert data(client.get(path, headers=h))["voice_upload_configured"] is False
+    app.config["CHAT_MEDIA_ENABLED"] = False
+    receipt = data(client.get(path, headers=h))
+    assert not any(receipt[k] for k in ("document_upload_configured", "voice_upload_configured", "attachment_read_configured"))
+    assert client.get(path + "?clinic_id=1", headers=h).status_code == 422

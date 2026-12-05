@@ -106,6 +106,49 @@ def _configured() -> tuple[Path, Fernet | MultiFernet, object, object]:
     return root, fernet, scanner, probe
 
 
+def media_capabilities(*, clinic_id: int, user_id: int, conversation_id: int) -> dict:
+    """Authorized configuration snapshot, never a claim of provider health.
+
+    A positive value still requires the actual upload to pass provider checks.
+    Protected image grants are a separate, more restrictive workflow.
+    """
+    ensure_clinic_active(clinic_id)
+    require_eligible_staff(clinic_id, user_id)
+    conversation = ChatSecurityService.ensure_user_can_send_message(user_id, conversation_id)
+    if conversation.clinic_id != clinic_id or conversation.status != ConversationStatus.ACTIVE:
+        raise NotFoundError("Active conversation not found")
+    ChatPolicyService.ensure_chat_enabled(clinic_id)
+    result = {"clinic_id": clinic_id, "conversation_id": conversation_id,
+              "document_upload_configured": False, "voice_upload_configured": False,
+              "attachment_read_configured": False, "provider_health_verified": False,
+              "gallery_import_allowed": False}
+    try:
+        _root, _key, _scanner, probe = _configured()
+    except ValidationError:
+        return result
+    result["attachment_read_configured"] = True
+    try:
+        ChatPolicyService.ensure_attachment_allowed(clinic_id, 1, AttachmentType.DOCUMENT)
+        result["document_upload_configured"] = True
+    except ValidationError:
+        pass
+    if callable(probe):
+        try:
+            ChatPolicyService.ensure_voice_messages_allowed(clinic_id)
+            ChatPolicyService.ensure_attachment_allowed(clinic_id, 1, AttachmentType.AUDIO)
+            result["voice_upload_configured"] = True
+        except ValidationError:
+            pass
+    from app.modules.chat.services.capture_security import gallery_authorize
+    from app.core.exceptions import DomainError
+    try:
+        gallery_authorize(clinic_id, user_id, conversation_id)
+        result['gallery_import_allowed'] = True
+    except DomainError:
+        pass
+    return result
+
+
 def _sniff(data: bytes, mime: str) -> bool:
     if mime == "image/png":
         return data.startswith(b"\x89PNG\r\n\x1a\n")
@@ -179,13 +222,13 @@ def _storage_path(root: Path, storage_key: str) -> Path:
 
 def create_media_message(*, clinic_id: int, conversation_id: int,
                          sender_id: int, kind: str, upload: FileStorage,
-                         request_id: str, caption: str | None = None, capture: bool = False) -> tuple[Message, bool]:
+                         request_id: str, caption: str | None = None, capture: bool = False, image_import: bool = False) -> tuple[Message, bool]:
     """Create one canonical message+attachment+outbox transaction.
 
     PostgreSQL conversation row lock serializes same-conversation UUID retries.
     A timeout-after-commit can be reconciled via the same request UUID.
     """
-    if type(capture) is not bool or (kind == "image") != capture:
+    if type(capture) is not bool or type(image_import) is not bool or (capture and image_import) or (kind == "image") != (capture or image_import):
         raise ValidationError("Protected photo capture required")
     if kind not in _TYPES:
         raise ValidationError("Unsupported chat media category")
@@ -202,6 +245,9 @@ def create_media_message(*, clinic_id: int, conversation_id: int,
     authorized = ChatSecurityService.ensure_user_can_send_message(sender_id, conversation_id)
     if authorized.clinic_id != clinic_id or authorized.status != ConversationStatus.ACTIVE:
         raise NotFoundError("Active conversation not found")
+    if image_import:
+        from app.modules.chat.services.capture_security import gallery_authorize
+        gallery_authorize(clinic_id, sender_id, conversation_id)
     if kind == "audio":
         ChatPolicyService.ensure_voice_messages_allowed(clinic_id)
     mime = (upload.mimetype or "").lower().strip()
@@ -248,6 +294,9 @@ def create_media_message(*, clinic_id: int, conversation_id: int,
         if capture:
             from app.modules.chat.services.capture_security import authorize
             authorize(clinic_id, sender_id, conversation_id)
+        if image_import:
+            from app.modules.chat.services.capture_security import gallery_authorize
+            gallery_authorize(clinic_id, sender_id, conversation_id)
         existing = db.session.execute(select(MessageAttachment).where(
             MessageAttachment.clinic_id == clinic_id,
             MessageAttachment.storage_key == storage_key,

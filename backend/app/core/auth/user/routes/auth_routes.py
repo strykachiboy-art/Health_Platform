@@ -905,3 +905,33 @@ def clear_tenant_context_route():
         db.session.rollback()
         return jsonify({'success': False, 'error': str(exc)}), exc.status_code
     return jsonify({'success': True, 'data': tokens}), 200
+
+# WIN09: linking is intentionally separate from public Google login.
+from app.core.utils.decorators import role_required as _win09_role_required
+
+@auth_bp.post("/google/desktop/link")
+@limiter.limit(lambda: current_app.config.get("AUTH_GOOGLE_RATE_LIMIT", "5 per minute"))
+@_win09_role_required(Role.PATIENT)
+def win09_link_google_desktop():
+    from app.modules.patient.services import win09_patient_account_service as account
+    from app.core.auth.user.services.google_desktop_auth_service import verify_desktop_google_code
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or set(payload) != {"current_password", "code", "code_verifier", "redirect_uri", "nonce"}:
+        return jsonify({"success": False, "error": "Invalid Google account link request"}), 400
+    password = payload["current_password"]
+    try:
+        data = GoogleDesktopCodeSchema.model_validate({k:v for k,v in payload.items() if k != "current_password"})
+    except PydanticValidationError:
+        return jsonify({"success": False, "error": "Invalid Google account link request"}), 400
+    try:
+        uid = int(get_jwt_identity())
+        claims = get_jwt()
+        account.verify_password(uid, password, claims)
+        verified = verify_desktop_google_code(**data.model_dump())
+        result = account.link_google(uid, password, claims, verified)
+    except DomainError as exc:
+        db.session.rollback()
+        return jsonify({"success": False, "error": str(exc)}), exc.status_code
+    response = jsonify({"success": True, "data": result})
+    response.headers["Cache-Control"] = "private, no-store, max-age=0"
+    return response, 200

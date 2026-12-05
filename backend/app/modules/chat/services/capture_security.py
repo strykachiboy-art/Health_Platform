@@ -67,6 +67,12 @@ def authorize(clinic_id, user_id, conversation_id):
     return c
 
 
+def gallery_authorize(clinic_id, user_id, conversation_id):
+    if not current_app.testing or current_app.config.get("WIN09_CHAT_IMAGE_IMPORT_ENABLED") is not True:
+        raise ValidationError("Image uploads require a protected capture grant")
+    return authorize(clinic_id, user_id, conversation_id)
+
+
 def audit(event, clinic_id, user_id, *, conversation_id=None, operation_id=None):
     payload = {'event': event}
     if conversation_id is not None:
@@ -195,6 +201,23 @@ def upload(request, clinic_id, user_id, conversation_id, claims):
         if set(form)-{'kind','client_request_id','caption'} or set(files)!={'file'} or any(len(form.getlist(k))!=1 for k in form) or len(files.getlist('file'))!=1:
             raise ValidationError('Invalid media fields')
         kind=form.get('kind')
+        if kind == 'image':
+            gallery_authorize(clinic_id, user_id, conversation_id)
+            image = files['file']
+            mime = image.mimetype
+            if mime not in ('image/jpeg','image/png'):
+                raise ValidationError('JPEG or PNG image required')
+            raw = image.stream.read(MAX_PHOTO + 1)
+            if not 0 < len(raw) <= MAX_PHOTO:
+                raise ValidationError('Invalid protected image')
+            _, _, scanner, _ = media._configured()
+            if scanner(raw, mime) is not True:
+                raise ValidationError('Chat media failed the security scan')
+            clean = canonical_photo(raw, mime)
+            with BytesIO(clean) as stream:
+                file = FileStorage(stream=stream, filename='clinical-image.png', content_type='image/png')
+                return media.create_media_message(clinic_id=clinic_id, conversation_id=conversation_id, sender_id=user_id,
+                    kind='image', upload=file, request_id=form.get('client_request_id',''), caption=form.get('caption'), image_import=True)
         if kind not in ('audio','document'):
             raise ValidationError('Image uploads require a protected capture grant')
         return media.create_media_message(clinic_id=clinic_id,conversation_id=conversation_id,sender_id=user_id,

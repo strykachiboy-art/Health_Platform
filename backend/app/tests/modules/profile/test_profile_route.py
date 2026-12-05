@@ -122,7 +122,6 @@ def test_get_my_profile_rejects_invalid_role(
     client,
     user,
     auth_headers_for,
-    assert_forbidden,
 ):
     headers = auth_headers_for(
         user,
@@ -134,14 +133,15 @@ def test_get_my_profile_rejects_invalid_role(
         headers=headers,
     )
 
-    assert_forbidden(response)
+    # A forged role is rejected by JWT validation before route RBAC.
+    assert response.status_code == 401, response.get_json()
+    assert response.get_json() == {"msg": "Token has been revoked"}
 
 
 def test_update_my_profile_rejects_invalid_role(
     client,
     user,
     auth_headers_for,
-    assert_forbidden,
 ):
     headers = auth_headers_for(
         user,
@@ -156,7 +156,9 @@ def test_update_my_profile_rejects_invalid_role(
         },
     )
 
-    assert_forbidden(response)
+    # A forged role is rejected by JWT validation before route RBAC.
+    assert response.status_code == 401, response.get_json()
+    assert response.get_json() == {"msg": "Token has been revoked"}
 
 
 @pytest.mark.parametrize(
@@ -181,6 +183,7 @@ def test_update_my_profile_rejects_invalid_role(
 def test_get_my_profile_accepts_supported_roles(
     client,
     user,
+    db,
     auth_headers_for,
     profile_routes,
     monkeypatch,
@@ -202,10 +205,10 @@ def test_get_my_profile_accepts_supported_roles(
         get_profile_mock,
     )
 
-    headers = auth_headers_for(
-        user,
-        role=role,
-    )
+    # Persist the real role before signing; never spoof a role claim.
+    user.role = role
+    db.session.flush()
+    headers = auth_headers_for(user)
 
     response = client.get(
         "/api/v1/profile/me",
@@ -246,6 +249,7 @@ def test_get_my_profile_accepts_supported_roles(
 def test_update_my_profile_accepts_supported_roles(
     client,
     user,
+    db,
     auth_headers_for,
     profile_routes,
     monkeypatch,
@@ -267,10 +271,10 @@ def test_update_my_profile_accepts_supported_roles(
         update_profile_mock,
     )
 
-    headers = auth_headers_for(
-        user,
-        role=role,
-    )
+    # Persist the real role before signing; never spoof a role claim.
+    user.role = role
+    db.session.flush()
+    headers = auth_headers_for(user)
 
     response = client.patch(
         "/api/v1/profile/me",
@@ -1186,7 +1190,6 @@ def test_upload_my_profile_image_rejects_invalid_role(
     client,
     user,
     auth_headers_for,
-    assert_forbidden,
 ):
     headers = auth_headers_for(
         user,
@@ -1198,14 +1201,15 @@ def test_upload_my_profile_image_rejects_invalid_role(
         headers=headers,
     )
 
-    assert_forbidden(response)
+    # A forged role is rejected by JWT validation before route RBAC.
+    assert response.status_code == 401, response.get_json()
+    assert response.get_json() == {"msg": "Token has been revoked"}
 
 
 def test_delete_my_profile_image_rejects_invalid_role(
     client,
     user,
     auth_headers_for,
-    assert_forbidden,
 ):
     headers = auth_headers_for(
         user,
@@ -1217,7 +1221,9 @@ def test_delete_my_profile_image_rejects_invalid_role(
         headers=headers,
     )
 
-    assert_forbidden(response)
+    # A forged role is rejected by JWT validation before route RBAC.
+    assert response.status_code == 401, response.get_json()
+    assert response.get_json() == {"msg": "Token has been revoked"}
 
 
 def test_upload_my_profile_image_requires_file(

@@ -1440,13 +1440,29 @@ register_media_gateway_routes(chat_bp, _current_user_id, _current_clinic_id)
 
 from io import BytesIO
 from flask import send_file, current_app
-from app.modules.chat.services.chat_media_service import create_media_message, read_media_attachment
+from app.modules.chat.services.chat_media_service import create_media_message, media_capabilities, read_media_attachment
 
 # CHAT-F protected media: one canonical uploader and authenticated reader.
 from flask_jwt_extended import get_jwt
 from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
 from app.modules.chat.services import capture_security as capture
 from app.modules.chat.routes.capture_routes import register_capture_routes
+
+@chat_bp.get("/conversations/<int:conversation_id>/media-capabilities")
+@login_required
+def get_chat_media_capabilities(conversation_id: int):
+    cid, uid = _current_clinic_id(), _current_user_id()
+    try:
+        if request.args:
+            raise ValidationError("Invalid media capability request")
+        response = jsonify({"success": True, "data": media_capabilities(
+            clinic_id=cid, user_id=uid, conversation_id=conversation_id,
+        )})
+        response.headers["Cache-Control"] = "private, no-store, max-age=0"
+        return response, 200
+    except DomainError as exc:
+        return _domain_error(exc)
+
 
 @chat_bp.post("/conversations/<int:conversation_id>/media")
 @login_required

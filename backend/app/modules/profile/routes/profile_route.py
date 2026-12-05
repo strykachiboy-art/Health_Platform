@@ -166,6 +166,8 @@ def update_my_profile():
 @profile_bp.post("/me/image")
 @role_required(*PROFILE_ROLES)
 def upload_my_profile_image():
+    if _win09_avatar.enabled():
+        raise ValidationError("Use the protected profile avatar endpoint")
     user_id = _current_user_id()
 
     image = request.files.get("image")
@@ -230,6 +232,8 @@ def delete_my_profile_image():
         profile.user.profile_image_storage_key
     )
 
+    if storage_key and storage_key.startswith("private_avatars/"):
+        raise ValidationError("Use the protected profile avatar endpoint")
     result = remove_profile_image(
         actor_user_id=user_id,
     )
@@ -248,3 +252,75 @@ def delete_my_profile_image():
             ),
         }
     ), 200
+
+# WIN09 staged private avatar and patient enrollment readback.
+from flask import Response as _Win09Response
+from flask_jwt_extended import get_jwt as _win09_claims
+from app.extensions import limiter as _win09_limiter
+from app.core.exceptions import DomainError as _Win09DomainError
+from app.modules.patient.services import win09_patient_account_service as _win09_account
+from app.modules.profile.services import win09_private_avatar as _win09_avatar
+
+def _win09_response(data, status=200):
+    response = jsonify({"success": True, "data": data})
+    response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+    return response, status
+
+def _win09_failure(exc):
+    response = jsonify({"success": False, "error": str(exc)})
+    response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+    return response, exc.status_code
+
+@profile_bp.get('/me/patient-enrollment')
+@role_required(Role.PATIENT)
+def win09_patient_enrollment_status():
+    try:
+        return _win09_response(_win09_account.status(_current_user_id(), _win09_claims()))
+    except _Win09DomainError as exc:
+        return _win09_failure(exc)
+
+@profile_bp.post('/me/patient-enrollment/challenge')
+@_win09_limiter.limit('5 per minute')
+@role_required(Role.PATIENT)
+def win09_patient_enrollment_challenge():
+    try:
+        payload = _payload()
+        if set(payload) != {'clinic_id'}:
+            raise ValidationError('Clinic reference required')
+        return _win09_response(_win09_account.challenge(_current_user_id(), payload['clinic_id']), 201)
+    except _Win09DomainError as exc:
+        return _win09_failure(exc)
+
+@profile_bp.get('/me/avatar-status')
+@role_required(*PROFILE_ROLES)
+def win09_avatar_status():
+    try:
+        return _win09_response(_win09_avatar.status(_current_user_id(), _win09_claims()))
+    except _Win09DomainError as exc:
+        return _win09_failure(exc)
+
+@profile_bp.get('/me/avatar')
+@role_required(*PROFILE_ROLES)
+def win09_avatar_read():
+    try:
+        raw = _win09_avatar.read(_current_user_id(), _win09_claims())
+        return _Win09Response(raw, mimetype='image/png', headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','Content-Security-Policy':'sandbox'})
+    except _Win09DomainError as exc:
+        return _win09_failure(exc)
+
+@profile_bp.post('/me/avatar')
+@_win09_limiter.limit('10 per minute')
+@role_required(*PROFILE_ROLES)
+def win09_avatar_upload():
+    try:
+        return _win09_response(_win09_avatar.upload(_current_user_id(), _win09_claims(), request))
+    except _Win09DomainError as exc:
+        return _win09_failure(exc)
+
+@profile_bp.delete('/me/avatar')
+@role_required(*PROFILE_ROLES)
+def win09_avatar_delete():
+    try:
+        return _win09_response(_win09_avatar.remove(_current_user_id(), _win09_claims()))
+    except _Win09DomainError as exc:
+        return _win09_failure(exc)

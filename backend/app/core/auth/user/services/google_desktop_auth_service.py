@@ -28,9 +28,9 @@ _NONCE = re.compile(r"^[A-Za-z0-9_-]{43,128}$")
 _REDIRECT = re.compile(r"^http://127\.0\.0\.1:([0-9]{2,5})$")
 
 
-def authenticate_desktop_google_code(*, code: str, code_verifier: str,
-                                     redirect_uri: str, nonce: str) -> dict:
-    """Consume a one-time Google code, verify signed OIDC claims and issue CSP JWTs."""
+def verify_desktop_google_code(*, code: str, code_verifier: str,
+                               redirect_uri: str, nonce: str) -> GoogleUserInfoSchema:
+    """Consume one code and verify OIDC, without changing local account state."""
     client_id = current_app.config.get("GOOGLE_WINDOWS_CLIENT_ID")
     client_secret = current_app.config.get("GOOGLE_WINDOWS_CLIENT_SECRET")
     if not isinstance(client_id, str) or not _CLIENT_ID.fullmatch(client_id):
@@ -114,4 +114,10 @@ def authenticate_desktop_google_code(*, code: str, code_verifier: str,
         picture=claims.get("picture") if isinstance(claims.get("picture"), str) else None,
         email_verified=True,
     )
-    return base.authenticate_google_user(user)
+    return user
+
+
+def authenticate_desktop_google_code(*, code: str, code_verifier: str,
+                                     redirect_uri: str, nonce: str) -> dict:
+    return base.authenticate_google_user(verify_desktop_google_code(
+        code=code, code_verifier=code_verifier, redirect_uri=redirect_uri, nonce=nonce))

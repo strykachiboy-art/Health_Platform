@@ -1298,3 +1298,24 @@ def transition_patient_allergy_status_route(
         return _domain_error_response(
             exc
         )
+
+# WIN09: only a clinic-bound, active organization administrator can approve
+# a patient-presented short-lived enrollment token after identity verification.
+from app.extensions import limiter as _win09_limiter
+
+@patient_bp.post('/<int:patient_id>/account-link')
+@_win09_limiter.limit('10 per minute')
+@role_required(Role.ADMIN)
+@active_staff_required
+def win09_patient_account_link(patient_id):
+    from app.modules.patient.services import win09_patient_account_service as account
+    try:
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict) or set(payload) != {'enrollment_token','identity_verified'}:
+            raise ValidationError('Invalid patient enrollment confirmation')
+        result = account.approve(_get_current_user().id, _get_current_clinic_id(), patient_id, payload['enrollment_token'], payload['identity_verified'])
+        response = jsonify({'success': True, 'data': result})
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+        return response, 200
+    except DomainError as exc:
+        return _domain_error_response(exc)

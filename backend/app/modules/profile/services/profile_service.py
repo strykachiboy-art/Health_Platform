@@ -260,11 +260,10 @@ def get_public_profile(
         user
     )
 
+    key = user.profile_image_storage_key
     public_user = PublicProfileUserSchema(
         id=user.id,
-        profile_image_url=profile_image_url(
-            user.profile_image_storage_key
-        ),
+        profile_image_url=None if key and key.startswith("private_avatars/") else profile_image_url(key),
     )
 
     return PublicProfileResponseSchema(
@@ -409,9 +408,14 @@ def upload_profile_image(
     actor_user_id: int,
     storage_key: str,
 ) -> ProfileImageUploadResponseSchema:
-    user = _get_user(
-        actor_user_id
-    )
+    user = db.session.execute(db.select(User).where(User.id == actor_user_id).with_for_update().execution_options(populate_existing=True)).scalar_one_or_none()
+    _validate_user_id(actor_user_id)
+    if user is None:
+        raise NotFoundError(f"User {actor_user_id} not found")
+    if not user.is_active:
+        raise ValidationError("Authenticated user is inactive")
+    if user.profile_image_storage_key and user.profile_image_storage_key.startswith("private_avatars/"):
+        raise ValidationError("Use the protected profile avatar endpoint")
 
     storage_key = _validate_profile_image_storage_key(
         storage_key
@@ -448,9 +452,14 @@ def upload_profile_image(
 def remove_profile_image(
     actor_user_id: int,
 ) -> ProfileImageRemoveResponseSchema:
-    user = _get_user(
-        actor_user_id
-    )
+    user = db.session.execute(db.select(User).where(User.id == actor_user_id).with_for_update().execution_options(populate_existing=True)).scalar_one_or_none()
+    _validate_user_id(actor_user_id)
+    if user is None:
+        raise NotFoundError(f"User {actor_user_id} not found")
+    if not user.is_active:
+        raise ValidationError("Authenticated user is inactive")
+    if user.profile_image_storage_key and user.profile_image_storage_key.startswith("private_avatars/"):
+        raise ValidationError("Use the protected profile avatar endpoint")
 
     old_storage_key = user.profile_image_storage_key
 
