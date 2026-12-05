@@ -29,6 +29,93 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
   bool _busy = false;
   String? _error;
   int _generation = 0;
+  final _userId = TextEditingController();
+  final _patientId = TextEditingController();
+  final _entityType = TextEditingController();
+  final _entityId = TextEditingController();
+  String? _action;
+  Wd09AuditFilters? _filters;
+  String? _filterError;
+
+  void _clearFilters() {
+    _userId.clear();
+    _patientId.clear();
+    _entityType.clear();
+    _entityId.clear();
+    _action = null;
+    _filters = null;
+    _filterError = null;
+  }
+
+  int? _parseId(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty) return null;
+    final id = int.tryParse(text);
+    if (id == null || !RegExp(r'^[0-9]+$').hasMatch(text) || id <= 0 || id > 2147483647) {
+      throw ArgumentError('IDs must be positive integers.');
+    }
+    return id;
+  }
+
+  void _applyFilters() {
+    if (_busy) return;
+    try {
+      final filters = Wd09AuditFilters(
+        userId: _parseId(_userId.text), patientId: _parseId(_patientId.text),
+        entityId: _parseId(_entityId.text),
+        entityType: _entityType.text.trim().isEmpty ? null : _entityType.text.trim(),
+        action: _action,
+      );
+      final query = filters.query;
+      setState(() {
+        _filters = query.isEmpty ? null : filters;
+        _filterError = null;
+      });
+      unawaited(_load());
+    } on ArgumentError {
+      setState(() => _filterError = 'Use positive IDs and an entity type of at most 80 characters.');
+    }
+  }
+
+  Widget _filterField(String label, TextEditingController controller, {bool numeric = true}) => SizedBox(
+    width: 180,
+    child: TextField(
+      controller: controller,
+      enabled: !_busy,
+      keyboardType: numeric ? TextInputType.number : TextInputType.text,
+      decoration: InputDecoration(labelText: label),
+    ),
+  );
+
+  Widget _auditFilters() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        _filterField('User ID', _userId),
+        _filterField('Patient ID', _patientId),
+        _filterField('Entity type', _entityType, numeric: false),
+        _filterField('Entity ID', _entityId),
+        DropdownButton<String>(
+          value: _action ?? '',
+          onChanged: _busy ? null : (value) => setState(() => _action = value == '' ? null : value),
+          items: [
+            const DropdownMenuItem(value: '', child: Text('All actions')),
+            for (final action in wd09AuditActions)
+              DropdownMenuItem(value: action, child: Text(action.replaceAll('_', ' '))),
+          ],
+        ),
+      ]),
+      Wrap(spacing: 12, children: [
+        FilledButton(onPressed: _busy ? null : _applyFilters, child: const Text('Apply filters')),
+        OutlinedButton(onPressed: _busy ? null : () {
+          setState(_clearFilters);
+          unawaited(_load());
+        }, child: const Text('Clear filters')),
+      ]),
+      if (_filters != null) const Text('Server filters applied.'),
+      if (_filterError != null) Text(_filterError!),
+    ],
+  );
 
   @override
   void initState() {
@@ -47,6 +134,7 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
     oldWidget.source.sessionNavigationGuard.removeListener(_changed);
     widget.source.sessionNavigationGuard.addListener(_changed);
     _generation++;
+    _clearFilters();
     _page = null;
     _detail = null;
     _error = null;
@@ -58,6 +146,10 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
   void dispose() {
     _generation++;
     widget.source.sessionNavigationGuard.removeListener(_changed);
+    _userId.dispose();
+    _patientId.dispose();
+    _entityType.dispose();
+    _entityId.dispose();
     super.dispose();
   }
 
@@ -65,6 +157,7 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
     if (!mounted) return;
     _generation++;
     setState(() {
+      _clearFilters();
       _page = null;
       _detail = null;
       _busy = false;
@@ -106,7 +199,10 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
       _error = null;
     });
     try {
-      final result = await source.loadPage(kind: widget.kind, page: page);
+      final filters = _filters;
+      final result = widget.kind == Wd09ReadKind.auditLogs && filters != null
+          ? await source.loadFilteredAuditPage(filters: filters, page: page)
+          : await source.loadPage(kind: widget.kind, page: page);
       if (!_current(generation, revision, source)) return;
       setState(() {
         _page = result;
@@ -166,6 +262,7 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
               : 'Super Admin directory. Account status, role, and clinic assignments are read from the backend.',
         ),
         const SizedBox(height: 12),
+        if (audit) _auditFilters(),
         if (_busy) const LinearProgressIndicator(key: ValueKey('wd09-loading')),
         if (_error != null) Text(_error!, key: const ValueKey('wd09-error')),
         if (!_busy && page == null)

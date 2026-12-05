@@ -274,7 +274,30 @@ class _LabResultFinalizationScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Patient ${widget.patientId} • Order ${widget.orderId}'),
+              Card(
+                color: Theme.of(context).colorScheme.primaryContainer.withOpacity(0.3),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.badge_outlined),
+                      const SizedBox(width: 8),
+                      SelectableText(
+                        'Patient ID: #${widget.patientId}',
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                      ),
+                      const SizedBox(width: 16),
+                      SelectableText(
+                        'Order ID: #${widget.orderId}',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
               const Text(
                 'One clinical POST only. No automatic replay or offline queue.',
               ),

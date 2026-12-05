@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:clinic_system_pro/features/clinical_orders/data/clinical_orders_remote_data_source.dart';
 import 'package:clinic_system_pro/features/clinical_orders/data/models/clinical_order_summary.dart';
+import 'package:clinic_system_pro/features/nursing/presentation/clinical_resource_picker.dart';
 
 /// Authenticated patient-scoped unified clinical orders. GET only.
 class ClinicalOrdersWorkspaceScreen extends StatefulWidget {
@@ -25,11 +26,11 @@ class ClinicalOrdersWorkspaceScreen extends StatefulWidget {
   final ValueChanged<int> onPatientSelected;
   final void Function(int patientId, int consultationId)?
   onConsultationSelected;
-  final ValueChanged<int>? onImagingRequested;
-  final ValueChanged<int>? onProcedureRequested;
-  final ValueChanged<int>? onDietRequested;
-  final ValueChanged<int>? onNursingRequested;
-  final ValueChanged<int>? onBloodRequested;
+  final Future<void> Function(int)? onImagingRequested;
+  final Future<void> Function(int)? onProcedureRequested;
+  final Future<void> Function(int)? onDietRequested;
+  final Future<void> Function(int)? onNursingRequested;
+  final Future<void> Function(int)? onBloodRequested;
 
   @override
   State<ClinicalOrdersWorkspaceScreen> createState() =>
@@ -163,6 +164,54 @@ class _ClinicalOrdersWorkspaceScreenState
     }
   }
 
+  Future<void> _pickPatient() async {
+    if (_loading || !_authorized || widget.patientId != null) {
+      return;
+    }
+    final source = widget.dataSource;
+    final guard = source.sessionNavigationGuard;
+    final revision = guard.revision;
+    final generation = _generation;
+    final selected = await ClinicalResourcePicker(
+      apiClient: source.apiClient,
+      loadSession: source.loadSession,
+      guard: guard,
+    ).patient(context);
+    if (!mounted ||
+        !identical(source, widget.dataSource) ||
+        generation != _generation ||
+        guard.revision != revision ||
+        !guard.canAccessProtectedRoutes ||
+        !_authorized ||
+        selected == null) {
+      return;
+    }
+    _patientInput.text = '$selected';
+    _openPatient();
+  }
+
+  Future<void> _openWorkflow(Future<void> Function(int) open) async {
+    final source = widget.dataSource;
+    final guard = source.sessionNavigationGuard;
+    final revision = guard.revision;
+    final generation = _generation;
+    final patient = widget.patientId;
+    if (_loading || !_authorized || patient == null ||
+        !guard.canAccessProtectedRoutes) {
+      return;
+    }
+    await open(patient);
+    if (!mounted ||
+        !identical(source, widget.dataSource) ||
+        widget.patientId != patient ||
+        generation != _generation ||
+        guard.revision != revision ||
+        !guard.canAccessProtectedRoutes) {
+      return;
+    }
+    await _load();
+  }
+
   void _openPatient() {
     if (_loading ||
         !_authorized ||
@@ -221,6 +270,12 @@ class _ClinicalOrdersWorkspaceScreenState
                 const Text(
                   'No clinic-wide list or offline clinical-order cache is used.',
                 ),
+                OutlinedButton.icon(
+                  key: const ValueKey('win07-orders-pick-patient'),
+                  onPressed: () => unawaited(_pickPatient()),
+                  icon: const Icon(Icons.search),
+                  label: const Text('Find patient'),
+                ),
                 TextField(
                   key: const ValueKey('p23d-orders-patient-id'),
                   controller: _patientInput,
@@ -248,35 +303,35 @@ class _ClinicalOrdersWorkspaceScreenState
                   OutlinedButton(
                     key: const ValueKey('p23d-d-open-blood-products'),
                     onPressed: () =>
-                        widget.onBloodRequested?.call(widget.patientId!),
+                        unawaited(_openWorkflow(widget.onBloodRequested!)),
                     child: const Text('Manage blood-product orders'),
                   ),
                 if (widget.onDietRequested != null)
                   OutlinedButton(
                     key: const ValueKey('p23d-c-open-diets'),
                     onPressed: () =>
-                        widget.onDietRequested?.call(widget.patientId!),
+                        unawaited(_openWorkflow(widget.onDietRequested!)),
                     child: const Text('Manage diet orders'),
                   ),
                 if (widget.onNursingRequested != null)
                   OutlinedButton(
                     key: const ValueKey('p23d-c-open-nursing'),
                     onPressed: () =>
-                        widget.onNursingRequested?.call(widget.patientId!),
+                        unawaited(_openWorkflow(widget.onNursingRequested!)),
                     child: const Text('Manage nursing orders'),
                   ),
                 if (widget.onImagingRequested != null)
                   OutlinedButton(
                     key: const ValueKey('p23d-b-open-imaging'),
                     onPressed: () =>
-                        widget.onImagingRequested?.call(widget.patientId!),
+                        unawaited(_openWorkflow(widget.onImagingRequested!)),
                     child: const Text('Manage imaging orders'),
                   ),
                 if (widget.onProcedureRequested != null)
                   OutlinedButton(
                     key: const ValueKey('p23d-b-open-procedures'),
                     onPressed: () =>
-                        widget.onProcedureRequested?.call(widget.patientId!),
+                        unawaited(_openWorkflow(widget.onProcedureRequested!)),
                     child: const Text('Manage procedure orders'),
                   ),
                 DropdownButton<String>(

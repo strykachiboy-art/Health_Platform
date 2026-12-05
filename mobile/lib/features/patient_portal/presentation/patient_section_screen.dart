@@ -6,6 +6,7 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 import 'package:clinic_system_pro/features/patient_portal/data/patient_portal_remote_data_source.dart';
 import 'package:flutter/material.dart';
+import 'patient_identity_panel.dart';
 import 'package:go_router/go_router.dart';
 
 /// Patient-owned, read-only section views. Booking, cancellation, details and
@@ -317,6 +318,7 @@ class _PatientSectionScreenState extends State<PatientSectionScreen> {
                   padding: const EdgeInsets.all(20),
                   children: [
                     Text('Records for ${view.name}. Only backend-authorized patient information is displayed.'),
+                    PatientIdentityPanel(view: view),
                     const SizedBox(height: 16),
                     _sectionBody(view),
                     const SizedBox(height: 12),

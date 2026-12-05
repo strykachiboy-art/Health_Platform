@@ -60,6 +60,109 @@ Map<String, dynamic> _admission() => {
 };
 
 void main() {
+  testWidgets('WIN07 selects a verified patient and ward bed without writing', (tester) async {
+    _wide(tester);
+    final calls = <String>[];
+    final client = MockClient((req) async {
+      expect(req.method, 'GET');
+      calls.add(req.url.path);
+      if (calls.length == 2) {
+        expect(req.url.queryParameters['search'], 'Synthetic');
+      }
+      if (req.url.path.endsWith('/patients')) {
+        return http.Response(jsonEncode({'success': true, 'data': {
+          'items': [{'id': 7, 'clinic_id': 3, 'patient_number': 'PT-7',
+            'first_name': 'Synthetic', 'last_name': 'Patient', 'is_active': true,
+            'created_at': '2026-01-01T10:00:00+00:00',
+            'updated_at': '2026-01-01T10:00:00+00:00'}],
+          'total': 1, 'page': 1, 'per_page': 25,
+        }}), 200);
+      }
+      if (req.url.path.endsWith('/wards')) {
+        return http.Response(jsonEncode({'items': [{'id': 3, 'clinic_id': 3,
+          'name': 'General', 'ward_type': 'general', 'capacity': 10}],
+          'total': 1, 'page': 1, 'per_page': 20}), 200);
+      }
+      if (req.url.path.endsWith('/wards/3/beds')) {
+        return http.Response(jsonEncode({'items': [{'id': 9, 'ward_id': 3,
+          'bed_number': '09', 'status': 'available'}],
+          'total': 1, 'page': 1, 'per_page': 30}), 200);
+      }
+      return http.Response('{}', 404);
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    await tester.pumpWidget(_app(client, guard));
+    await tester.tap(find.byKey(const ValueKey('win07-pick-patient')));
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic Patient'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('clinical-picker-search')), 'Synthetic');
+    await tester.tap(find.byKey(const ValueKey('clinical-picker-find')));
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic Patient'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('clinical-picker-row-7')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byKey(const ValueKey('p23e-c-patient'))).controller!.text, '7');
+    await tester.tap(find.byKey(const ValueKey('win07-pick-bed')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('clinical-picker-row-3')));
+    await tester.pumpAndSettle();
+    expect(find.text('Bed 09'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('clinical-picker-row-9')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byKey(const ValueKey('p23e-c-bed'))).controller!.text, '9');
+    expect(calls, ['/api/v1/patients', '/api/v1/patients', '/api/v1/wards', '/api/v1/wards/3/beds']);
+  });
+
+  testWidgets('WIN07 foreign patient directory cannot populate selector', (tester) async {
+    _wide(tester);
+    final client = MockClient((req) async => http.Response(jsonEncode({
+      'success': true, 'data': {'items': [{'id': 7, 'clinic_id': 99,
+        'patient_number': 'PT-7', 'first_name': 'Foreign', 'last_name': 'Patient',
+        'is_active': true, 'created_at': '2026-01-01T10:00:00+00:00',
+        'updated_at': '2026-01-01T10:00:00+00:00'}],
+        'total': 1, 'page': 1, 'per_page': 25},
+    }), 200));
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    await tester.pumpWidget(_app(client, guard));
+    await tester.tap(find.byKey(const ValueKey('win07-pick-patient')));
+    await tester.pumpAndSettle();
+    expect(find.text('Foreign Patient'), findsNothing);
+    expect(find.text('Directory unavailable. No resource selected.'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byKey(const ValueKey('p23e-c-patient'))).controller!.text, isEmpty);
+  });
+
+  testWidgets('WIN07 session invalidation clears open patient selector', (tester) async {
+    _wide(tester);
+    final client = MockClient((req) async => http.Response(jsonEncode({
+      'success': true, 'data': {'items': [{'id': 7, 'clinic_id': 3,
+        'patient_number': 'PT-7', 'first_name': 'Synthetic', 'last_name': 'Patient',
+        'is_active': true, 'created_at': '2026-01-01T10:00:00+00:00',
+        'updated_at': '2026-01-01T10:00:00+00:00'}],
+        'total': 1, 'page': 1, 'per_page': 25},
+    }), 200));
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    await tester.pumpWidget(_app(client, guard));
+    await tester.tap(find.byKey(const ValueKey('win07-pick-patient')));
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic Patient'), findsOneWidget);
+    guard.invalidate();
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic Patient'), findsNothing);
+    expect(find.byKey(const ValueKey('clinical-picker-row-7')), findsNothing);
+    expect(find.text('Directory unavailable. No resource selected.'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('p23e-c-unavailable')), findsOneWidget);
+  });
+
   testWidgets('read-only review exposes supported actions but sends no write', (
     tester,
   ) async {

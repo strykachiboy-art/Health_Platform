@@ -69,6 +69,44 @@ NotificationRemoteDataSource sourceFor(
 );
 
 void main() {
+  testWidgets('WIN07 open inbox rereads on opaque hint and stops on sign-out', (
+    tester,
+  ) async {
+    var reads = 0;
+    var read = false;
+    final client = MockClient((request) async {
+      expectSync(request.method, 'GET');
+      expectSync(request.url.queryParameters['page'], '1');
+      reads++;
+      return http.Response(jsonEncode(listing(read: read)), 200);
+    });
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    final hints = ValueNotifier<int>(0);
+    final source = sourceFor(client, guard);
+    await tester.pumpWidget(MaterialApp(home: NotificationInboxScreen(
+      source: source,
+      actions: NotificationReadActions(source),
+      refreshHints: hints,
+    )));
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    expect(find.text('Appointment reminder'), findsOneWidget);
+    read = true;
+    hints.value++;
+    await tester.pumpAndSettle();
+    expect(reads, 2);
+    expect(find.textContaining('Read'), findsWidgets);
+    guard.invalidate();
+    hints.value++;
+    await tester.pumpAndSettle();
+    expect(reads, 2);
+    expect(find.text('Appointment reminder'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    hints.dispose();
+    guard.dispose();
+    client.close();
+  });
+
   testWidgets('inbox opens verified detail and marks one read online', (
     tester,
   ) async {

@@ -35,6 +35,33 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> {
   String? _failure;
   bool _loading = true;
   int _requestGeneration = 0;
+  DateTimeRange? _range;
+
+  bool get _canChooseRange =>
+      widget.expectedRole.trim().toLowerCase() == 'admin' &&
+      (widget.expectedClinicId ?? 0) > 0 &&
+      (widget.sessionNavigationGuard?.canAccessProtectedRoutes ?? true);
+
+  Future<void> _chooseRange() async {
+    if (!_canChooseRange || _loading) return;
+    final generation = _requestGeneration;
+    final guard = widget.sessionNavigationGuard;
+    final revision = guard?.revision;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: today,
+      initialDateRange: _range,
+    );
+    if (range == null || !_isCurrent(generation, revision) ||
+        !_canChooseRange) {
+      return;
+    }
+    _range = range;
+    await _refresh();
+  }
 
   @override
   void initState() {
@@ -60,6 +87,7 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> {
           oldWidget.sessionNavigationGuard,
           widget.sessionNavigationGuard,
         )) {
+      _range = null;
       unawaited(_refresh());
     }
   }
@@ -75,6 +103,7 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> {
   void _onSessionChanged() {
     // Clear visible values synchronously. A pending old GET must never win.
     _requestGeneration++;
+    _range = null;
     if (!mounted) return;
     if (widget.sessionNavigationGuard?.canAccessProtectedRoutes == true) {
       unawaited(_refresh());
@@ -117,7 +146,10 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> {
     }
 
     try {
-      final result = await widget.dataSource.fetchDashboard();
+      final result = await widget.dataSource.fetchDashboard(
+        dateFrom: _range?.start,
+        dateTo: _range?.end,
+      );
       if (!_isCurrent(request, guardRevision)) return;
       // The HTTP adapter enforces session identity. Keep a second UI-boundary
       // check so an obsolete widget configuration never paints another role.
@@ -213,6 +245,32 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> {
                 ),
               ],
             ),
+            if (_canChooseRange) ...[
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    key: const ValueKey('win07-dashboard-date-range'),
+                    onPressed: _loading ? null : _chooseRange,
+                    icon: const Icon(Icons.date_range),
+                    label: const Text('Choose reporting dates'),
+                  ),
+                  if (_range != null)
+                    TextButton(
+                      key: const ValueKey('win07-dashboard-reset-range'),
+                      onPressed: _loading ? null : () {
+                        _range = null;
+                        unawaited(_refresh());
+                      },
+                      child: const Text('Reset reporting dates'),
+                    ),
+                ],
+              ),
+              const Text(
+                'Reporting dates apply to period-based metrics only. '
+                'Current occupancy, staffing and other live counts are not historical totals.',
+              ),
+            ],
             if (_loading)
               const Padding(
                 padding: EdgeInsets.all(12),

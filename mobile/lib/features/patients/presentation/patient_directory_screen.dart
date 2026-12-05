@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:clinic_system_pro/core/session/authenticated_session_access.dart';
 import 'package:clinic_system_pro/features/patients/data/models/patient.dart';
+import 'package:clinic_system_pro/features/patients/data/models/patient_page.dart';
 import 'package:clinic_system_pro/features/patients/data/patient_remote_data_source.dart';
 import 'package:clinic_system_pro/features/home/presentation/windows_workstation_shortcuts.dart';
 
@@ -32,21 +34,76 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
   bool _loadingMore = false;
   bool _refreshing = false;
   bool _resultsStale = false;
+  bool _invalidated = false;
   String? _errorMessage;
   Object? _lastError;
 
   @override
   void initState() {
     super.initState();
+    widget.dataSource.sessionNavigationGuard?.addListener(_invalidate);
     unawaited(_loadPage(reset: true));
   }
 
   @override
   void dispose() {
+    widget.dataSource.sessionNavigationGuard?.removeListener(_invalidate);
     _searchDebounce?.cancel();
     _searchController.dispose();
     _searchFocusNode.dispose();
     super.dispose();
+  }
+
+  void _invalidate() {
+    if (!mounted) return;
+    _searchDebounce?.cancel();
+    _requestGeneration++;
+    setState(() {
+      _invalidated = true;
+      _patients = <Patient>[];
+      _total = null;
+      _loadingInitial = false;
+      _loadingMore = false;
+      _refreshing = false;
+      _resultsStale = false;
+      _errorMessage = 'Session changed. Reopen the authorized patient directory.';
+    });
+  }
+
+  bool get _canUseDirectory => !_invalidated &&
+      widget.dataSource.sessionNavigationGuard?.canAccessProtectedRoutes != false;
+
+  Future<void> _openAndRefresh(String path) async {
+    if (!_canUseDirectory) return;
+    await context.push<void>(path);
+    if (!mounted || !_canUseDirectory) return;
+    _searchDebounce?.cancel();
+    await _loadPage(reset: true);
+  }
+
+  Future<PatientPage> _readPage(int page) async {
+    final search = _searchController.text.trim();
+    if (!search.toLowerCase().startsWith('id:')) {
+      return widget.dataSource.fetchPatients(
+        search: search, page: page, perPage: _pageSize, activeOnly: true,
+      );
+    }
+    final value = search.substring(3).trim();
+    final id = int.tryParse(value);
+    if (!RegExp(r'^[0-9]{1,18}$').hasMatch(value) || id == null || id <= 0) {
+      throw const FormatException('Invalid clinical Patient ID.');
+    }
+    final rows = <Patient>[];
+    try {
+      final patient = await widget.dataSource.fetchPatient(patientId: id);
+      if (patient.id != id) {
+        throw const PatientReadScopeViolationException();
+      }
+      if (patient.isActive) rows.add(patient);
+    } on ApiException catch (error) {
+      if (error.statusCode != 404) rethrow;
+    }
+    return PatientPage(items: rows, total: rows.length, page: 1, perPage: _pageSize);
   }
 
   void _onSearchChanged(String _) {
@@ -75,6 +132,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
   }
 
   Future<void> _loadPage({required bool reset}) async {
+    if (!_canUseDirectory) return;
     if (!reset &&
         (_loadingInitial || _loadingMore || _refreshing || _resultsStale)) {
       return;
@@ -99,12 +157,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
     });
 
     try {
-      final result = await widget.dataSource.fetchPatients(
-        search: _searchController.text,
-        page: requestedPage,
-        perPage: _pageSize,
-        activeOnly: true,
-      );
+      final result = await _readPage(requestedPage);
 
       if (!mounted || generation != _requestGeneration) return;
       setState(() {
@@ -207,8 +260,9 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
               key: const ValueKey('patient-register-button'),
               tooltip: 'Register patient',
               icon: const Icon(Icons.person_add_alt_1),
-              onPressed: () =>
-                  unawaited(context.push<void>('/patients/register')),
+              onPressed: _canUseDirectory
+                  ? () => unawaited(_openAndRefresh('/patients/register'))
+                  : null,
             ),
           ],
         ),
@@ -219,6 +273,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
               child: TextField(
                 key: const ValueKey('patient-search-field'),
                 controller: _searchController,
+                enabled: _canUseDirectory,
                 focusNode: _searchFocusNode,
                 onChanged: _onSearchChanged,
                 onSubmitted: (_) {
@@ -228,7 +283,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
                   labelText: 'Search patients',
-                  hintText: 'Name or patient number',
+                  hintText: 'Name, patient number, or id:123',
                   prefixIcon: const Icon(Icons.search),
                   suffixIcon: _searchController.text.isEmpty
                       ? null
@@ -408,10 +463,25 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
               child: Text(patient.firstName[0].toUpperCase()),
             ),
             title: Text(patient.fullName),
-            subtitle: Text('Patient no. ${patient.patientNumber}'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () =>
-                unawaited(context.push<void>('/patients/${patient.id}')),
+            subtitle: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Patient no. ${patient.patientNumber}'),
+                Text('Clinical Patient ID: ${patient.id}'),
+              ],
+            ),
+            trailing: IconButton(
+              key: ValueKey('copy-directory-patient-id-${patient.id}'),
+              tooltip: 'Copy clinical Patient ID',
+              icon: const Icon(Icons.copy_outlined),
+              onPressed: !_canUseDirectory || _resultsStale || _refreshing
+                  ? null
+                  : () => Clipboard.setData(ClipboardData(text: '${patient.id}')),
+            ),
+            onTap: !_canUseDirectory || _resultsStale || _refreshing
+                ? null
+                : () => unawaited(_openAndRefresh('/patients/${patient.id}')),
           );
         },
       ),

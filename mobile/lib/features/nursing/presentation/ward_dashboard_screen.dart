@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/features/administration/data/sa_workspace_contract.dart';
+import 'package:clinic_system_pro/features/administration/data/sa_workspace_remote.dart';
+import 'package:clinic_system_pro/features/administration/presentation/sa_workspace_screen.dart';
 import 'package:clinic_system_pro/features/problems/data/problem_source.dart';
 
 import 'package:clinic_system_pro/features/nursing/data/models/ward_overview.dart';
@@ -17,10 +20,16 @@ import 'package:clinic_system_pro/features/nursing/presentation/nursing_handoffs
 /// P23E.B: online, read-only ward and bed status from the authoritative API.
 /// No automatic retries, PHI cache, offline writes, or local bed decisions.
 class WardDashboardScreen extends StatefulWidget {
-  const WardDashboardScreen({super.key, required this.dataSource, this.problemSource});
+  const WardDashboardScreen({
+    super.key,
+    required this.dataSource,
+    this.problemSource,
+    this.adminSource,
+  });
 
   final WardDashboardRemoteDataSource dataSource;
   final ProblemSource? problemSource;
+  final SaWorkspaceRemote? adminSource;
 
   @override
   State<WardDashboardScreen> createState() => _WardDashboardScreenState();
@@ -28,6 +37,7 @@ class WardDashboardScreen extends StatefulWidget {
 
 class _WardDashboardScreenState extends State<WardDashboardScreen> {
   late WardAdmissionWorkflowRemoteDataSource _clinicalSource;
+  SaSession? _adminSession;
   WardPage<WardRecord>? _wards;
   WardRecord? _selected;
   WardOccupancy? _occupancy;
@@ -54,7 +64,8 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
   @override
   void didUpdateWidget(covariant WardDashboardScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.dataSource, widget.dataSource)) {
+    if (!identical(oldWidget.dataSource, widget.dataSource) ||
+        !identical(oldWidget.adminSource, widget.adminSource)) {
       _clinicalSource = WardAdmissionWorkflowRemoteDataSource(
         apiClient: widget.dataSource.apiClient,
         loadSession: widget.dataSource.loadSession,
@@ -80,6 +91,7 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
   void _clear() {
     _wardsGeneration++;
     _detailsGeneration++;
+    _adminSession = null;
     _wards = null;
     _selected = null;
     _occupancy = null;
@@ -106,13 +118,27 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
           ? _wardsGeneration == generation
           : _detailsGeneration == generation);
 
-  Future<void> _loadWards({int page = 1}) async {
+  Future<void> _openWorkflow(Route<void> route) async {
+    final source = widget.dataSource;
+    final guard = source.sessionNavigationGuard;
+    final revision = guard.revision;
+    if (!guard.canAccessProtectedRoutes) return;
+    await Navigator.of(context).push<void>(route);
+    if (!mounted || !identical(source, widget.dataSource) ||
+        !guard.canAccessProtectedRoutes || guard.revision != revision) {
+      return;
+    }
+    await _loadWards(page: _wards?.page ?? 1, selectedId: _selected?.id);
+  }
+
+  Future<void> _loadWards({int page = 1, int? selectedId}) async {
     final guard = widget.dataSource.sessionNavigationGuard;
     final revision = guard.revision;
     final generation = ++_wardsGeneration;
     _detailsGeneration++;
     if (!mounted) return;
     setState(() {
+      _adminSession = null;
       _wards = null;
       _selected = null;
       _occupancy = null;
@@ -131,12 +157,33 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
     try {
       final result = await widget.dataSource.fetchWards(page: page);
       if (!_valid(generation, revision, ward: true)) return;
+      final admin = widget.adminSource;
+      SaSession? adminSession;
+      if (admin != null && admin.adminMode &&
+          identical(admin.guard, guard) &&
+          identical(admin.apiClient, widget.dataSource.apiClient)) {
+        try {
+          final session = await admin.session();
+          if (admin.current(session) &&
+              result.items.every((row) => row.clinicId == session.clinic)) {
+            adminSession = session;
+          }
+        } on Object {
+          // Read access does not imply ward management authority.
+        }
+      }
+      if (!_valid(generation, revision, ward: true)) return;
       setState(() {
+        _adminSession = adminSession;
         _wards = result;
         _loadingWards = false;
       });
       if (result.items.isNotEmpty) {
-        await _selectWard(result.items.first);
+        final selected = result.items.firstWhere(
+          (row) => row.id == selectedId,
+          orElse: () => result.items.first,
+        );
+        await _selectWard(selected);
       }
     } on Object {
       if (!_valid(generation, revision, ward: true)) return;
@@ -185,6 +232,29 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
     }
   }
 
+  bool _canManage(SaOperation operation) {
+    final source = widget.adminSource;
+    final session = _adminSession;
+    return !_loadingWards && source != null && session != null &&
+        source.current(session) && source.allows(session, operation);
+  }
+
+  Future<void> _manage(SaOperation operation, Map<String, String> fields) async {
+    final source = widget.adminSource;
+    final session = _adminSession;
+    if (source == null || session == null || !_canManage(operation)) {
+      return;
+    }
+    await _openWorkflow(MaterialPageRoute<void>(
+      builder: (_) => SaWorkspaceScreen(
+        source: source,
+        entryOperation: operation,
+        entrySession: session,
+        entryFields: Map<String, String>.unmodifiable(fields),
+      ),
+    ));
+  }
+
   String _kind(WardKind value) => switch (value) {
     WardKind.general => 'General',
     WardKind.icu => 'ICU',
@@ -216,7 +286,10 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
             tooltip: 'Refresh wards',
             icon: const Icon(Icons.refresh_outlined),
             onPressed: active && !_loadingWards
-                ? () => _loadWards(page: wards?.page ?? 1)
+                ? () => _loadWards(
+                    page: wards?.page ?? 1,
+                    selectedId: _selected?.id,
+                  )
                 : null,
           ),
         ],
@@ -230,7 +303,14 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
               key: const ValueKey('p23e-b-ward-list'),
               padding: const EdgeInsets.all(16),
               children: [
-                const Text('Online ward and bed status · read only'),
+                const Text('Online ward and bed status'),
+                if (_canManage(SaOperation.adminWardCreate))
+                  OutlinedButton.icon(
+                    key: const ValueKey('win07-create-ward'),
+                    onPressed: () => unawaited(_manage(SaOperation.adminWardCreate, const {})),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Create ward'),
+                  ),
                 ListTile(
                   key: const ValueKey('p23e-f-open'),
                   leading: const Icon(Icons.groups_outlined),
@@ -238,7 +318,7 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
                   subtitle: const Text(
                     'Active admission · live responsibility & shift transfer',
                   ),
-                  onTap: () => Navigator.of(context).push<void>(
+                  onTap: () => _openWorkflow(
                     MaterialPageRoute<void>(
                       builder: (_) => NursingHandoffsCareTeamScreen(
                         dataSource: NursingHandoffCareTeamRemoteDataSource(
@@ -258,7 +338,7 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
                   subtitle: const Text(
                     'Drafts, signing & auditable amendments · online only',
                   ),
-                  onTap: () => Navigator.of(context).push<void>(
+                  onTap: () => _openWorkflow(
                     MaterialPageRoute<void>(
                       builder: (_) => NursingNotesScreen(
                         dataSource: NursingNoteWorkflowRemoteDataSource(
@@ -278,7 +358,7 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
                   subtitle: const Text(
                     'Active admission · online nursing care',
                   ),
-                  onTap: () => Navigator.of(context).push<void>(
+                  onTap: () => _openWorkflow(
                     MaterialPageRoute<void>(
                       builder: (_) => NursingCarePlansTasksScreen(
                         problemSource: widget.problemSource,
@@ -299,7 +379,7 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
                   subtitle: const Text(
                     'Online clinical actions · confirmation required',
                   ),
-                  onTap: () => Navigator.of(context).push<void>(
+                  onTap: () => _openWorkflow(
                     MaterialPageRoute<void>(
                       builder: (_) => WardAdmissionsTransfersScreen(
                         problemSource: widget.problemSource,
@@ -322,7 +402,7 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
                       key: ValueKey('p23e-b-ward-${ward.id}'),
                       title: Text(ward.name),
                       subtitle: Text(
-                        '${_kind(ward.kind)} · Capacity ${ward.capacity}',
+                        'Ward ID: ${ward.id} · ${_kind(ward.kind)} · Capacity ${ward.capacity}',
                       ),
                       selected: _selected?.id == ward.id,
                       onTap: () => _selectWard(ward),
@@ -360,6 +440,18 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
                     'Selected: ${_selected!.name}',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
+                  if (_canManage(SaOperation.adminWardUpdate) && !_loadingDetail && occupancy != null)
+                    OutlinedButton(
+                      key: const ValueKey('win07-update-ward'),
+                      onPressed: () => unawaited(_manage(SaOperation.adminWardUpdate, {'id': '${_selected!.id}'})),
+                      child: const Text('Update selected ward'),
+                    ),
+                  if (_canManage(SaOperation.adminBedCreate) && !_loadingDetail && occupancy != null)
+                    OutlinedButton(
+                      key: const ValueKey('win07-add-bed'),
+                      onPressed: () => unawaited(_manage(SaOperation.adminBedCreate, {'ward_id': '${_selected!.id}'})),
+                      child: const Text('Add bed to selected ward'),
+                    ),
                   if (_loadingDetail)
                     const LinearProgressIndicator(
                       key: ValueKey('p23e-b-loading-beds'),
@@ -388,7 +480,18 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
                       ListTile(
                         key: ValueKey('p23e-b-bed-${bed.id}'),
                         title: Text('Bed ${bed.number}'),
-                        subtitle: Text(_bedLabel(bed.status)),
+                        subtitle: Text('Bed ID: ${bed.id} · ${_bedLabel(bed.status)}'),
+                        trailing: _canManage(SaOperation.adminBedMaintenance) &&
+                                (bed.status == WardBedStatus.available || bed.status == WardBedStatus.maintenance)
+                            ? IconButton(
+                                key: ValueKey('win07-bed-maintenance-${bed.id}'),
+                                tooltip: 'Manage bed maintenance',
+                                icon: const Icon(Icons.build_outlined),
+                                onPressed: () => unawaited(_manage(SaOperation.adminBedMaintenance, {
+                                  'id': '${bed.id}', 'ward_id': '${bed.wardId}',
+                                })),
+                              )
+                            : null,
                       ),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,

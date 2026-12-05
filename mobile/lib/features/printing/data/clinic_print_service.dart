@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:clinic_system_pro/core/networking/api_client.dart';
+import 'package:clinic_system_pro/core/networking/local_debug_tls_client.dart';
+import 'package:clinic_system_pro/core/networking/windows_wd07b_tls_client.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
@@ -95,16 +97,27 @@ class ClinicPrintService {
     required this.loadSession,
     required this.guard,
     required this.device,
-    http.Client Function()? clientFactory,
+    this.clientFactory,
     this.timeout = const Duration(seconds: 25),
-  }) : _clientFactory = clientFactory ?? http.Client.new;
+  });
 
   final ApiClient api;
   final Future<AuthSessionState> Function() loadSession;
   final SessionNavigationGuard guard;
   final ClinicPrintDevice device;
   final Duration timeout;
-  final http.Client Function() _clientFactory;
+  final http.Client Function()? clientFactory;
+
+  // Use the same explicitly configured certificate trust as the app's API.
+  // The print job owns this client; closing it cannot close the app client.
+  // A configured certificate failure propagates rather than falling back.
+  Future<http.Client> _openClient() async {
+    final injected = clientFactory;
+    if (injected != null) return injected();
+    return await createWd07bWindowsTlsClient(api.config) ??
+        createLocalDebugTlsClient(api.config) ??
+        http.Client();
+  }
   static const maxBytes = 3 * 1024 * 1024;
   // Prevent simultaneous jobs from different screens under the same app session.
   static final Expando<bool> _busy = Expando<bool>('clinic-print-job');
@@ -170,8 +183,9 @@ class ClinicPrintService {
       }
 
       await recheck();
-      final client = _clientFactory();
+      final client = await _openClient();
       try {
+        await recheck();
         final request = http.Request('GET', api.config.endpoint(path))
           ..followRedirects = false
           ..headers['Authorization'] = 'Bearer ${actor.accessToken}'

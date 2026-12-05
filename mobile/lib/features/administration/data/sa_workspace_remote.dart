@@ -36,6 +36,30 @@ class SaReview {
   final List<Map<String, dynamic>> preview;
 }
 
+class SaBookingCandidate {
+  const SaBookingCandidate(this.id, this.role, this.name, this.specialty, this.departmentId);
+  final int id;
+  final String role;
+  final String name;
+  final String? specialty;
+  final int? departmentId;
+}
+
+class SaBookingPolicy {
+  const SaBookingPolicy({required this.version, required this.enabled,
+    required this.staff, required this.page, required this.hasNext,
+    required this.candidates});
+  final int version;
+  final bool enabled;
+  final Map<String, List<int>> staff;
+  final int page;
+  final bool hasNext;
+  final List<SaBookingCandidate> candidates;
+
+  bool sameSnapshot(SaBookingPolicy other) => version == other.version &&
+      enabled == other.enabled && jsonEncode(staff) == jsonEncode(other.staff);
+}
+
 class SaWorkspaceRemote {
   const SaWorkspaceRemote({
     required this.apiClient,
@@ -225,6 +249,200 @@ class SaWorkspaceRemote {
         a.refreshToken != b.refreshToken) {
       throw const SaUnavailable();
     }
+  }
+
+  /// Separate explicitly opted-in setup surface, not the generic JSON editor.
+  bool canSetupIntegrations(SaSession s) =>
+      const bool.fromEnvironment('CSP_INTEGRATION_CREDENTIAL_SETUP') &&
+      adminMode && !doctorMode && staging && current(s) &&
+      allows(s, SaOperation.adminIntegrations) &&
+      apiClient.config.baseUri.scheme == 'https';
+
+  static const integrationSetupFields = <String, List<String>>{
+    'paystack': ['secret_key'],
+    'flutterwave': ['secret_key', 'webhook_secret'],
+    'stripe': ['secret_key', 'webhook_secret'],
+    'email': ['host', 'port', 'from_email', 'username', 'password'],
+  };
+
+  Future<void> _checkIntegrationSetup(SaSession s) async {
+    if (!canSetupIntegrations(s)) throw const SaUnavailable();
+    await _check(s, SaOperation.adminIntegrations);
+  }
+
+  Map<String, dynamic> _setupMetadata(SaSession s, Object? value) {
+    final row = _object(value);
+    _positive(row['id']);
+    _positive(row['credentials_version']);
+    _require(row['clinic_id'] == s.clinic && row['is_enabled'] is bool &&
+        const {'paystack', 'flutterwave', 'stripe', 'email', 'sms'}.contains(row['provider']));
+    return _project(row, const {'id', 'clinic_id', 'provider', 'is_enabled', 'credentials_version'});
+  }
+
+  Future<List<Map<String, dynamic>>> integrationSetupDirectory(SaSession s) async {
+    await _checkIntegrationSetup(s);
+    final raw = await apiClient.integrationSetupRequest(bearerToken: s.actor.accessToken);
+    await _checkIntegrationSetup(s);
+    final rows = _rows(raw['data']).map((row) => _setupMetadata(s, row)).toList();
+    final page = _object(raw['pagination']);
+    _require(page['page'] == 1 && page['total'] == rows.length && rows.length <= 5 &&
+        rows.map((r) => r['provider']).toSet().length == rows.length &&
+        rows.map((r) => r['id']).toSet().length == rows.length);
+    return rows;
+  }
+
+  /// New disabled provider only. Existing credentials are never read, merged
+  /// or replaced. Backend uniqueness remains the final concurrent create gate.
+  Future<Map<String, dynamic>> createDisabledIntegration(
+    SaSession s, String provider, Map<String, String> fields,
+  ) async {
+    await _checkIntegrationSetup(s);
+    final keys = integrationSetupFields[provider];
+    if (keys == null || fields.length != keys.length ||
+        !keys.every((k) => fields.containsKey(k)) ||
+        fields.values.any((v) => v.trim().isEmpty || v.length > 4096 ||
+            v.contains('\r') || v.contains('\n'))) {
+      throw const SaUnavailable();
+    }
+    final credentials = <String, dynamic>{...fields};
+    if (provider == 'email') {
+      final port = int.tryParse(fields['port']!);
+      if (port == null || !const {465, 587}.contains(port) ||
+          !RegExp(r'^[A-Za-z0-9.-]+$').hasMatch(fields['host']!) ||
+          !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(fields['from_email']!)) {
+        throw const SaUnavailable();
+      }
+      credentials['port'] = port;
+      credentials['use_ssl'] = port == 465;
+      credentials['use_tls'] = port == 587;
+    }
+    final key = 'integration-setup:${s.actor.tenantId}:${s.clinic}:$provider';
+    try {
+      if (gate.contains(key)) throw const SaUnavailable();
+      final prior = await integrationSetupDirectory(s);
+      if (prior.any((r) => r['provider'] == provider)) throw const SaUnavailable();
+      await _checkIntegrationSetup(s);
+      if (!gate.claim(key)) throw const SaUnavailable();
+      final raw = await apiClient.integrationSetupRequest(
+        bearerToken: s.actor.accessToken,
+        createBody: {
+          'provider': provider,
+          'credentials': credentials,
+          'configuration': <String, dynamic>{},
+          'is_enabled': false,
+        },
+      );
+      await _checkIntegrationSetup(s);
+      final receipt = _setupMetadata(s, raw['data']);
+      _require(receipt['provider'] == provider && receipt['is_enabled'] == false &&
+          receipt['credentials_version'] == 1);
+      final latest = await integrationSetupDirectory(s);
+      final match = latest.where((r) => r['provider'] == provider).single;
+      _require(jsonEncode(match) == jsonEncode(receipt));
+      return match;
+    } on Object {
+      throw const SaUnavailable();
+    } finally {
+      credentials.clear();
+    }
+  }
+
+  bool canManageBookingPolicy(SaSession s) =>
+      const bool.fromEnvironment('CSP_PATIENT_BOOKING_POLICY') &&
+      adminMode && !doctorMode && staging && current(s) &&
+      allows(s, SaOperation.adminIntegrations) &&
+      apiClient.config.baseUri.scheme == 'https';
+
+  Future<void> _checkBookingPolicy(SaSession s) async {
+    if (!canManageBookingPolicy(s)) throw const SaUnavailable();
+    await _check(s, SaOperation.adminIntegrations);
+  }
+
+  static const bookingRoles = ['nurse', 'pharmacist'];
+
+  static Map<String, List<int>> _bookingStaff(Object? raw) {
+    final row = _object(raw);
+    _require(row.length == 2 && bookingRoles.every(row.containsKey));
+    final result = <String, List<int>>{};
+    for (final role in bookingRoles) {
+      final ids = row[role];
+      _require(ids is List && ids.length <= 1000);
+      final values = (ids as List).map(_positive).toList()..sort();
+      _require(values.every((id) => id <= 2147483647) &&
+          values.toSet().length == values.length);
+      result[role] = List<int>.unmodifiable(values);
+    }
+    _require(result['nurse']!.toSet().intersection(result['pharmacist']!.toSet()).isEmpty);
+    return Map<String, List<int>>.unmodifiable(result);
+  }
+
+  SaBookingPolicy _parseBookingPolicy(SaSession s, Object? raw, {int? page}) {
+    final row = _object(raw);
+    _require(row['clinic_id'] == s.clinic && row['policy_valid'] == true &&
+        row['settings_enabled'] is bool);
+    final candidates = <SaBookingCandidate>[];
+    if (page != null) {
+      _require(row['page'] == page && row['has_next'] is bool);
+      final rows = _rows(row['candidates']);
+      _require(rows.length <= 100 && (row['has_next'] != true || rows.length == 100));
+      for (final item in rows) {
+        final role = item['role'];
+        final name = item['name'];
+        final specialty = item['specialty'];
+        final department = item['department_id'];
+        _require(role is String && bookingRoles.contains(role) &&
+            name is String && name.trim().isNotEmpty && name.length <= 300 &&
+            (specialty == null || specialty is String) &&
+            (department == null || department is int && department > 0));
+        candidates.add(SaBookingCandidate(
+          _positive(item['staff_id']), role as String, name as String,
+          specialty as String?, department as int?,
+        ));
+      }
+      _require(candidates.map((item) => item.id).toSet().length == candidates.length);
+    }
+    return SaBookingPolicy(
+      version: _positive(row['version']), enabled: row['settings_enabled'] as bool,
+      staff: _bookingStaff(row['staff']), page: page ?? 1,
+      hasNext: page != null && row['has_next'] == true,
+      candidates: List<SaBookingCandidate>.unmodifiable(candidates),
+    );
+  }
+
+  Future<SaBookingPolicy> readBookingPolicy(SaSession s, {int page = 1}) async {
+    await _checkBookingPolicy(s);
+    final raw = await apiClient.patientBookingPolicyRequest(
+      bearerToken: s.actor.accessToken, page: page,
+    );
+    await _checkBookingPolicy(s);
+    return _parseBookingPolicy(s, raw['data'], page: page);
+  }
+
+  Future<SaBookingPolicy> saveBookingPolicy(
+    SaSession s, SaBookingPolicy before, Map<String, List<int>> selection,
+  ) async {
+    await _checkBookingPolicy(s);
+    final staff = _bookingStaff(selection);
+    if (!before.enabled || jsonEncode(staff) == jsonEncode(before.staff)) {
+      throw const SaUnavailable();
+    }
+    final key = 'patient-booking:${s.actor.tenantId}:${s.clinic}:${before.version}';
+    if (gate.contains(key)) throw const SaUnavailable();
+    final fresh = await readBookingPolicy(s);
+    if (!fresh.enabled || !fresh.sameSnapshot(before)) throw const SaUnavailable();
+    await _checkBookingPolicy(s);
+    if (!gate.claim(key)) throw const SaUnavailable();
+    final raw = await apiClient.patientBookingPolicyRequest(
+      bearerToken: s.actor.accessToken,
+      policyBody: {'expected_version': before.version, 'staff': staff},
+    );
+    await _checkBookingPolicy(s);
+    final receipt = _parseBookingPolicy(s, raw['data']);
+    _require(receipt.enabled && receipt.version == before.version + 1 &&
+        jsonEncode(receipt.staff) == jsonEncode(staff));
+    final latest = await readBookingPolicy(s);
+    _require(latest.sameSnapshot(receipt));
+    return latest;
   }
 
   static Map<String, dynamic> _object(Object? value) {

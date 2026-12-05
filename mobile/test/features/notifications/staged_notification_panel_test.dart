@@ -116,8 +116,9 @@ class _Fixture {
   }
   int now = 100;
   int opened = 0;
+  int inboxChanges = 0;
   bool protection = true;
-  Widget get widget => MaterialApp(home: Scaffold(body: StagedNotificationPanel(source: source, chat: chat, refreshHints: hints, openInbox: () {}, openCall: (id, video) { expectSync(id, 9); expectSync(video, isFalse); opened++; }, clock: () => now, protection: () async { protectionChecks++; return protection; }, createClient: newClient, socketFactory: newSocket, child: const Text('Workspace'))));
+  Widget get widget => MaterialApp(home: Scaffold(body: StagedNotificationPanel(source: source, chat: chat, refreshHints: hints, onInboxChanged: () => inboxChanges++, openInbox: () {}, openCall: (id, video) { expectSync(id, 9); expectSync(video, isFalse); opened++; }, clock: () => now, protection: () async { protectionChecks++; return protection; }, createClient: newClient, socketFactory: newSocket, child: const Text('Workspace'))));
   Future<void> mount(WidgetTester tester) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpWidget(widget);
@@ -193,7 +194,27 @@ void main() {
     expect(socket.hintsDelivered, 4);
     expect(f.source.reads, before + 1);
     expect(find.text('3 unread'), findsOneWidget);
+    expect(f.inboxChanges, 1);
     expect(find.text('New clinic notification. Open the inbox to review.'), findsOneWidget);
+    await f.close(tester);
+  });
+  testWidgets('WIN07 verified zero and subsequent count changes reach open inbox', (tester) async {
+    final f = _Fixture()..protection = false;
+    f.source.total = 0;
+    await f.mount(tester);
+    await _awaitIdle(tester, f, reads: 1);
+    expect(find.text('0 unread'), findsOneWidget);
+    expect(f.inboxChanges, 0);
+    f.source.total = 2;
+    f.hints.value++;
+    await _awaitIdle(tester, f, reads: 2);
+    expect(find.text('2 unread'), findsOneWidget);
+    expect(f.inboxChanges, 1);
+    f.source.total = 0;
+    f.hints.value++;
+    await _awaitIdle(tester, f, reads: 3);
+    expect(find.text('0 unread'), findsOneWidget);
+    expect(f.inboxChanges, 2);
     await f.close(tester);
   });
   testWidgets('call endpoint outage keeps verified inbox total', (tester) async {

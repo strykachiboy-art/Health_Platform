@@ -266,23 +266,65 @@ class _BloodProductOrdersScreenState extends State<BloodProductOrdersScreen> {
     final generation = _generation;
     setState(() {
       _writeLocked = true;
+      _reading = true;
       _message = 'Submitting once. No automatic retry will be sent.';
     });
+    final BloodProductOrder order;
     try {
-      final order = await operation();
-      if (!_active(revision, generation)) return;
-      setState(
-        () => _message =
-            'Server confirmed order #${order.id}: ${order.status}. '
-            'Leave and reopen before another write.',
-      );
+      order = await operation();
     } on Object {
       if (!_active(revision, generation)) return;
-      setState(
-        () => _message =
-            'Outcome not confirmed. Do not repeat this action. '
-            'Verify the server record and coordinate with the clinical team.',
+      setState(() {
+        _reading = false;
+        _message = 'Outcome not confirmed. Do not repeat this action. '
+            'Verify the server record and coordinate with the clinical team.';
+      });
+      return;
+    }
+    if (!_active(revision, generation)) return;
+    final receipt = 'Server confirmed order #${order.id}: ${order.status}.';
+    setState(() {
+      _detail = null;
+      _items = const <BloodProductOrder>[];
+      _attestedCompatibility = false;
+      _attestedIssuance = false;
+      _message = '$receipt Refreshing server records.';
+    });
+    try {
+      final fresh = await _source.get(
+        orderId: order.id,
+        patientId: order.patientId,
+        admissionId: order.admissionId,
       );
+      if (!_active(revision, generation)) return;
+      if (fresh.version < order.version) {
+        throw const FormatException('Stale order readback.');
+      }
+      final items = _doctor && _admission != null && widget.patientId != null
+          ? (await _source.list(
+              patientId: widget.patientId!,
+              admissionId: _admission!.id,
+            )).items
+          : const <BloodProductOrder>[];
+      if (!_active(revision, generation)) return;
+      if (items.any((row) => row.id == fresh.id && row.version < fresh.version)) {
+        throw const FormatException('Stale order list readback.');
+      }
+      setState(() {
+        _reading = false;
+        _detail = fresh;
+        _items = items;
+        _lookupId.text = fresh.id.toString();
+        _message = '$receipt Server records refreshed. '
+            'Leave and reopen before another write.';
+      });
+    } on Object {
+      if (!_active(revision, generation)) return;
+      setState(() {
+        _reading = false;
+        _message = '$receipt Readback could not be verified. '
+            'Fetch the server record; do not repeat the mutation.';
+      });
     }
   }
 

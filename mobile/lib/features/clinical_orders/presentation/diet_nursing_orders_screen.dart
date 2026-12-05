@@ -132,7 +132,7 @@ class _DietNursingOrdersScreenState extends State<DietNursingOrdersScreen> {
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _load({int? confirmedId, String? receipt}) async {
     final guard = widget.unifiedSource.sessionNavigationGuard;
     final revision = guard.revision;
     final generation = ++_generation;
@@ -190,6 +190,11 @@ class _DietNursingOrdersScreenState extends State<DietNursingOrdersScreen> {
         _doctor = before.role.trim().toLowerCase() == 'doctor';
         _nurse = before.role.trim().toLowerCase() == 'nurse';
         _loading = false;
+        if (receipt != null) {
+          _message = orders.any((order) => order.id == confirmedId)
+              ? '$receipt Current orders refreshed. Writes remain locked.'
+              : '$receipt Order not present in current list. Verify before another write.';
+        }
       });
     } on Object {
       if (!mounted ||
@@ -204,7 +209,9 @@ class _DietNursingOrdersScreenState extends State<DietNursingOrdersScreen> {
         _items = const <DietNursingOrder>[];
         _doctor = false;
         _nurse = false;
-        _message = 'Unable to verify active admission and clinical orders.';
+        _message = receipt == null
+            ? 'Unable to verify active admission and clinical orders.'
+            : 'Write confirmed, but current orders could not be verified. Writes remain locked.';
       });
     }
   }
@@ -228,10 +235,9 @@ class _DietNursingOrdersScreenState extends State<DietNursingOrdersScreen> {
           !guard.canAccessProtectedRoutes) {
         return;
       }
-      setState(
-        () => _message =
-            'Server confirmed order #${record.id}: ${record.status}. '
-            'Leave and reload before another write.',
+      await _load(
+        confirmedId: record.id,
+        receipt: 'Server confirmed order #${record.id}: ${record.status}.',
       );
     } on Object {
       if (!mounted ||

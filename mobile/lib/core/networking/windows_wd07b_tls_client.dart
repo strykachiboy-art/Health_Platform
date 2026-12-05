@@ -13,7 +13,7 @@ import '../config/backend_config.dart';
 /// certificate must also match the SHA-256 compiled into this test build.
 const wd07bExpectedOrigin = String.fromEnvironment(
   'CLINIC_WINDOWS_WD07B_ORIGIN',
-  defaultValue: 'https://10.194.182.29:19454',
+  defaultValue: 'https://10.194.182.29:19458',
 );
 const wd07bPublicCertName = 'WD07B_S04C_PUBLIC_TLS_CERT.pem';
 
@@ -44,7 +44,7 @@ Future<void> verifyWd07bCertificate({
 /// Returns null in every ordinary build. Only the explicitly enabled Windows
 /// test build creates this client. This HTTP client still verifies TLS
 /// certificate chains and the backend IP address's subjectAltName.
-Future<http.Client?> createWd07bWindowsTlsClient(
+Future<HttpClient?> createWd07bWindowsTlsHttpClient(
   BackendConfig config, {
   String? certificateFilePath,
 }) async {
@@ -71,5 +71,16 @@ Future<http.Client?> createWd07bWindowsTlsClient(
   );
   final context = SecurityContext(withTrustedRoots: false)
     ..setTrustedCertificatesBytes(certificateBytes);
-  return IOClient(HttpClient(context: context));
+  return HttpClient(context: context);
+}
+
+Future<http.Client?> createWd07bWindowsTlsClient(
+  BackendConfig config, {
+  String? certificateFilePath,
+}) async {
+  final client = await createWd07bWindowsTlsHttpClient(
+    config,
+    certificateFilePath: certificateFilePath,
+  );
+  return client == null ? null : IOClient(client);
 }

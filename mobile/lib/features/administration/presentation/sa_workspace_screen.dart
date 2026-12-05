@@ -10,12 +10,23 @@ import 'package:flutter/material.dart';
 
 import '../data/sa_workspace_contract.dart';
 import '../data/sa_workspace_remote.dart';
+import 'integration_setup_screen.dart';
+import 'patient_booking_policy_screen.dart';
 
 /// Online-only extension of the existing administration hub. The server owns
 /// authorization. No new queue, session store, cache, or offline snapshot.
 class SaWorkspaceScreen extends StatefulWidget {
-  const SaWorkspaceScreen({super.key, required this.source});
+  const SaWorkspaceScreen({
+    super.key,
+    required this.source,
+    this.entryOperation,
+    this.entrySession,
+    this.entryFields = const {},
+  });
   final SaWorkspaceRemote source;
+  final SaOperation? entryOperation;
+  final SaSession? entrySession;
+  final Map<String, String> entryFields;
   @override
   State<SaWorkspaceScreen> createState() => _SaWorkspaceScreenState();
 }
@@ -62,9 +73,11 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     super.dispose();
   }
 
-  void _clearFields() {
-    for (final c in _fields.values) {
-      c.clear();
+  void _clearFields({bool preserveEntry = false}) {
+    for (final entry in _fields.entries) {
+      if (!preserveEntry || !widget.entryFields.containsKey(entry.key)) {
+        entry.value.clear();
+      }
     }
     _choices.clear();
   }
@@ -87,6 +100,24 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       g == _generation &&
       widget.source.current(s) &&
       identical(_session, s);
+  bool _entryMatches(SaSession session) {
+    final operation = widget.entryOperation;
+    final entry = widget.entrySession;
+    if (operation == null) {
+      return entry == null && widget.entryFields.isEmpty;
+    }
+    if (!widget.source.adminMode || entry == null ||
+        !widget.source.allows(session, operation) ||
+        entry.revision != session.revision) {
+      return false;
+    }
+    final a = entry.actor;
+    final b = session.actor;
+    return a.userId == b.userId && a.role == b.role &&
+        a.clinicContextId == b.clinicContextId && a.tenantId == b.tenantId &&
+        a.accessToken == b.accessToken && a.refreshToken == b.refreshToken;
+  }
+
   Future<void> _load() async {
     final g = ++_generation;
     setState(() {
@@ -99,11 +130,18 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     try {
       final s = await widget.source.session();
       if (!mounted || g != _generation || !widget.source.current(s)) return;
+      if (!_entryMatches(s)) {
+        throw const SaUnavailable();
+      }
+      for (final entry in widget.entryFields.entries) {
+        _fields.putIfAbsent(entry.key, TextEditingController.new).text = entry.value;
+      }
       setState(() {
         _session = s;
-        _operation = (widget.source.adminMode || widget.source.doctorMode)
-            ? SaOperation.staffMemberships
-            : SaOperation.operations;
+        _operation = widget.entryOperation ??
+            ((widget.source.adminMode || widget.source.doctorMode)
+                ? SaOperation.staffMemberships
+                : SaOperation.operations);
         _busy = false;
       });
     } on Object {
@@ -121,7 +159,9 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
   }
 
   void _select(SaOperation? next) {
-    if (next == null || _busy || _review != null) return;
+    if (next == null || _busy || _review != null || widget.entryOperation != null) {
+      return;
+    }
     _clearFields();
     setState(() {
       _operation = next;
@@ -158,9 +198,10 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
 
   Map<String, String> _values() => {
     for (final f in _visibleFields)
-      f.key: f.kind == SaKind.choice
-          ? _choices[f.key] ?? ''
-          : _fields[f.key]?.text ?? '',
+      f.key: widget.entryFields[f.key] ??
+          (f.kind == SaKind.choice
+              ? _choices[f.key] ?? ''
+              : _fields[f.key]?.text ?? ''),
   };
   Future<void> _request() async {
     final s = _session;
@@ -213,7 +254,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       if (_valid(g, s)) {
         setState(() {
           _result = r;
-          _clearFields();
+          _clearFields(preserveEntry: true);
         });
       }
     } on Object {
@@ -289,8 +330,12 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
         ],
       );
     }
-    final c = _fields.putIfAbsent(f.key, TextEditingController.new);
+    final fixed = widget.entryFields[f.key];
+    final c = _fields.putIfAbsent(
+      f.key, () => TextEditingController(text: fixed),
+    );
     return TextField(
+      readOnly: fixed != null,
       key: ValueKey('sa-field-${f.key}'),
       controller: c,
       enabled: enabled,
@@ -331,7 +376,8 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       );
     }
     final available = SaOperation.values
-        .where((op) => widget.source.allows(s, op))
+        .where((op) => widget.source.allows(s, op) &&
+            (widget.entryOperation == null || op == widget.entryOperation))
         .toList();
     final review = _review;
     final result = _result;
@@ -362,6 +408,24 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             const Text(
               'Select a clinic in your account before staff, leave, excuse or payroll operations.',
             ),
+          if (widget.entryOperation == null && widget.source.canSetupIntegrations(s))
+            OutlinedButton(
+              onPressed: _busy || review != null ? null : () {
+                unawaited(Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                  builder: (_) => IntegrationSetupScreen(source: widget.source, session: s),
+                )));
+              },
+              child: const Text('Configure new integration'),
+            ),
+          if (widget.entryOperation == null && widget.source.canManageBookingPolicy(s))
+            OutlinedButton(
+              onPressed: _busy || review != null ? null : () {
+                unawaited(Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                  builder: (_) => PatientBookingPolicyScreen(source: widget.source, session: s),
+                )));
+              },
+              child: const Text('Configure patient booking eligibility'),
+            ),
           const SizedBox(height: 16),
           DropdownButton<SaOperation>(
             key: const ValueKey('sa-operation'),
@@ -374,7 +438,9 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
                   child: Text(_title(op), overflow: TextOverflow.ellipsis),
                 ),
             ],
-            onChanged: _busy || review != null ? null : _select,
+            onChanged: _busy || review != null || widget.entryOperation != null
+                ? null
+                : _select,
           ),
           Text(
             _operation.group,

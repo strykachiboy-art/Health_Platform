@@ -31,7 +31,7 @@ class AppointmentListScreen extends StatefulWidget {
        assert(pageSize > 0 && pageSize <= 500);
 
   final AppointmentRemoteDataSource dataSource;
-  final ValueChanged<AppointmentRecord>? onChangeRequested;
+  final Future<void> Function(AppointmentRecord)? onChangeRequested;
   final int? patientId;
   final int? staffId;
   final int pageSize;
@@ -249,13 +249,30 @@ class _AppointmentListScreenState extends State<AppointmentListScreen> {
   }
 
   // Act only on records held in the currently verified list snapshot.
-  void _requestChange(AppointmentRecord record) {
+  Future<void> _requestChange(AppointmentRecord record) async {
     if (!_guard.canAccessProtectedRoutes ||
         _loadedSessionRevision != _guard.revision ||
         !_records.any((row) => identical(row, record))) {
       return;
     }
-    widget.onChangeRequested?.call(record);
+    final change = widget.onChangeRequested;
+    if (change == null) return;
+    final source = widget.dataSource;
+    final revision = _guard.revision;
+    final patient = widget.patientId;
+    final staff = widget.staffId;
+    await change(record);
+    if (!mounted || !identical(source, widget.dataSource) ||
+        !_guard.canAccessProtectedRoutes || _guard.revision != revision ||
+        patient != widget.patientId || staff != widget.staffId) {
+      return;
+    }
+    // Force a new authoritative page even if an older read was in flight.
+    setState(() {
+      _generation++;
+      _loading = false;
+    });
+    await _load();
   }
 
   void _openDetails(AppointmentRecord record) {
@@ -435,7 +452,7 @@ class _AppointmentListScreenState extends State<AppointmentListScreen> {
                         key: ValueKey('appointment-change-${record.id}'),
                         tooltip: 'Change appointment',
                         icon: const Icon(Icons.edit_calendar_outlined),
-                        onPressed: () => _requestChange(record),
+                        onPressed: () => unawaited(_requestChange(record)),
                       )
                     : null,
                 onTap: () => _openDetails(record),

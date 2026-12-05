@@ -161,10 +161,46 @@ class ProfileRemoteDataSource {
     );
   }
 
+  /// The backend resolves clinical enrollment. Never infer a Patient ID from a User ID.
+  Future<int?> fetchClinicalPatientId() async {
+    final guard = sessionNavigationGuard;
+    final revision = guard?.revision;
+    final before = await loadSession();
+    final session = before.session;
+    if (before.disposition != AuthSessionDisposition.ready ||
+        session == null || session.userId <= 0 ||
+        session.role.trim().toLowerCase() != 'patient' ||
+        session.accessToken.trim().isEmpty ||
+        (guard != null && (!guard.canAccessProtectedRoutes || guard.revision != revision))) {
+      throw StateError('Patient identity session unavailable.');
+    }
+    final response = await _apiClient.getJson(
+      'api/v1/patient-portal/me', bearerToken: session.accessToken,
+    );
+    final after = await loadSession();
+    if (after.disposition != AuthSessionDisposition.ready ||
+        !_sameSession(session, after.session) ||
+        (guard != null && (!guard.canAccessProtectedRoutes || guard.revision != revision))) {
+      throw StateError('Patient identity session changed.');
+    }
+    final data = response['data'];
+    if (response['success'] != true || data is! Map<String, dynamic>) {
+      throw const FormatException('Invalid patient identity response.');
+    }
+    final patientId = data['patient_id'];
+    final userId = data['user_id'];
+    if (patientId == null && userId == null) return null;
+    if (patientId is! int || patientId <= 0 || userId is! int || userId != session.userId) {
+      throw const FormatException('Unverified patient identity.');
+    }
+    return patientId;
+  }
+
   static bool _sameSession(AuthTokenResponse a, AuthTokenResponse? b) =>
       b != null &&
       a.userId == b.userId &&
       a.clinicContextId == b.clinicContextId &&
+      a.tenantId == b.tenantId &&
       a.role == b.role &&
       a.accessToken == b.accessToken &&
       a.refreshToken == b.refreshToken;

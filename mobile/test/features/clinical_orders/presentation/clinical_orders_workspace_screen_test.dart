@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -69,6 +70,84 @@ void _tall(WidgetTester tester) {
 }
 
 void main() {
+  testWidgets('WIN07 order workspace selects a verified patient using GET', (
+    tester,
+  ) async {
+    _tall(tester);
+    var reads = 0;
+    var selected = 0;
+    final client = MockClient((req) async {
+      expect(req.method, 'GET');
+      expect(req.url.path, '/api/v1/patients');
+      reads++;
+      return http.Response(jsonEncode({
+        'success': true,
+        'data': {
+          'items': [{
+            'id': 7, 'clinic_id': 3, 'patient_number': 'PT-7',
+            'first_name': 'Synthetic', 'last_name': 'Patient',
+            'is_active': true,
+            'created_at': '2026-01-01T10:00:00+00:00',
+            'updated_at': '2026-01-01T10:00:00+00:00',
+          }],
+          'total': 1, 'page': 1, 'per_page': 25,
+        },
+      }), 200);
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: ClinicalOrdersWorkspaceScreen(
+        dataSource: _source(client, guard),
+        onPatientSelected: (id) => selected = id,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('win07-orders-pick-patient')));
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic Patient'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('clinical-picker-row-7')));
+    await tester.pumpAndSettle();
+    expect(selected, 7);
+    expect(reads, 1);
+  });
+
+  testWidgets('WIN07 timeline refreshes on workflow return', (tester) async {
+    _tall(tester);
+    final returned = Completer<void>();
+    var reads = 0;
+    final client = MockClient((req) async {
+      expect(req.method, 'GET');
+      reads++;
+      return http.Response(jsonEncode({
+        'items': [if (reads > 1) _record()], 'total': reads > 1 ? 1 : 0,
+      }), 200);
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: ClinicalOrdersWorkspaceScreen(
+        dataSource: _source(client, guard), patientId: 7,
+        onPatientSelected: (_) {},
+        onImagingRequested: (id) {
+          expect(id, 7);
+          return returned.future;
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Chest X-ray'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('p23d-b-open-imaging')));
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    returned.complete();
+    await tester.pumpAndSettle();
+    expect(reads, 2);
+    expect(find.text('Chest X-ray'), findsOneWidget);
+  });
+
   testWidgets(
     'entry validates patient ID and opens scoped route without HTTP',
     (tester) async {

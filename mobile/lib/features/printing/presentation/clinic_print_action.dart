@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart'
-    show kDebugMode, kIsWeb, defaultTargetPlatform, TargetPlatform;
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
@@ -18,7 +18,7 @@ import '../data/clinic_print_service.dart';
 const clinicPrintStaged =
     !kIsWeb &&
     (isIntegrationFeatureEnabled ||
-        bool.fromEnvironment('CSP_STAGED_PRINTING', defaultValue: true));
+        bool.fromEnvironment('CSP_STAGED_PRINTING', defaultValue: false));
 
 class NativeClinicPrintDevice implements ClinicPrintDevice {
   const NativeClinicPrintDevice();

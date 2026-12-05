@@ -11,6 +11,8 @@ import 'package:clinic_system_pro/core/config/backend_config.dart';
 import 'package:clinic_system_pro/core/networking/api_client.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/administration/presentation/wd05_administration_hub.dart';
+import 'package:clinic_system_pro/features/branding/data/branding_remote.dart'
+    show brandingStaged;
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 import 'package:clinic_system_pro/features/clinical_orders/data/blood_product_remote_data_source.dart';
@@ -313,10 +315,19 @@ void main() {
           isNot(contains('clinic_workspace')),
         );
       }
-      expect(
-        wd05AdministrationLinks(role: 'admin', clinicContextId: null),
-        isEmpty,
+      // Organisation-level branding is the only permitted navigation link
+      // without clinic context; the server still verifies membership.
+      final noClinic = wd05AdministrationLinks(
+        role: 'admin',
+        clinicContextId: null,
       );
+      expect(
+        noClinic.map((e) => e.id).toList(),
+        brandingStaged ? ['document_branding'] : <String>[],
+      );
+      if (brandingStaged) {
+        expect(noClinic.single.path, '/administration/document-branding');
+      }
       expect(searchRoles, contains('admin'));
       expect(searchRoles, contains('doctor'));
       final doctor = homeDestinationsFor(

@@ -7,6 +7,41 @@ import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.
 /// users: super admin only. All permissions are checked again by Flask.
 enum Wd09ReadKind { auditLogs, users }
 
+const wd09AuditActions = <String>[
+  'create', 'update', 'delete', 'view', 'login', 'logout', 'payment', 'status_change',
+];
+
+class Wd09AuditFilters {
+  const Wd09AuditFilters({this.userId, this.patientId, this.action, this.entityType, this.entityId});
+  final int? userId;
+  final int? patientId;
+  final String? action;
+  final String? entityType;
+  final int? entityId;
+
+  Map<String, String> get query {
+    for (final id in [userId, patientId, entityId]) {
+      if (id != null && (id <= 0 || id > 2147483647)) {
+        throw ArgumentError('Audit identifiers must be positive integers.');
+      }
+    }
+    if (action != null && !wd09AuditActions.contains(action)) {
+      throw ArgumentError('Invalid audit action.');
+    }
+    final entity = entityType?.trim();
+    if (entity != null && (entity.isEmpty || entity.length > 80)) {
+      throw ArgumentError('Invalid audit entity type.');
+    }
+    return {
+      if (userId != null) 'user_id': '$userId',
+      if (patientId != null) 'patient_id': '$patientId',
+      'action': ?action,
+      'entity_type': ?entity,
+      if (entityId != null) 'entity_id': '$entityId',
+    };
+  }
+}
+
 class Wd09ReadUnavailable implements Exception {
   const Wd09ReadUnavailable();
 }
@@ -192,7 +227,25 @@ class Wd09PrivilegedReadRemoteDataSource {
     required Wd09ReadKind kind,
     int page = 1,
     int perPage = 20,
+  }) => _loadPage(kind: kind, page: page, perPage: perPage);
+
+  Future<Wd09ReadPage> loadFilteredAuditPage({
+    required Wd09AuditFilters filters,
+    int page = 1,
+    int perPage = 20,
+  }) => _loadPage(kind: Wd09ReadKind.auditLogs, page: page, perPage: perPage, filters: filters);
+
+  Future<Wd09ReadPage> _loadPage({
+    required Wd09ReadKind kind,
+    required int page,
+    required int perPage,
+    Wd09AuditFilters? filters,
   }) async {
+    final query = Uri(queryParameters: {
+      'page': '$page',
+      'per_page': '$perPage',
+      if (filters != null) ...filters.query,
+    }).query;
     if (page < 1 || page > 100000 || perPage < 1 || perPage > 100) {
       throw ArgumentError('Invalid privileged pagination.');
     }
@@ -202,7 +255,7 @@ class Wd09PrivilegedReadRemoteDataSource {
         ? 'api/v1/audit-logs'
         : 'api/v1/access-control/users';
     final response = await apiClient.getJson(
-      '$path?page=$page&per_page=$perPage',
+      '$path?$query',
       bearerToken: before.accessToken,
     );
     final after = await _session(kind, revision);

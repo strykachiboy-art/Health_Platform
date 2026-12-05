@@ -106,6 +106,8 @@ void main() {
       expect(find.text('Patient details'), findsOneWidget);
       expect(find.text('Grace Lovelace'), findsOneWidget);
       expect(find.text('Patient no. PT-0007'), findsOneWidget);
+      expect(find.text('Clinical Patient ID: 7'), findsOneWidget);
+      expect(find.byKey(const ValueKey('copy-detail-patient-id')), findsOneWidget);
     },
   );
 
@@ -591,9 +593,17 @@ void main() {
         'PATCH /api/v1/patients/7/status',
       ]);
 
-      await tester.tap(
-        find.byKey(const ValueKey('patient-status-reconcile-button')),
+      final reconcile = find.byKey(
+        const ValueKey('patient-status-reconcile-button'),
       );
+      await tester.ensureVisible(reconcile);
+      await tester.pumpAndSettle();
+      expect(reconcile.hitTestable(), findsOneWidget);
+      await tester.tap(reconcile);
+      await tester.pumpAndSettle();
+      // Return to the patient header before asserting the updated status.
+      tester.state<ScrollableState>(find.byType(Scrollable).first)
+          .position.jumpTo(0);
       await tester.pumpAndSettle();
 
       expect(find.text('Inactive'), findsOneWidget);

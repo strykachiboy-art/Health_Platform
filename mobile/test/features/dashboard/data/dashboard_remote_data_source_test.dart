@@ -9,7 +9,9 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 import 'package:clinic_system_pro/features/dashboard/data/dashboard_remote_data_source.dart';
 import 'package:clinic_system_pro/features/dashboard/data/models/dashboard_snapshot.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:clinic_system_pro/features/dashboard/presentation/dashboard_overview_panel.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -176,6 +178,85 @@ DashboardRemoteDataSource _source(
 }
 
 void main() {
+  test('WIN07 admin range sends exact calendar dates and checks readback', () async {
+    final mock = MockClient((request) async {
+      expect(request.url.queryParameters, {
+        'date_from': '2026-11-01', 'date_to': '2026-11-06',
+      });
+      return http.Response(jsonEncode(_envelope('admin')), 200);
+    });
+    addTearDown(mock.close);
+    final result = await _source(mock, role: 'admin').fetchDashboard(
+      dateFrom: DateTime(2026, 11, 1, 15),
+      dateTo: DateTime(2026, 11, 6),
+    );
+    expect(result.period.from, DateTime.utc(2026, 11, 1));
+  });
+
+  test('WIN07 invalid range and unauthorized role send no HTTP', () async {
+    var calls = 0;
+    final mock = MockClient((_) async {
+      calls++;
+      return http.Response('{}', 500);
+    });
+    addTearDown(mock.close);
+    final admin = _source(mock, role: 'admin');
+    await expectLater(admin.fetchDashboard(dateFrom: DateTime(2026, 11, 1)),
+        throwsArgumentError);
+    await expectLater(admin.fetchDashboard(dateFrom: DateTime(2026, 11, 6),
+        dateTo: DateTime(2026, 11, 1)), throwsArgumentError);
+    await expectLater(_source(mock).fetchDashboard(dateFrom: DateTime(2026, 11, 1),
+        dateTo: DateTime(2026, 11, 6)),
+        throwsA(isA<DashboardSessionMismatchException>()));
+    expect(calls, 0);
+  });
+
+  test('WIN07 mismatched period cannot be displayed as requested history', () async {
+    final mock = MockClient((_) async => http.Response(
+      jsonEncode(_envelope('admin')), 200));
+    addTearDown(mock.close);
+    await expectLater(_source(mock, role: 'admin').fetchDashboard(
+      dateFrom: DateTime(2026, 10, 1), dateTo: DateTime(2026, 10, 6)),
+      throwsFormatException);
+  });
+
+  testWidgets('WIN07 admin date selection and reset fetch authoritative periods', (tester) async {
+    final queries = <Map<String, String>>[];
+    final mock = MockClient((request) async {
+      final query = request.url.queryParameters;
+      queries.add(query);
+      final payload = _envelope('admin');
+      if (query.isNotEmpty) {
+        (payload['data'] as Map<String, dynamic>)['period'] = query;
+      }
+      return http.Response(jsonEncode(payload), 200);
+    });
+    addTearDown(mock.close);
+    final source = _source(mock, role: 'admin');
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(
+      child: DashboardOverviewPanel(dataSource: source, expectedRole: 'admin',
+        expectedClinicId: 3),
+    ))));
+    await tester.pumpAndSettle();
+    expect(queries.single, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('win07-dashboard-date-range')));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(DateRangePickerDialog);
+    expect(dialog, findsOneWidget);
+    final today = DateTime.now();
+    final range = DateTimeRange(start: DateTime(today.year, today.month, today.day),
+        end: DateTime(today.year, today.month, today.day));
+    Navigator.of(tester.element(dialog)).pop(range);
+    await tester.pumpAndSettle();
+    final date = range.start.toIso8601String().substring(0, 10);
+    expect(queries.last, {'date_from': date, 'date_to': date});
+    expect(find.byKey(const ValueKey('p22-dashboard-period')), findsOneWidget);
+    expect(find.byKey(const ValueKey('p22-dashboard-unavailable')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('win07-dashboard-reset-range')));
+    await tester.pumpAndSettle();
+    expect(queries.last, isEmpty);
+    expect(queries.length, 3);
+  });
   group('P22.S03 read-only role dashboard data source', () {
     for (final role in <String>[
       'super_admin',

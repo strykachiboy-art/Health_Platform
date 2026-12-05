@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:clinic_system_pro/features/administration/data/wd05_administration_read_remote_data_source.dart';
@@ -126,6 +127,14 @@ class _DoctorDirectoryScreenState extends State<DoctorDirectoryScreen> {
     (session) => widget.source.myPatients(session, page: page), (data) => _patients = data,
     clear: () { _patients = null; _staff = null; _staffId = null; _consultations = null; });
 
+  Future<void> _openPatient(int id, int page) async {
+    final generation = _generation;
+    if (_busy || !_current(generation)) return;
+    await context.push<void>('/patients/$id');
+    if (!_current(generation)) return;
+    await _loadPatients(page: page);
+  }
+
   Future<void> _loadStaff({int page = 1}) => _run(
     (session) => widget.source.staffDirectory(session, page: page), (data) => _staff = data,
     clear: () { _patients = null; _staff = null; _staffId = null; _consultations = null; });
@@ -248,7 +257,13 @@ class _DoctorDirectoryScreenState extends State<DoctorDirectoryScreen> {
           if (patients != null) ...[
             if (patients.items.isEmpty) const Text('No patients returned.'),
             for (final patient in patients.items) ListTile(title: Text(patient.fullName),
-              subtitle: Text(patient.patientNumber), onTap: _busy ? null : () => context.push<void>('/patients/${patient.id}')),
+              subtitle: Text('Patient no. ${patient.patientNumber}\nClinical Patient ID: ${patient.id}'),
+              trailing: IconButton(
+                tooltip: 'Copy clinical Patient ID',
+                icon: const Icon(Icons.copy_outlined),
+                onPressed: _busy ? null : () => Clipboard.setData(ClipboardData(text: '${patient.id}')),
+              ),
+              onTap: _busy ? null : () => _openPatient(patient.id, patients.page)),
             ..._paging(patients.page, 20, patients.total, (page) => _loadPatients(page: page)),
           ],
           if (staff != null) ...[

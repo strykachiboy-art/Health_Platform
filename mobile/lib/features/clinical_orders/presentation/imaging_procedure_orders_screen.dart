@@ -123,7 +123,7 @@ class _ImagingProcedureOrdersScreenState
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _load({int? confirmedId, String? receipt}) async {
     final guard = widget.unifiedSource.sessionNavigationGuard;
     final revision = guard.revision;
     final generation = ++_generation;
@@ -179,6 +179,11 @@ class _ImagingProcedureOrdersScreenState
         _items = orders;
         _doctor = session.role.trim().toLowerCase() == 'doctor';
         _loading = false;
+        if (receipt != null) {
+          _message = orders.any((order) => order.id == confirmedId)
+              ? '$receipt Current orders refreshed. Writes remain locked.'
+              : '$receipt Order not present in current list. Verify before another write.';
+        }
       });
     } on Object {
       if (!mounted ||
@@ -192,7 +197,9 @@ class _ImagingProcedureOrdersScreenState
         _doctor = false;
         _admission = null;
         _items = const <ImagingProcedureOrder>[];
-        _message = 'Unable to verify active admission and clinical orders.';
+        _message = receipt == null
+            ? 'Unable to verify active admission and clinical orders.'
+            : 'Write confirmed, but current orders could not be verified. Writes remain locked.';
       });
     }
   }
@@ -218,10 +225,9 @@ class _ImagingProcedureOrdersScreenState
           !guard.canAccessProtectedRoutes) {
         return;
       }
-      setState(
-        () => _message =
-            'Server confirmed order #${result.id}: ${result.status}. '
-            'Leave and reload to verify before another write.',
+      await _load(
+        confirmedId: result.id,
+        receipt: 'Server confirmed order #${result.id}: ${result.status}.',
       );
     } on Object {
       if (!mounted ||

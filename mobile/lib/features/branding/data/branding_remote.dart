@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'branding_studio.dart';
 
 import 'package:cryptography/cryptography.dart';
-import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:clinic_system_pro/core/networking/api_client.dart';
@@ -18,7 +18,7 @@ import 'package:clinic_system_pro/core/config/integration_profile.dart';
 const brandingStaged =
     !kIsWeb &&
     (isIntegrationFeatureEnabled ||
-        bool.fromEnvironment('CSP_STAGED_BRANDING', defaultValue: true));
+        bool.fromEnvironment('CSP_STAGED_BRANDING', defaultValue: false));
 
 enum BrandingScope { organization, clinic, entitlement }
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:clinic_system_pro/features/problems/data/problem_source.dart';
 import 'package:clinic_system_pro/features/clinical_timeline/data/timeline_source.dart';
 import 'package:clinic_system_pro/features/hie/data/hie_remote_data_source.dart';
@@ -520,6 +521,20 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text('Patient no. ${patient.patientNumber}'),
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text('Clinical Patient ID: ${patient.id}'),
+                              IconButton(
+                                key: const ValueKey('copy-detail-patient-id'),
+                                tooltip: 'Copy clinical Patient ID',
+                                icon: const Icon(Icons.copy_outlined),
+                                onPressed: _patientSnapshotStale || _emergencyBoundGrantId != null
+                                    ? null
+                                    : () => Clipboard.setData(ClipboardData(text: '${patient.id}')),
+                              ),
+                            ],
+                          ),
                           const SizedBox(height: 8),
                           Chip(
                             label: Text(

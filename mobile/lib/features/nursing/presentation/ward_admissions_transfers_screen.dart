@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import 'clinical_resource_picker.dart';
 import 'package:clinic_system_pro/features/problems/data/problem_source.dart';
 import 'package:clinic_system_pro/features/problems/presentation/problem_context_card.dart';
 
@@ -204,6 +206,50 @@ class _WardAdmissionsTransfersScreenState
     }
   }
 
+  Future<void> _pickPatient() async {
+    if (_busy || widget.dataSource.writeAttempted) {
+      return;
+    }
+    final source = widget.dataSource;
+    final guard = source.sessionNavigationGuard;
+    final revision = guard.revision;
+    final generation = _generation;
+    final id = await ClinicalResourcePicker(
+      apiClient: source.apiClient,
+      loadSession: source.loadSession,
+      guard: guard,
+    ).patient(context);
+    if (!mounted || id == null || !identical(source, widget.dataSource) ||
+        !guard.canAccessProtectedRoutes || guard.revision != revision ||
+        generation != _generation || _busy || source.writeAttempted) {
+      return;
+    }
+    _patient.text = '$id';
+    _invalidateReview();
+  }
+
+  Future<void> _pickBed() async {
+    if (_busy || widget.dataSource.writeAttempted) {
+      return;
+    }
+    final source = widget.dataSource;
+    final guard = source.sessionNavigationGuard;
+    final revision = guard.revision;
+    final generation = _generation;
+    final id = await ClinicalResourcePicker(
+      apiClient: source.apiClient,
+      loadSession: source.loadSession,
+      guard: guard,
+    ).bed(context);
+    if (!mounted || id == null || !identical(source, widget.dataSource) ||
+        !guard.canAccessProtectedRoutes || guard.revision != revision ||
+        generation != _generation || _busy || source.writeAttempted) {
+      return;
+    }
+    _bed.text = '$id';
+    _invalidateReview();
+  }
+
   @override
   Widget build(BuildContext context) {
     final active =
@@ -233,6 +279,12 @@ class _WardAdmissionsTransfersScreenState
                   decoration: const InputDecoration(labelText: 'Patient ID'),
                   onChanged: (_) => _invalidateReview(),
                 ),
+                OutlinedButton.icon(
+                  key: const ValueKey('win07-pick-patient'),
+                  onPressed: terminal || _busy ? null : _pickPatient,
+                  icon: const Icon(Icons.search),
+                  label: const Text('Find patient'),
+                ),
                 TextField(
                   key: const ValueKey('p23e-c-bed'),
                   controller: _bed,
@@ -242,6 +294,12 @@ class _WardAdmissionsTransfersScreenState
                     labelText: 'Destination bed ID',
                   ),
                   onChanged: (_) => _invalidateReview(),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('win07-pick-bed'),
+                  onPressed: terminal || _busy ? null : _pickBed,
+                  icon: const Icon(Icons.search),
+                  label: const Text('Find ward and bed'),
                 ),
                 TextField(
                   key: const ValueKey('p23e-c-reason'),

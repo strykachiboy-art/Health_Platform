@@ -58,7 +58,23 @@ class DashboardRemoteDataSource {
         a.accessToken == b.accessToken;
   }
 
-  Future<DashboardSnapshot> fetchDashboard() async {
+  Future<DashboardSnapshot> fetchDashboard({
+    DateTime? dateFrom,
+    DateTime? dateTo,
+  }) async {
+    if ((dateFrom == null) != (dateTo == null)) {
+      throw ArgumentError('Provide both dashboard dates or neither.');
+    }
+    final from = dateFrom == null
+        ? null
+        : DateTime.utc(dateFrom.year, dateFrom.month, dateFrom.day);
+    final to = dateTo == null
+        ? null
+        : DateTime.utc(dateTo.year, dateTo.month, dateTo.day);
+    if (from != null && to != null &&
+        (from.year < 1 || to.year > 9999 || to.isBefore(from))) {
+      throw ArgumentError('Invalid dashboard date range.');
+    }
     final revision = sessionNavigationGuard?.revision;
     if (!_isCurrentGuard(revision)) {
       throw const DashboardSessionMismatchException();
@@ -67,8 +83,20 @@ class DashboardRemoteDataSource {
     if (!_isCurrentGuard(revision)) {
       throw const DashboardSessionMismatchException();
     }
+    if (from != null && before.role.toLowerCase() != 'admin') {
+      throw const DashboardSessionMismatchException();
+    }
+    final path = from == null || to == null
+        ? 'api/v1/dashboard'
+        : Uri(
+            path: 'api/v1/dashboard',
+            queryParameters: {
+              'date_from': from.toIso8601String().substring(0, 10),
+              'date_to': to.toIso8601String().substring(0, 10),
+            },
+          ).toString();
     final response = await apiClient.getJson(
-      'api/v1/dashboard',
+      path,
       bearerToken: before.accessToken,
     );
     if (!_isCurrentGuard(revision)) {
@@ -87,6 +115,10 @@ class DashboardRemoteDataSource {
         before.clinicContextId != null &&
         snapshot.context.clinicId != before.clinicContextId) {
       throw const FormatException('Dashboard clinic does not match session.');
+    }
+    if (from != null && to != null &&
+        (snapshot.period.from != from || snapshot.period.to != to)) {
+      throw const FormatException('Dashboard reporting period mismatch.');
     }
     return snapshot;
   }

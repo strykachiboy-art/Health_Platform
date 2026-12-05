@@ -161,6 +161,7 @@ void main() {
   ) async {
     _wide(tester);
     var posts = 0;
+    var orderReads = 0;
     final client = MockClient((req) async {
       if (req.url.path.endsWith('current-admission')) {
         return http.Response(
@@ -181,7 +182,10 @@ void main() {
           201,
         );
       }
-      return http.Response(jsonEncode({'items': [], 'total': 0}), 200);
+      orderReads++;
+      return http.Response(jsonEncode({
+        'items': [if (posts > 0) _row()], 'total': posts > 0 ? 1 : 0,
+      }), 200);
     });
     addTearDown(client.close);
     final guard = SessionNavigationGuard()..markSessionAvailable();
@@ -203,6 +207,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('p23d-b-create')));
     await tester.pumpAndSettle();
     expect(posts, 1);
+    expect(orderReads, 2);
+    expect(find.byKey(const ValueKey('p23d-b-order-17')), findsOneWidget);
     expect(find.textContaining('Server confirmed order #17'), findsOneWidget);
     final button = tester.widget<FilledButton>(
       find.byKey(const ValueKey('p23d-b-create')),

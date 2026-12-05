@@ -8,6 +8,7 @@ import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:clinic_system_pro/features/patient_portal/data/patient_portal_remote_data_source.dart';
 
 import 'patient_portal_service_screens.dart';
+import 'patient_identity_panel.dart';
 
 /// Patient-specific, owned-data portal. Server authorization is authoritative.
 /// Neither queued mutations nor arbitrary patient IDs are supported here.
@@ -72,6 +73,15 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       setState(() {
         _view = view;
         _loading = false;
+        final eligible = _eligible(view);
+        final matches = eligible.where((row) => row['id'] == _staffId);
+        if (matches.length != 1) {
+          _staffId = null;
+          _type = 'in_person';
+        } else {
+          final types = patientClinicianVisitTypes(matches.single);
+          if (!types.contains(_type)) _type = types.first;
+        }
       });
     } on ApiException catch (error) {
       if (!mounted || generation != _generation) {
@@ -96,6 +106,22 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         _message = 'Personal records unavailable. Check enrollment and session, then refresh.';
       });
     }
+  }
+
+  List<Map<String, dynamic>> _eligible(PatientPortalView view) {
+    final counts = <int, int>{};
+    for (final row in view.clinicians) {
+      final id = row['id'];
+      if (id is int && id > 0) counts[id] = (counts[id] ?? 0) + 1;
+    }
+    return view.clinicians.where((row) => counts[row['id']] == 1 &&
+        row['name'] is String && (row['name'] as String).trim().isNotEmpty &&
+        patientClinicianVisitTypes(row).isNotEmpty).toList(growable: false);
+  }
+
+  List<String> _typesFor(PatientPortalView view) {
+    final rows = _eligible(view).where((row) => row['id'] == _staffId);
+    return rows.length == 1 ? patientClinicianVisitTypes(rows.single) : patientVisitTypes;
   }
 
   String _newKey() {
@@ -141,6 +167,15 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         _time == null) {
       return;
     }
+    final selectedView = _view;
+    if (selectedView == null ||
+        !_eligible(selectedView).any((row) => row['id'] == _staffId) ||
+        !_typesFor(selectedView).contains(_type)) {
+      return;
+    }
+    final generation = _generation;
+    final staffId = _staffId!;
+    final appointmentType = _type;
     final start = DateTime(
       _date!.year,
       _date!.month,
@@ -167,7 +202,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) {
+    if (confirmed != true || !mounted || generation != _generation ||
+        staffId != _staffId || appointmentType != _type || _saving || _writeAttempted) {
       return;
     }
     setState(() {
@@ -177,9 +213,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     });
     try {
       await widget.source.book(
-        staffId: _staffId!,
+        staffId: staffId,
         startUtc: start,
-        appointmentType: _type,
+        appointmentType: appointmentType,
         idempotencyKey: _newKey(),
       );
       if (!mounted) {
@@ -322,27 +358,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
                 const SizedBox(height: 4),
-                Row(
-                  children: [
-                    if (view.patientId != null)
-                      SelectableText(
-                        'Clinical Patient ID: #${view.patientId}',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
-                      ),
-                    if (view.patientId != null && view.userId != null)
-                      const SizedBox(width: 16),
-                    if (view.userId != null)
-                      SelectableText(
-                        'Auth User ID: #${view.userId}',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: Colors.grey[700],
-                            ),
-                      ),
-                  ],
-                ),
+                PatientIdentityPanel(view: view),
                 const SizedBox(height: 8),
                 const Text(
                   'Only your own clinic-authorized records are available. Booking requests are not confirmed visits. Lists show at most 30 recent records each.',
@@ -409,50 +425,50 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                           'Available times have not been independently confirmed. Your request is checked by the clinic backend.',
                         ),
                         const SizedBox(height: 10),
-                        if (view.clinicians.isEmpty)
+                        if (_eligible(view).isEmpty)
                           const Text(
                             'No available clinician is listed for your clinic.',
                           ),
-                        if (view.clinicians.isNotEmpty)
+                        if (_eligible(view).isNotEmpty)
                           DropdownButtonFormField<int>(
                             key: const ValueKey('s12-clinician'),
+                            isExpanded: true,
                             initialValue: _staffId,
                             decoration: const InputDecoration(
                               labelText: 'Choose clinician',
                             ),
                             items: [
-                              for (final c in view.clinicians)
-                                if (c['id'] is int && c['name'] is String)
-                                  DropdownMenuItem(
-                                    value: c['id'] as int,
-                                    child: Text(c['name'] as String),
-                                  ),
+                              for (final c in _eligible(view))
+                                DropdownMenuItem(
+                                  value: c['id'] as int,
+                                  child: Text(patientClinicianLabel(c), overflow: TextOverflow.ellipsis),
+                                ),
                             ],
                             onChanged: _saving
                                 ? null
                                 : (value) => setState(() {
                                     _staffId = value;
+                                    final types = _typesFor(view);
+                                    if (!types.contains(_type)) _type = types.first;
                                   }),
                           ),
                         const SizedBox(height: 8),
                         DropdownButtonFormField<String>(
+                          key: ValueKey('win07-visit-type-$_staffId-$_type'),
                           initialValue: _type,
                           decoration: const InputDecoration(
                             labelText: 'Visit type',
                           ),
-                          items: const [
-                            DropdownMenuItem(
-                              value: 'in_person',
-                              child: Text('In person'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'telemedicine',
-                              child: Text('Telemedicine'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'follow_up',
-                              child: Text('Follow-up'),
-                            ),
+                          items: [
+                            for (final type in _typesFor(view))
+                              DropdownMenuItem(
+                                value: type,
+                                child: Text(switch (type) {
+                                  'in_person' => 'In person',
+                                  'telemedicine' => 'Telemedicine',
+                                  _ => 'Follow-up',
+                                }),
+                              ),
                           ],
                           onChanged: _saving
                               ? null
@@ -484,7 +500,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                         FilledButton(
                           key: const ValueKey('s12-book'),
                           onPressed:
-                              view.clinicians.isEmpty ||
+                              _eligible(view).isEmpty ||
                                   _saving ||
                                   _writeAttempted ||
                                   _staffId == null ||

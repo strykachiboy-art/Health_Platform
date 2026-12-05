@@ -27,6 +27,34 @@ class ApiClient {
   final bool _ownsClient;
   final Duration requestTimeout;
 
+  /// Exposes the underlying HTTP client (e.g. pinned TLS or custom client).
+  http.Client get client => _client;
+
+  /// Reuses this API boundary's configured transport for scoped chat and
+  /// ambulance collaboration. The scoped adapter still owns session binding,
+  /// bounded response validation, 401 handling and no-replay semantics.
+  /// Never exposes the owned client or permits cross-origin redirects.
+  Future<http.StreamedResponse> sendScopedCollaborationRequest(
+    http.Request request,
+  ) async {
+    final uri = request.url;
+    final secure = uri.scheme == 'https' ||
+        (uri.scheme == 'http' &&
+            const ['127.0.0.1', 'localhost', '::1'].contains(uri.host));
+    final allowedPath = uri.path.startsWith('/api/v1/chat/') ||
+        RegExp(r'^/api/v1/ambulance/trips/(?:call-duty-coverage|[1-9][0-9]*/(?:call-team|calls|requester-contact|verbal-order|verbal-orders/[1-9][0-9]*(?:/confirm)?|tracking(?:/(?:start|point|stop))?|map(?:/route|/tiles/(?:[5-9]|1[0-8])/[0-9]{1,6}/[0-9]{1,6}\.png)?))$').hasMatch(uri.path);
+    if (!secure ||
+        uri.origin != config.baseUri.origin ||
+        uri.userInfo.isNotEmpty || uri.hasFragment ||
+        !allowedPath || request.followRedirects ||
+        !const {'GET', 'POST'}.contains(request.method) ||
+        !(request.headers['Authorization'] ?? '').startsWith('Bearer ') ||
+        request.headers['Cache-Control'] != 'no-store') {
+      throw StateError('Invalid scoped collaboration request.');
+    }
+    return _client.send(request);
+  }
+
   /// Synchronously notifies the app when a bearer-authenticated request
   /// receives HTTP 401. The callback must start cleanup without waiting
   /// for the request or its replay worker to finish.
@@ -58,6 +86,124 @@ class ApiClient {
     _communicationStatus = status;
     if (!_communicationStatusChanges.isClosed) {
       _communicationStatusChanges.add(status);
+    }
+  }
+
+  /// Credential setup only: same configured transport, no redirects, no
+  /// credential-bearing error details and no automatic retries.
+  Future<Map<String, dynamic>> integrationSetupRequest({
+    required String bearerToken,
+    Map<String, dynamic>? createBody,
+  }) async {
+    final origin = config.baseUri;
+    if (origin.scheme != 'https' || bearerToken.trim().isEmpty) {
+      throw StateError('Secure integration setup required.');
+    }
+    if (createBody != null &&
+        (createBody.length != 4 || createBody['is_enabled'] != false ||
+            !const {'paystack', 'flutterwave', 'stripe', 'email'}.contains(createBody['provider']) ||
+            createBody['configuration'] is! Map ||
+            (createBody['configuration'] as Map).isNotEmpty ||
+            createBody['credentials'] is! Map ||
+            (createBody['credentials'] as Map).isEmpty)) {
+      throw StateError('Only disabled integration creation is supported.');
+    }
+    final uri = config.endpoint(createBody == null
+        ? 'api/v1/settings/integrations?include_disabled=true&per_page=100'
+        : 'api/v1/settings/integrations');
+    final request = http.Request(createBody == null ? 'GET' : 'POST', uri)
+      ..followRedirects = false
+      ..headers.addAll({
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $bearerToken',
+        'Cache-Control': 'no-store',
+      });
+    if (createBody != null) {
+      request.headers['Content-Type'] = 'application/json';
+      request.body = jsonEncode(createBody);
+    }
+    try {
+      final response = await _client.send(request).timeout(requestTimeout);
+      if (response.statusCode != (createBody == null ? 200 : 201)) {
+        await response.stream.listen(null).cancel();
+        if (response.statusCode == 401) {
+          onAuthenticationRejected?.call();
+        }
+        throw StateError('Integration request not confirmed.');
+      }
+      final bytes = <int>[];
+      await for (final chunk in response.stream.timeout(requestTimeout)) {
+        if (bytes.length + chunk.length > 256 * 1024) {
+          throw StateError('Integration response too large.');
+        }
+        bytes.addAll(chunk);
+      }
+      final decoded = jsonDecode(utf8.decode(bytes));
+      if (decoded is! Map<String, dynamic> || decoded['success'] != true) {
+        throw StateError('Invalid integration response.');
+      }
+      return decoded;
+    } on Object {
+      // Never expose raw transport/server errors from this credential path.
+      throw StateError('Integration request not confirmed.');
+    }
+  }
+
+  /// Explicit staged policy transport: no redirects, retries or raw errors.
+  Future<Map<String, dynamic>> patientBookingPolicyRequest({
+    required String bearerToken,
+    int page = 1,
+    Map<String, dynamic>? policyBody,
+  }) async {
+    final origin = config.baseUri;
+    if (origin.scheme != 'https' || bearerToken.trim().isEmpty) {
+      throw StateError('Secure booking policy transport required.');
+    }
+    if (page < 1 || page > 10000 || (policyBody != null && page != 1)) {
+      throw StateError('Invalid booking policy request.');
+    }
+    final uri = config.endpoint(policyBody == null
+        ? 'api/v1/settings/clinic/patient-booking?page=$page'
+        : 'api/v1/settings/clinic/patient-booking');
+    final request = http.Request(policyBody == null ? 'GET' : 'PATCH', uri)
+      ..followRedirects = false
+      ..headers.addAll({
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $bearerToken',
+        'Cache-Control': 'no-store',
+      });
+    if (policyBody != null) {
+      request.headers['Content-Type'] = 'application/json';
+      request.body = jsonEncode(policyBody);
+    }
+    try {
+      final response = await _client.send(request).timeout(requestTimeout);
+      if (response.statusCode != 200) {
+        await response.stream.listen(null).cancel();
+        if (response.statusCode == 401) {
+          onAuthenticationRejected?.call();
+        }
+        throw StateError('Booking policy request not confirmed.');
+      }
+      if (!(response.headers['cache-control'] ?? '').toLowerCase().contains('no-store')) {
+        await response.stream.listen(null).cancel();
+        throw StateError('Booking policy response not private.');
+      }
+      final bytes = <int>[];
+      await for (final chunk in response.stream.timeout(requestTimeout)) {
+        if (bytes.length + chunk.length > 256 * 1024) {
+          throw StateError('Booking policy response too large.');
+        }
+        bytes.addAll(chunk);
+      }
+      final decoded = jsonDecode(utf8.decode(bytes));
+      if (decoded is! Map<String, dynamic> || decoded['success'] != true) {
+        throw StateError('Invalid booking policy response.');
+      }
+      return decoded;
+    } on Object {
+      // Never expose raw transport/server errors from this policy path.
+      throw StateError('Booking policy request not confirmed.');
     }
   }
 

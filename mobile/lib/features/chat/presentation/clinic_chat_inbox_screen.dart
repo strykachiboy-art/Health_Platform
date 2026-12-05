@@ -10,7 +10,7 @@ import 'chat_f_workspace.dart';
 import 'clinic_chat_text_conversation_screen.dart';
 
 /// CHAT-F: authenticated, in-memory inbox with server-authorized navigation.
-/// REST reads and the existing CHAT-D realtime conversation stay authoritative.
+/// Desktop layout: responsive two-pane workspace (searchable list left, active conversation right).
 class ClinicChatInboxScreen extends StatefulWidget {
   const ClinicChatInboxScreen({super.key, required this.dataSource});
 
@@ -27,6 +27,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
   String? _appliedSearch;
   bool _loading = false;
   int _generation = 0;
+  int? _selectedConversationId;
 
   @override
   void initState() {
@@ -62,6 +63,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
     _error = null;
     _appliedSearch = null;
     _loading = false;
+    _selectedConversationId = null;
     _search.clear();
   }
 
@@ -111,6 +113,9 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
         _page = result;
         _appliedSearch = search;
         _loading = false;
+        if (result.items.isNotEmpty && _selectedConversationId == null) {
+          _selectedConversationId = result.items.first.id;
+        }
       });
     } on Object {
       if (!_valid(generation, revision)) {
@@ -122,6 +127,239 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
         _error = 'Messages unavailable. Refresh to try again.';
       });
     }
+  }
+
+  Widget _buildConversationTile(ClinicChatConversation convo, bool isDesktop) {
+    final isSelected = isDesktop && convo.id == _selectedConversationId;
+    final iconData = switch (convo.kind) {
+      ClinicChatKind.patient => Icons.local_hospital_outlined,
+      ClinicChatKind.group => Icons.groups_outlined,
+      ClinicChatKind.department => Icons.business_outlined,
+      ClinicChatKind.team => Icons.badge_outlined,
+      _ => Icons.forum_outlined,
+    };
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 2),
+      decoration: isSelected
+          ? BoxDecoration(
+              color: colorScheme.primaryContainer.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: colorScheme.primary.withValues(alpha: 0.4)),
+            )
+          : null,
+      child: Material(
+        color: Colors.transparent,
+        child: ListTile(
+          key: ValueKey('chat-b-conversation-${convo.id}'),
+          leading: CircleAvatar(
+            backgroundColor: isSelected
+                ? colorScheme.primary
+                : colorScheme.surfaceContainerHighest,
+            foregroundColor: isSelected
+                ? colorScheme.onPrimary
+                : colorScheme.onSurfaceVariant,
+            child: Icon(iconData, size: 20),
+          ),
+          title: Text(
+            convo.displayTitle,
+            style: TextStyle(
+              fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  convo.kind.name.toUpperCase(),
+                  style: TextStyle(fontSize: 10, color: colorScheme.onSurfaceVariant),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  convo.status.name,
+                  style: const TextStyle(fontSize: 12),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          onTap: () {
+            if (isDesktop) {
+              setState(() => _selectedConversationId = convo.id);
+            } else {
+              Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => ClinicChatTextConversationScreen(
+                    dataSource: widget.dataSource,
+                    conversationId: convo.id,
+                    realtimeEnabled: true,
+                  ),
+                ),
+              );
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSidebar(BuildContext context, bool allowed, bool isDesktop) {
+    final page = _page;
+    return ListView(
+      key: const ValueKey('chat-b-inbox'),
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (chatFStaged) ...[
+          ElevatedButton.icon(
+            key: const ValueKey('chat-b-new-convo'),
+            onPressed: allowed
+                ? () => Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ChatFWorkspace(read: widget.dataSource),
+                    ),
+                  )
+                : null,
+            icon: const Icon(Icons.add_comment_outlined),
+            label: const Text('Initiate new conversation / collaboration'),
+          ),
+          const SizedBox(height: 12),
+        ],
+        Text(
+          'Authorized conversations · select to open live messages',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: const ValueKey('chat-b-search-field'),
+          controller: _search,
+          maxLength: 200,
+          decoration: InputDecoration(
+            labelText: 'Search conversations',
+            prefixIcon: const Icon(Icons.search, size: 20),
+            isDense: true,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+        ),
+        const SizedBox(height: 6),
+        OutlinedButton.icon(
+          key: const ValueKey('chat-b-search'),
+          onPressed: !_loading
+              ? () => _load(search: _search.text.trim())
+              : null,
+          icon: const Icon(Icons.search),
+          label: const Text('Search'),
+        ),
+        if (_loading)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: LinearProgressIndicator(
+              key: ValueKey('chat-b-loading'),
+            ),
+          ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              _error!,
+              key: const ValueKey('chat-b-error'),
+              style: const TextStyle(color: Colors.red),
+            ),
+          ),
+        if (!_loading && page != null && page.items.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(16.0),
+            child: Center(child: Text('No authorized conversations found.')),
+          ),
+        if (page != null) ...[
+          for (final convo in page.items)
+            _buildConversationTile(convo, isDesktop),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              IconButton(
+                key: const ValueKey('chat-b-previous'),
+                tooltip: 'Previous conversations',
+                onPressed: page.hasPrevious && !_loading
+                    ? () => _load(
+                        page: page.page - 1,
+                        search: _appliedSearch,
+                      )
+                    : null,
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Expanded(
+                child: Text(
+                  'Page ${page.page} · ${page.total} conversations',
+                  style: const TextStyle(fontSize: 12),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              IconButton(
+                key: const ValueKey('chat-b-next'),
+                tooltip: 'Next conversations',
+                onPressed: page.hasNext && !_loading
+                    ? () => _load(
+                        page: page.page + 1,
+                        search: _appliedSearch,
+                      )
+                    : null,
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildDesktopWorkspace(BuildContext context) {
+    final selectedId = _selectedConversationId;
+    if (selectedId == null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.mark_chat_read_outlined,
+              size: 64,
+              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.5),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Select a conversation to start messaging',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Secure end-to-end healthcare collaboration workspace',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey),
+            ),
+          ],
+        ),
+      );
+    }
+    return ClinicChatTextConversationScreen(
+      key: ValueKey('convo-$selectedId'),
+      dataSource: widget.dataSource,
+      conversationId: selectedId,
+      realtimeEnabled: true,
+    );
   }
 
   @override
@@ -161,105 +399,33 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
               key: ValueKey('chat-b-locked'),
               child: Text('Clinic messages unavailable. Sign in again.'),
             )
-          : ListView(
-              key: const ValueKey('chat-b-inbox'),
-              padding: const EdgeInsets.all(16),
-              children: [
-                if (chatFStaged) ...[
-                  ElevatedButton.icon(
-                    key: const ValueKey('chat-b-new-convo'),
-                    onPressed: allowed
-                        ? () => Navigator.of(context).push<void>(
-                            MaterialPageRoute<void>(
-                              builder: (_) => ChatFWorkspace(read: widget.dataSource),
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final isDesktop = constraints.maxWidth >= 768;
+                if (!isDesktop) {
+                  return _buildSidebar(context, allowed, false);
+                }
+                return Row(
+                  children: [
+                    SizedBox(
+                      width: 350,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          border: Border(
+                            right: BorderSide(
+                              color: Theme.of(context).dividerColor,
                             ),
-                          )
-                        : null,
-                    icon: const Icon(Icons.chat_bubble_outline),
-                    label: const Text('Initiate new conversation / collaboration'),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                const Text(
-                  'Authorized conversations · select to open live messages',
-                ),
-                TextField(
-                  key: const ValueKey('chat-b-search-field'),
-                  controller: _search,
-                  maxLength: 200,
-                  decoration: const InputDecoration(
-                    labelText: 'Search conversations',
-                  ),
-                ),
-                OutlinedButton.icon(
-                  key: const ValueKey('chat-b-search'),
-                  onPressed: !_loading
-                      ? () => _load(search: _search.text.trim())
-                      : null,
-                  icon: const Icon(Icons.search),
-                  label: const Text('Search'),
-                ),
-                if (_loading)
-                  const LinearProgressIndicator(
-                    key: ValueKey('chat-b-loading'),
-                  ),
-                if (_error != null)
-                  Text(_error!, key: const ValueKey('chat-b-error')),
-                if (!_loading && page != null && page.items.isEmpty)
-                  const Text('No authorized conversations found.'),
-                if (page != null) ...[
-                  for (final convo in page.items)
-                    ListTile(
-                      key: ValueKey('chat-b-conversation-${convo.id}'),
-                      leading: Icon(
-                        convo.kind == ClinicChatKind.patient
-                            ? Icons.local_hospital_outlined
-                            : Icons.forum_outlined,
-                      ),
-                      title: Text(convo.displayTitle),
-                      subtitle: Text(
-                        '${convo.kind.name} · ${convo.status.name}',
-                      ),
-                      onTap: () => Navigator.of(context).push<void>(
-                        MaterialPageRoute<void>(
-                          builder: (_) => ClinicChatTextConversationScreen(
-                            dataSource: widget.dataSource,
-                            conversationId: convo.id,
-                            realtimeEnabled: true,
                           ),
                         ),
+                        child: _buildSidebar(context, allowed, true),
                       ),
                     ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      IconButton(
-                        key: const ValueKey('chat-b-previous'),
-                        tooltip: 'Previous conversations',
-                        onPressed: page.hasPrevious && !_loading
-                            ? () => _load(
-                                page: page.page - 1,
-                                search: _appliedSearch,
-                              )
-                            : null,
-                        icon: const Icon(Icons.chevron_left),
-                      ),
-                      Text('Page ${page.page} · ${page.total} conversations'),
-                      IconButton(
-                        key: const ValueKey('chat-b-next'),
-                        tooltip: 'Next conversations',
-                        onPressed: page.hasNext && !_loading
-                            ? () => _load(
-                                page: page.page + 1,
-                                search: _appliedSearch,
-                              )
-                            : null,
-                        icon: const Icon(Icons.chevron_right),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
+                    Expanded(
+                      child: _buildDesktopWorkspace(context),
+                    ),
+                  ],
+                );
+              },
             ),
     );
   }

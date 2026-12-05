@@ -37,6 +37,35 @@ class PatientPortalView {
   final List<Map<String, dynamic>> invoices;
 }
 
+const patientVisitTypes = <String>['in_person', 'telemedicine', 'follow_up'];
+
+/// Legacy discovery has no role or appointment_types; its contract was
+/// doctor-only. New metadata never expands beyond the server's explicit list.
+List<String> patientClinicianVisitTypes(Map<String, dynamic> row) {
+  final role = row['role'];
+  final types = row['appointment_types'];
+  if (role == null && types == null) return patientVisitTypes;
+  if (!const {'doctor', 'nurse', 'pharmacist'}.contains(role) ||
+      types is! List || types.isEmpty ||
+      types.any((value) => !patientVisitTypes.contains(value))) {
+    return const [];
+  }
+  return patientVisitTypes.where((value) => types.contains(value) &&
+      (role == 'doctor' || value == 'in_person')).toList(growable: false);
+}
+
+String patientClinicianLabel(Map<String, dynamic> row) {
+  final name = row['name'] as String;
+  final role = switch (row['role']) {
+    'doctor' => 'Doctor',
+    'nurse' => 'Nurse',
+    'pharmacist' => 'Pharmacist',
+    _ => 'Clinician',
+  };
+  final specialty = row['specialty'];
+  return '$name · $role${specialty is String && specialty.trim().isNotEmpty ? ' · $specialty' : ''}';
+}
+
 abstract class PatientPortalServiceActions {
   Future<Map<String, dynamic>> prescriptionDetail(int id);
   Future<Map<String, dynamic>> invoiceDetail(int id);
@@ -136,6 +165,10 @@ class BackendPatientPortalDataSource
     final last = me['last_name'];
     final pid = me['patient_id'];
     final uid = me['user_id'];
+    if ((pid != null || uid != null) &&
+        (pid is! int || pid <= 0 || uid is! int || uid != before.userId)) {
+      throw const FormatException('Patient identity could not be verified.');
+    }
     if (first is! String ||
         last is! String ||
         first.length > 80 ||
@@ -144,8 +177,8 @@ class BackendPatientPortalDataSource
     }
     return PatientPortalView(
       name: '$first $last'.trim(),
-      patientId: pid is int ? pid : int.tryParse('$pid'),
-      userId: uid is int ? uid : int.tryParse('$uid'),
+      patientId: pid as int?,
+      userId: uid as int?,
       clinicians: _items(clinicians),
       appointments: _items(appointments),
       prescriptions: _items(prescriptions),

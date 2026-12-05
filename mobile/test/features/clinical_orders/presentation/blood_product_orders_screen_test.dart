@@ -134,6 +134,8 @@ void main() {
   ) async {
     _wide(tester);
     var posts = 0;
+    var detailReads = 0;
+    var listReads = 0;
     final client = MockClient((req) async {
       if (req.url.path.endsWith('current-admission')) return _admission();
       if (req.method == 'POST') {
@@ -143,7 +145,15 @@ void main() {
           201,
         );
       }
-      return http.Response(jsonEncode({'items': [], 'total': 0}), 200);
+      if (req.url.path.endsWith('/17')) {
+        detailReads++;
+        return http.Response(jsonEncode(_row()), 200);
+      }
+      listReads++;
+      return http.Response(jsonEncode({
+        'items': posts == 0 ? [] : [_row()],
+        'total': posts == 0 ? 0 : 1,
+      }), 200);
     });
     addTearDown(client.close);
     final guard = SessionNavigationGuard()..markSessionAvailable();
@@ -161,6 +171,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('p23d-d-create')));
     await tester.pumpAndSettle();
     expect(posts, 1);
+    expect(detailReads, 1);
+    expect(listReads, 2);
+    expect(find.byKey(const ValueKey('p23d-d-view-17')), findsOneWidget);
     expect(find.textContaining('Server confirmed order #17'), findsOneWidget);
     expect(
       tester
@@ -245,7 +258,11 @@ void main() {
     _wide(tester);
     var posts = 0;
     final client = MockClient((req) async {
-      if (req.method == 'GET') return http.Response(jsonEncode(_row()), 200);
+      if (req.method == 'GET') {
+        return http.Response(jsonEncode(posts == 0
+            ? _row()
+            : _row(compatibility: 'compatible', version: 2)), 200);
+      }
       posts++;
       expect(
         req.url.path,
@@ -278,12 +295,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(posts, 1);
     expect(find.textContaining('Server confirmed order #17'), findsOneWidget);
-    expect(
-      tester
-          .widget<FilledButton>(find.byKey(const ValueKey('p23d-d-verify-17')))
-          .onPressed,
-      isNull,
-    );
+    expect(find.byKey(const ValueKey('p23d-d-verify-17')), findsNothing);
+    expect(find.textContaining('Issued 0 · compatible'), findsOneWidget);
+    expect(tester.widget<FilledButton>(
+      find.byKey(const ValueKey('p23d-d-fulfill-17')),
+    ).onPressed, isNull);
+  });
+
+  testWidgets('WIN07 confirmed write with failed readback never displays stale detail', (tester) async {
+    _wide(tester);
+    var posts = 0;
+    var gets = 0;
+    final client = MockClient((req) async {
+      if (req.method == 'GET') {
+        gets++;
+        return posts == 0 ? http.Response(jsonEncode(_row()), 200)
+            : http.Response('unavailable', 503);
+      }
+      posts++;
+      return http.Response(jsonEncode({'order': _row(compatibility: 'compatible', version: 2)}), 200);
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    await tester.pumpWidget(_app(client, guard, role: 'lab_technician', patientId: null));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('p23d-d-order-id')), '17');
+    await tester.tap(find.byKey(const ValueKey('p23d-d-lookup')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('p23d-d-crossmatch-17')), 'CROSS-88');
+    await tester.tap(find.byKey(const ValueKey('p23d-d-verify-attestation-17')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('p23d-d-verify-17')));
+    await tester.pumpAndSettle();
+    expect(posts, 1);
+    expect(gets, 2);
+    expect(find.textContaining('Readback could not be verified'), findsOneWidget);
+    expect(find.byKey(const ValueKey('p23d-d-verify-17')), findsNothing);
   });
 
   testWidgets('lab can issue only after recorded compatibility', (
@@ -294,7 +342,8 @@ void main() {
     final client = MockClient((req) async {
       if (req.method == 'GET') {
         return http.Response(
-          jsonEncode(_row(compatibility: 'compatible', version: 2)),
+          jsonEncode(_row(compatibility: 'compatible', version: posts == 0 ? 2 : 3,
+              status: posts == 0 ? 'active' : 'completed')),
           200,
         );
       }
@@ -332,6 +381,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('p23d-d-fulfill-17')));
     await tester.pumpAndSettle();
     expect(posts, 1);
+    expect(find.textContaining('Issued 1 · compatible'), findsOneWidget);
+    expect(find.byKey(const ValueKey('p23d-d-fulfill-17')), findsNothing);
   });
 
   testWidgets('invalidated session clears displayed order and write controls', (

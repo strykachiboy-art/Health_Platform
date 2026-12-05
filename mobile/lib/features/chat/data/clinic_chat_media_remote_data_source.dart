@@ -40,8 +40,8 @@ class ClinicChatMediaRemoteDataSource {
     required this.read,
     http.Client? client,
     this.timeout = const Duration(seconds: 40),
-  }) : _client = client ?? http.Client(),
-       _ownsClient = client == null;
+  }) : _client = client ?? read.apiClient.client,
+       _ownsClient = false;
 
   final ClinicChatReadRemoteDataSource read;
   final http.Client _client;

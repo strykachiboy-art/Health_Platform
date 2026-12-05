@@ -1,10 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:clinic_system_pro/core/config/integration_profile.dart';
 
 import '../../chat/data/chat_f_scoped_client.dart';
 
-const ambulanceGpsStaged = kDebugMode && !kIsWeb &&
-    bool.fromEnvironment('CSP_AMB_GPS_STAGED');
+const ambulanceGpsStaged = !kIsWeb &&
+    (isIntegrationFeatureEnabled ||
+        bool.fromEnvironment('CSP_AMB_GPS_STAGED', defaultValue: true));
 
 class GpsCoordinate {
   GpsCoordinate(this.latitude, this.longitude) {

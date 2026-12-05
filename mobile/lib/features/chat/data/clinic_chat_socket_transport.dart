@@ -1,5 +1,8 @@
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
+import 'clinic_chat_socket_tls_stub.dart'
+    if (dart.library.io) 'clinic_chat_socket_tls_io.dart';
+
 /// CHAT-D1 Socket.IO is a notification transport, never a write channel.
 /// A separate transport seam permits complete offline contract testing.
 abstract class ClinicChatSocketTransport {
@@ -36,16 +39,14 @@ class IoClinicChatSocketTransport implements ClinicChatSocketTransport {
         accessToken.trim() != accessToken) {
       throw const FormatException('Invalid chat socket configuration.');
     }
-    return io.io(
-      '${origin.origin}/chat',
-      io.OptionBuilder()
-          .setTransports(['websocket'])
-          .disableAutoConnect()
-          .disableReconnection()
-          .enableForceNew()
-          .setAuth({'access_token': accessToken})
-          .build(),
-    );
+    final options = io.OptionBuilder()
+        .setTransports(['websocket'])
+        .disableAutoConnect()
+        .disableReconnection()
+        .enableForceNew()
+        .setAuth({'access_token': accessToken});
+    configureClinicChatSocketTls(options, origin);
+    return io.io('${origin.origin}/chat', options.build());
   }
 
   @override

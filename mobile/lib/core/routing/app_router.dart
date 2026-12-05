@@ -182,6 +182,7 @@ GoRouter createAppRouter({
   DeviceTokenProvider? deviceTokenProvider,
   DeviceConnectivitySource? deviceRegistrationConnectivitySource,
   void Function()? onNotificationRead,
+  Listenable? notificationInboxHints,
 }) {
   final SearchSource? searchSource =
       dashboardDataSource != null &&
@@ -1192,6 +1193,7 @@ GoRouter createAppRouter({
               }
               return NotificationInboxScreen(
                 enableCategoryFilter: chatFStaged,
+                refreshHints: notificationInboxHints,
                 source: source,
                 actions: actions,
                 onOpenLink: (id) async {
@@ -1922,6 +1924,14 @@ GoRouter createAppRouter({
               }
               return WardDashboardScreen(
                 problemSource: problemSource,
+                adminSource: SaWorkspaceRemote(
+                  apiClient: admissions.apiClient,
+                  loadSession: admissions.loadSession,
+                  guard: guard,
+                  gate: wd09cfOneShotGate,
+                  adminMode: true,
+                  staging: const bool.fromEnvironment('CSP_ADMIN_STAGING_WRITES'),
+                ),
                 dataSource: WardDashboardRemoteDataSource(
                   apiClient: admissions.apiClient,
                   loadSession: admissions.loadSession,

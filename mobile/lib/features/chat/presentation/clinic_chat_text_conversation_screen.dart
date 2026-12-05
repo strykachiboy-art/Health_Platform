@@ -19,7 +19,8 @@ import 'package:clinic_system_pro/features/chat/data/clinic_chat_text_mutation_r
 import 'package:clinic_system_pro/features/chat/data/models/clinic_chat_read_models.dart';
 
 /// CHAT-C: one authenticated REST mutation at a time, no optimistic delivery.
-/// No media, Socket.IO, offline queue, idempotency claim, or automatic replay.
+/// Redesigned with professional healthcare chat bubbles, date grouping,
+/// clean connection lifecycle states and pinned TLS media transport.
 class ClinicChatTextConversationScreen extends StatefulWidget {
   const ClinicChatTextConversationScreen({
     super.key,
@@ -69,7 +70,10 @@ class _ClinicChatTextConversationScreenState
   void initState() {
     super.initState();
     _writes = ClinicChatTextMutationRemoteDataSource(read: widget.dataSource);
-    _media = ClinicChatMediaRemoteDataSource(read: widget.dataSource);
+    _media = ClinicChatMediaRemoteDataSource(
+      read: widget.dataSource,
+      client: widget.dataSource.apiClient.client,
+    );
     widget.dataSource.sessionNavigationGuard.addListener(_onSessionChanged);
     if (widget.realtimeEnabled) {
       _initLive();
@@ -92,7 +96,10 @@ class _ClinicChatTextConversationScreenState
       widget.dataSource.sessionNavigationGuard.addListener(_onSessionChanged);
       _writes = ClinicChatTextMutationRemoteDataSource(read: widget.dataSource);
       _media.dispose();
-      _media = ClinicChatMediaRemoteDataSource(read: widget.dataSource);
+      _media = ClinicChatMediaRemoteDataSource(
+        read: widget.dataSource,
+        client: widget.dataSource.apiClient.client,
+      );
       _clear();
       if (widget.realtimeEnabled) {
         _initLive();
@@ -553,6 +560,305 @@ class _ClinicChatTextConversationScreenState
     );
   }
 
+  String _formatDateHeader(DateTime dt) {
+    final now = DateTime.now();
+    final local = dt.toLocal();
+    final today = DateTime(now.year, now.month, now.day);
+    final itemDate = DateTime(local.year, local.month, local.day);
+    final diff = today.difference(itemDate).inDays;
+
+    if (diff == 0) return 'Today';
+    if (diff == 1) return 'Yesterday';
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+    return '${months[local.month - 1]} ${local.day}, ${local.year}';
+  }
+
+  String _formatTime(DateTime dt) {
+    final local = dt.toLocal();
+    final hour = local.hour == 0 ? 12 : (local.hour > 12 ? local.hour - 12 : local.hour);
+    final minute = local.minute.toString().padLeft(2, '0');
+    final period = local.hour >= 12 ? 'PM' : 'AM';
+    return '$hour:$minute $period';
+  }
+
+  Widget _buildRealtimeBlockedView(BuildContext context) {
+    final state = _live?.state;
+    final isInitializing = state == ClinicChatRealtimeState.connecting ||
+        state == ClinicChatRealtimeState.waitingForJoin ||
+        state == ClinicChatRealtimeState.syncing;
+
+    return Center(
+      key: const ValueKey('chat-d2-live-blocked'),
+      child: Container(
+        padding: const EdgeInsets.all(24),
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isInitializing) ...[
+              const Icon(
+                Icons.sync,
+                size: 36,
+                color: Colors.teal,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                state == ClinicChatRealtimeState.syncing
+                    ? 'Synchronizing clinical history...'
+                    : 'Connecting to secure clinic chat...',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Clinical history is hidden until verified.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Colors.grey.shade600,
+                    ),
+                textAlign: TextAlign.center,
+              ),
+            ] else ...[
+              Icon(
+                Icons.wifi_off_rounded,
+                size: 44,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Live session unavailable or resynchronizing.',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Clinical history is hidden until verified.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Colors.grey.shade600,
+                    ),
+                textAlign: TextAlign.center,
+              ),
+            ],
+            if (_uncertain) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'Write outcome unconfirmed. Do not resend.',
+                key: ValueKey('chat-c-unconfirmed'),
+                style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold),
+              ),
+            ],
+            if (!isInitializing) ...[
+              const SizedBox(height: 20),
+              FilledButton(
+                key: const ValueKey('chat-d2-reconnect'),
+                onPressed: !_busy ? _startLive : null,
+                child: const Text('Reconnect and verify'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMessageBubble(
+    BuildContext context,
+    ClinicChatMessage item,
+    bool enabled,
+  ) {
+    final isMe = item.senderId == _currentUserIdHint;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    final bubbleBg = isMe
+        ? colorScheme.primaryContainer
+        : colorScheme.surfaceContainerHighest;
+    final textStyle = TextStyle(
+      color: isMe
+          ? colorScheme.onPrimaryContainer
+          : colorScheme.onSurfaceVariant,
+      fontSize: 14,
+    );
+
+    final senderLabel = isMe
+        ? 'You'
+        : 'Clinician #${item.senderId}';
+
+    return Container(
+      key: ValueKey('chat-c-message-${item.id}'),
+      margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+      child: Column(
+        crossAxisAlignment:
+            isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                senderLabel,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: colorScheme.onSurface.withValues(alpha: 0.7),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                _formatTime(item.createdAt),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: colorScheme.onSurface.withValues(alpha: 0.5),
+                ),
+              ),
+              if (item.priority != ClinicMessagePriority.normal) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: item.priority == ClinicMessagePriority.stat
+                        ? Colors.red.shade700
+                        : Colors.amber.shade800,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    item.priority.name.toUpperCase(),
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 4),
+          Container(
+            constraints: const BoxConstraints(maxWidth: 520),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: bubbleBg,
+              borderRadius: BorderRadius.only(
+                topLeft: const Radius.circular(16),
+                topRight: const Radius.circular(16),
+                bottomLeft: Radius.circular(isMe ? 16 : 4),
+                bottomRight: Radius.circular(isMe ? 4 : 16),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.04),
+                  blurRadius: 4,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (item.replyToMessageId != null)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surface.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border(
+                        left: BorderSide(
+                          color: colorScheme.primary,
+                          width: 3,
+                        ),
+                      ),
+                    ),
+                    child: Text(
+                      'Replying to message #${item.replyToMessageId}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontStyle: FontStyle.italic,
+                        color: colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                Text(
+                  item.safePreview,
+                  style: textStyle,
+                ),
+              ],
+            ),
+          ),
+          if (widget.mediaEnabled &&
+              item.status != ClinicMessageStatus.deleted &&
+              item.attachments.isNotEmpty)
+            for (final attachment in item.attachments)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: ClinicChatMediaAttachmentTile(
+                  key: ValueKey('chat-f-media-${item.id}-${attachment.id}'),
+                  source: _media,
+                  message: item,
+                  attachment: attachment,
+                ),
+              ),
+          if (enabled && item.status != ClinicMessageStatus.deleted)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Wrap(
+                spacing: 4,
+                children: [
+                  TextButton(
+                    key: ValueKey('p24g-final-message-${item.id}'),
+                    onPressed: !_uncertain ? () => _openFinalEngagement(item.id) : null,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text('Read / react / mention', style: TextStyle(fontSize: 11)),
+                  ),
+                  TextButton(
+                    key: ValueKey('chat-c-reply-${item.id}'),
+                    onPressed: () => _reply(item),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text('Reply', style: TextStyle(fontSize: 11)),
+                  ),
+                  if (item.kind == ClinicMessageKind.text && item.senderId == _currentUserIdHint)
+                    TextButton(
+                      key: ValueKey('chat-c-edit-${item.id}'),
+                      onPressed: () => _edit(item),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text('Edit', style: TextStyle(fontSize: 11)),
+                    ),
+                  if (item.kind == ClinicMessageKind.text && item.senderId == _currentUserIdHint)
+                    TextButton(
+                      key: ValueKey('chat-c-delete-${item.id}'),
+                      onPressed: () => _delete(item),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text('Delete', style: TextStyle(fontSize: 11, color: Colors.redAccent)),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final guard = widget.dataSource.sessionNavigationGuard;
@@ -564,7 +870,9 @@ class _ClinicChatTextConversationScreenState
     final replying = _replying;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Clinic conversation'),
+        title: Text(
+          conversation != null ? conversation.displayTitle : 'Clinic conversation',
+        ),
         actions: [
           if (chatFStaged)
             IconButton(
@@ -629,26 +937,7 @@ class _ClinicChatTextConversationScreenState
               child: Text('Conversation access unavailable.'),
             )
           : widget.realtimeEnabled && _live?.isReady != true
-          ? Center(
-              key: const ValueKey('chat-d2-live-blocked'),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('Live session unavailable or resynchronizing.'),
-                  const Text('Clinical history is hidden until verified.'),
-                  if (_uncertain)
-                    const Text(
-                      'Write outcome unconfirmed. Do not resend.',
-                      key: ValueKey('chat-c-unconfirmed'),
-                    ),
-                  FilledButton(
-                    key: const ValueKey('chat-d2-reconnect'),
-                    onPressed: !_busy ? _startLive : null,
-                    child: const Text('Reconnect and verify'),
-                  ),
-                ],
-              ),
-            )
+          ? _buildRealtimeBlockedView(context)
           : ListView(
               key: const ValueKey('chat-c-history'),
               padding: const EdgeInsets.all(16),
@@ -659,6 +948,7 @@ class _ClinicChatTextConversationScreenState
                       : widget.mediaEnabled
                       ? 'Server-authorized chat media · online only'
                       : 'Online text messaging · no media or realtime delivery',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey.shade600),
                 ),
                 if (_loading)
                   const LinearProgressIndicator(
@@ -669,113 +959,95 @@ class _ClinicChatTextConversationScreenState
                     key: ValueKey('chat-c-writing'),
                   ),
                 if (_message != null)
-                  Text(_message!, key: const ValueKey('chat-c-message-status')),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      _message!,
+                      key: const ValueKey('chat-c-message-status'),
+                      style: TextStyle(color: Theme.of(context).colorScheme.primary),
+                    ),
+                  ),
                 if (_uncertain)
-                  const Text(
-                    'Further writes are locked for this screen. '
-                    'Review the server state before opening a new session.',
-                    key: ValueKey('chat-c-unconfirmed'),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      'Further writes are locked for this screen. '
+                      'Review the server state before opening a new session.',
+                      key: ValueKey('chat-c-unconfirmed'),
+                      style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold),
+                    ),
                   ),
                 if (conversation != null)
-                  Text(
-                    conversation.displayTitle,
-                    key: const ValueKey('chat-c-title'),
-                    style: Theme.of(context).textTheme.titleMedium,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      conversation.displayTitle,
+                      key: const ValueKey('chat-c-title'),
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                    ),
                   ),
                 if (conversation?.status != ClinicChatStatus.active &&
                     conversation != null)
-                  const Text('This conversation is not active: read only.'),
-                if (!_loading && page != null && page.items.isEmpty)
-                  const Text('No messages in this conversation.'),
-                if (conversation != null && page != null) ...[
-                  for (final item in page.items) ...[
-                    ListTile(
-                      key: ValueKey('chat-c-message-${item.id}'),
-                      title: Text(item.safePreview),
-                      subtitle: Text(
-                        'Sender #${item.senderId} · ${item.createdAt.toLocal()}'
-                        '${item.replyToMessageId == null ? '' : ' · reply #${item.replyToMessageId}'}',
-                      ),
-                      trailing: item.priority == ClinicMessagePriority.normal
-                          ? null
-                          : Text(item.priority.name.toUpperCase()),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      'This conversation is not active: read only.',
+                      style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold),
                     ),
-                    if (widget.mediaEnabled &&
-                        item.status != ClinicMessageStatus.deleted &&
-                        item.attachments.isNotEmpty)
-                      for (final attachment in item.attachments)
-                        ClinicChatMediaAttachmentTile(
-                          key: ValueKey(
-                            'chat-f-media-${item.id}-${attachment.id}',
-                          ),
-                          source: _media,
-                          message: item,
-                          attachment: attachment,
-                        ),
-                    if (enabled && item.status != ClinicMessageStatus.deleted)
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          TextButton(
-                            key: ValueKey('p24g-final-message-${item.id}'),
-                            onPressed: !_uncertain
-                                ? () => _openFinalEngagement(item.id)
-                                : null,
-                            child: const Text('Read / react / mention'),
-                          ),
-                          TextButton(
-                            key: ValueKey('chat-c-reply-${item.id}'),
-                            onPressed: () => _reply(item),
-                            child: const Text('Reply'),
-                          ),
-                          if (item.kind == ClinicMessageKind.text &&
-                              item.senderId == _currentUserIdHint)
-                            TextButton(
-                              key: ValueKey('chat-c-edit-${item.id}'),
-                              onPressed: () => _edit(item),
-                              child: const Text('Edit'),
-                            ),
-                          if (item.kind == ClinicMessageKind.text &&
-                              item.senderId == _currentUserIdHint)
-                            TextButton(
-                              key: ValueKey('chat-c-delete-${item.id}'),
-                              onPressed: () => _delete(item),
-                              child: const Text('Delete'),
-                            ),
-                        ],
-                      ),
-                    const Divider(),
-                  ],
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      IconButton(
-                        key: const ValueKey('chat-c-previous'),
-                        tooltip: 'Newer messages',
-                        onPressed:
-                            !widget.realtimeEnabled &&
-                                page.hasPrevious &&
-                                !_loading &&
-                                !_busy
-                            ? () => _load(page: page.page - 1)
-                            : null,
-                        icon: const Icon(Icons.chevron_left),
-                      ),
-                      Text('Page ${page.page} · ${page.total} messages'),
-                      IconButton(
-                        key: const ValueKey('chat-c-next'),
-                        tooltip: 'Older messages',
-                        onPressed:
-                            !widget.realtimeEnabled &&
-                                page.hasNext &&
-                                !_loading &&
-                                !_busy
-                            ? () => _load(page: page.page + 1)
-                            : null,
-                        icon: const Icon(Icons.chevron_right),
-                      ),
-                    ],
                   ),
+                if (!_loading && page != null && page.items.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(16.0),
+                    child: Center(child: Text('No messages in this conversation.')),
+                  ),
+                if (conversation != null && page != null) ...[
+                  if (!widget.realtimeEnabled && page.hasNext)
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('chat-c-next'),
+                          onPressed: !_loading && !_busy ? () => _load(page: page.page + 1) : null,
+                          icon: const Icon(Icons.arrow_upward, size: 16),
+                          label: Text('Load older messages (${page.total - page.items.length} remaining)'),
+                        ),
+                      ),
+                    ),
+                  for (var i = 0; i < page.items.length; i++) ...[
+                    if (i == 0 ||
+                        _formatDateHeader(page.items[i].createdAt) !=
+                            _formatDateHeader(page.items[i - 1].createdAt))
+                      Center(
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(vertical: 12),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            _formatDateHeader(page.items[i].createdAt),
+                            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ),
+                      ),
+                    _buildMessageBubble(context, page.items[i], enabled),
+                  ],
+                  if (!widget.realtimeEnabled && page.hasPrevious)
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('chat-c-previous'),
+                          onPressed: !_loading && !_busy ? () => _load(page: page.page - 1) : null,
+                          icon: const Icon(Icons.arrow_downward, size: 16),
+                          label: const Text('Load newer messages'),
+                        ),
+                      ),
+                    ),
                 ],
               ],
             ),
@@ -789,21 +1061,36 @@ class _ClinicChatTextConversationScreenState
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (editor != null || replying != null)
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              editor != null
-                                  ? 'Editing message #${editor.id}'
-                                  : 'Replying to message #${replying!.id}',
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        margin: const EdgeInsets.only(bottom: 8),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.3),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border(
+                            left: BorderSide(
+                              color: Theme.of(context).colorScheme.primary,
+                              width: 4,
                             ),
                           ),
-                          TextButton(
-                            key: const ValueKey('chat-c-cancel-action'),
-                            onPressed: !_busy ? _cancelComposer : null,
-                            child: const Text('Cancel'),
-                          ),
-                        ],
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                editor != null
+                                    ? 'Editing message #${editor.id}'
+                                    : 'Replying to message #${replying!.id}',
+                                style: const TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            TextButton(
+                              key: const ValueKey('chat-c-cancel-action'),
+                              onPressed: !_busy ? _cancelComposer : null,
+                              child: const Text('Cancel'),
+                            ),
+                          ],
+                        ),
                       ),
                     if (widget.mediaEnabled &&
                         editor == null &&
@@ -841,6 +1128,7 @@ class _ClinicChatTextConversationScreenState
                         labelText: editor != null
                             ? 'Edit text message'
                             : 'Write text message',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                       ),
                     ),
                     Row(

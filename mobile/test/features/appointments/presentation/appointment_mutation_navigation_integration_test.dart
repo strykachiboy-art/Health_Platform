@@ -194,8 +194,12 @@ void main() {
     'confirmed cancellation posts once without idempotency header or queue',
     (tester) async {
       var posts = 0;
+      var gets = 0;
       final rig = _Rig((request) async {
-        if (request.method == 'GET') return _page();
+        if (request.method == 'GET') {
+          gets++;
+          return _page(status: posts == 0 ? 'scheduled' : 'cancelled');
+        }
         posts++;
         expect(request.method, 'POST');
         expect(request.url.path, '/api/v1/appointments/9/cancel');
@@ -211,6 +215,12 @@ void main() {
       await _tap(tester, 's04c-acknowledge');
       await _tap(tester, 's04c-cancel');
       expect(find.byKey(const ValueKey('s04c-confirmed')), findsOneWidget);
+      expect(posts, 1);
+      rig.router.pop();
+      await tester.pumpAndSettle();
+      expect(gets, 2);
+      expect(find.textContaining('Status: Cancelled'), findsOneWidget);
+      expect(find.byKey(const ValueKey('appointment-change-9')), findsNothing);
       expect(posts, 1);
     },
   );

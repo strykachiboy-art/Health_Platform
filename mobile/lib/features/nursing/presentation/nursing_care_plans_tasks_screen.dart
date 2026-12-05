@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import 'clinical_resource_picker.dart';
 import 'package:clinic_system_pro/features/problems/data/problem_source.dart';
 import 'package:clinic_system_pro/features/problems/presentation/problem_context_card.dart';
 
@@ -240,6 +242,28 @@ class _NursingCarePlansTasksScreenState
     NursingTaskAction.cancel => 'Cancel task',
   };
 
+  Future<void> _pickPatient() async {
+    if (_busy || widget.dataSource.writeAttempted) {
+      return;
+    }
+    final source = widget.dataSource;
+    final guard = source.sessionNavigationGuard;
+    final revision = guard.revision;
+    final generation = _generation;
+    final id = await ClinicalResourcePicker(
+      apiClient: source.apiClient,
+      loadSession: source.loadSession,
+      guard: guard,
+    ).patient(context);
+    if (!mounted || id == null || !identical(source, widget.dataSource) ||
+        !guard.canAccessProtectedRoutes || guard.revision != revision ||
+        generation != _generation || _busy || source.writeAttempted) {
+      return;
+    }
+    _patient.text = '$id';
+    _patientChanged(_patient.text);
+  }
+
   @override
   Widget build(BuildContext context) {
     final active =
@@ -267,6 +291,12 @@ class _NursingCarePlansTasksScreenState
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(labelText: 'Patient ID'),
                   onChanged: _patientChanged,
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('win07-pick-patient'),
+                  onPressed: locked || _busy ? null : _pickPatient,
+                  icon: const Icon(Icons.search),
+                  label: const Text('Find patient'),
                 ),
                 FilledButton(
                   key: const ValueKey('p23e-d-review'),

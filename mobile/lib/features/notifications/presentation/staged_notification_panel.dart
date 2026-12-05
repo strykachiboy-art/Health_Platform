@@ -19,6 +19,7 @@ class StagedNotificationPanel extends StatefulWidget {
     required this.openCall,
     required this.child,
     this.refreshHints,
+    this.onInboxChanged,
     this.socketFactory = clinicChatSocketFactory,
     this.createClient = ChatFScopedClient.new,
     this.protection = ChatFScreenProtection.verified,
@@ -30,6 +31,7 @@ class StagedNotificationPanel extends StatefulWidget {
   final void Function(int id, bool video) openCall;
   final Widget child;
   final Listenable? refreshHints;
+  final VoidCallback? onInboxChanged;
   final ClinicChatSocketFactory socketFactory;
   final ChatFScopedClient Function(ClinicChatReadRemoteDataSource) createClient;
   final Future<bool> Function() protection;
@@ -164,11 +166,15 @@ class _StagedNotificationPanelState extends State<StagedNotificationPanel>
       }
       _identity = identity;
       final origin = widget.chat.apiClient.config.baseUri;
-      if (!ChatFScopedClient.protectedEndpoint(origin)) throw const FormatException('Secure transport required');
+      if (!ChatFScopedClient.protectedEndpoint(widget.source.apiClient.config.baseUri)) {
+        throw const FormatException('Secure notification transport required');
+      }
       final page = await widget.source.list(perPage: 1, unreadOnly: true);
       final after = await widget.source.requireSession(expectedRevision: identity.guardRevision);
       if (!_current(epoch) || !_same(identity, after)) throw const NotificationSessionUnavailable();
       final latest = page.items.isEmpty ? null : page.items.first.id;
+      final changed = _count != null &&
+          (page.total != _count || latest != _latestUnread);
       setState(() {
         if (_count != null && (page.total > _count! || (latest != null && _latestUnread != null && latest > _latestUnread!))) {
           _notice = 'New clinic notification. Open the inbox to review.';
@@ -176,8 +182,12 @@ class _StagedNotificationPanelState extends State<StagedNotificationPanel>
         _count = page.total;
         _latestUnread = latest;
       });
+      if (changed) widget.onInboxChanged?.call();
       if (const ['patient', 'super_admin'].contains(actor.role.toLowerCase())) return;
       try {
+      if (!ChatFScopedClient.protectedEndpoint(origin)) {
+        throw const FormatException('Secure chat transport required');
+      }
       final api = _api ??= widget.createClient(widget.chat);
       final checked = await api.check();
       if (!_current(epoch) || checked.accessToken != actor.accessToken) throw const NotificationSessionUnavailable();

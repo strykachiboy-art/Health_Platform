@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb, listEquals;
+import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
 import 'package:http/http.dart' as http;
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
@@ -14,13 +14,18 @@ import 'clinic_chat_read_remote_data_source.dart';
 const chatFStaged =
     !kIsWeb &&
     (isIntegrationFeatureEnabled ||
-        bool.fromEnvironment('CSP_CHAT_F_STAGED', defaultValue: true));
+        bool.fromEnvironment('CSP_CHAT_F_STAGED', defaultValue: false));
+
+const ambulanceGpsTransportStaged =
+    !kIsWeb &&
+    (isIntegrationFeatureEnabled ||
+        bool.fromEnvironment('CSP_AMB_GPS_STAGED', defaultValue: false));
 
 const ambulanceMapStaged =
     !kIsWeb &&
     (isIntegrationFeatureEnabled ||
-        (bool.fromEnvironment('CSP_AMB_GPS_STAGED', defaultValue: true) &&
-            bool.fromEnvironment('CSP_AMB_MAP_STAGED', defaultValue: true)));
+        (bool.fromEnvironment('CSP_AMB_GPS_STAGED', defaultValue: false) &&
+            bool.fromEnvironment('CSP_AMB_MAP_STAGED', defaultValue: false)));
 
 class ChatFRejected implements Exception {
   const ChatFRejected(this.status);
@@ -34,13 +39,17 @@ class ChatFUnconfirmed implements Exception {
 /// Bound to a single access token and navigation revision. Every operation
 /// verifies the binding before and after I/O; never refreshes or replays writes.
 class ChatFScopedClient {
-  ChatFScopedClient(this.read, {http.Client? client})
-    : _client = client ?? http.Client(),
-      _owns = client == null,
-      revision = read.sessionNavigationGuard.revision;
+  ChatFScopedClient(ClinicChatReadRemoteDataSource read, {http.Client? client})
+    : this._(read, client);
+
+  ChatFScopedClient._(this.read, this._client)
+    : revision = read.sessionNavigationGuard.revision;
   final ClinicChatReadRemoteDataSource read;
-  final http.Client _client;
-  final bool _owns;
+  final http.Client? _client;
+
+  Future<http.StreamedResponse> _send(http.Request request) =>
+      _client?.send(request) ??
+      read.apiClient.sendScopedCollaborationRequest(request);
   final int revision;
   AuthTokenResponse? _actor;
   bool _closed = false;
@@ -92,7 +101,7 @@ class ChatFScopedClient {
     Duration timeout = const Duration(seconds: 15),
   }) async {
     final gps = RegExp(r'^api/v1/ambulance/trips/[1-9][0-9]*/tracking(?:/(?:start|point|stop))?$').hasMatch(path);
-    if (gps && (!(kDebugMode && !kIsWeb && const bool.fromEnvironment('CSP_AMB_GPS_STAGED')) ||
+    if (gps && (!ambulanceGpsTransportStaged ||
         ((body != null) == path.endsWith('/tracking')) || bytes != null || grant != null)) {
       throw const FormatException('Invalid staged GPS operation');
     }
@@ -131,7 +140,7 @@ class ChatFScopedClient {
     await check();
     final watch = Stopwatch()..start();
     try {
-      final response = await _client.send(req).timeout(timeout);
+      final response = await _send(req).timeout(timeout);
       if (response.statusCode == 401) {
         read.apiClient.onAuthenticationRejected?.call();
       }
@@ -184,7 +193,7 @@ class ChatFScopedClient {
     const timeout = Duration(seconds: 10);
     const limit = 512*1024;
     final watch = Stopwatch()..start();
-    final response = await _client.send(req).timeout(timeout);
+    final response = await _send(req).timeout(timeout);
     if (response.statusCode == 401) {
       read.apiClient.onAuthenticationRejected?.call();
     }
@@ -216,6 +225,5 @@ class ChatFScopedClient {
   void dispose() {
     _closed = true;
     _actor = null;
-    if (_owns) _client.close();
   }
 }

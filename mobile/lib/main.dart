@@ -578,9 +578,16 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
   NotificationRemoteDataSource? _notifications;
   ClinicChatReadRemoteDataSource? _chat;
   final _notificationHints = ValueNotifier<int>(0);
+  final _inboxHints = ValueNotifier<int>(0);
+
+  void _refreshOpenInbox() {
+    if (mounted) _inboxHints.value++;
+  }
 
   void _refreshNotifications() {
-    if (mounted && chatFStaged) _notificationHints.value++;
+    if (!mounted) return;
+    if (chatFStaged) _notificationHints.value++;
+    _refreshOpenInbox();
   }
 
   @override
@@ -616,6 +623,7 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
       pendingWorkSource: widget.pendingWorkSource,
       bloodBankFence: widget.bloodBankFence,
       onNotificationRead: _refreshNotifications,
+      notificationInboxHints: _inboxHints,
     );
 
     final guard = widget.sessionNavigationGuard;
@@ -644,6 +652,7 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
     }
     _router.dispose();
     _notificationHints.dispose();
+    _inboxHints.dispose();
     unawaited(_disposeReplayResources());
     super.dispose();
   }
@@ -682,6 +691,7 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
                   source: _notifications!, chat: _chat!,
                   openInbox: () => _router.go('/notifications'),
                   refreshHints: _notificationHints,
+                  onInboxChanged: _refreshOpenInbox,
                   openCall: (id, video) {
                     final navigator = _router.routerDelegate.navigatorKey.currentState;
                     if (navigator != null && widget.sessionNavigationGuard?.canAccessProtectedRoutes == true) {

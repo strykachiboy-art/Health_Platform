@@ -10,16 +10,19 @@ import 'package:clinic_system_pro/features/dashboard/data/dashboard_remote_data_
 import 'package:clinic_system_pro/features/printing/data/rad7_print_contract.dart';
 
 /// Shared staff workspace. The staged device action never bypasses Flask.
-/// Default and release builds retain the existing print hold.
+/// Ordinary release builds retain the hold unless explicitly opted in.
+/// A caller can impose an additional hold, but cannot override the build gate.
 class Rad7PrintingScreen extends StatefulWidget {
   const Rad7PrintingScreen({
     super.key,
     required this.dashboard,
     required this.guard,
+    this.allowStagedPrinting = true,
   });
 
   final DashboardRemoteDataSource dashboard;
   final SessionNavigationGuard guard;
+  final bool allowStagedPrinting;
 
   @override
   State<Rad7PrintingScreen> createState() => _Rad7PrintingScreenState();
@@ -31,6 +34,9 @@ class _Rad7PrintingScreenState extends State<Rad7PrintingScreen> {
   Rad7PrintKind? _selected;
   String? _notice;
   int _generation = 0;
+
+  bool get _printingEnabled =>
+      clinicPrintStaged && widget.allowStagedPrinting;
 
   @override
   void initState() {
@@ -112,7 +118,7 @@ class _Rad7PrintingScreenState extends State<Rad7PrintingScreen> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          if (!clinicPrintStaged) const Text(
+          if (!_printingEnabled) const Text(
             'Printing integration is protected until the backend release gate is approved.',
             key: ValueKey('rad7-print-release-locked'),
           ),
@@ -132,12 +138,12 @@ class _Rad7PrintingScreenState extends State<Rad7PrintingScreen> {
             key: const ValueKey('rad7-print-record-id'),
             keyboardType: TextInputType.number,
             onChanged: (_) {
-              if (clinicPrintStaged) setState(() {});
+              if (_printingEnabled) setState(() {});
             },
             decoration: const InputDecoration(labelText: 'Source record ID'),
           ),
           const SizedBox(height: 12),
-          if (clinicPrintStaged && _selected != null)
+          if (_printingEnabled && _selected != null)
             ClinicPrintAction(
               api: widget.dashboard.apiClient,
               loadSession: widget.dashboard.loadSession,
@@ -155,7 +161,7 @@ class _Rad7PrintingScreenState extends State<Rad7PrintingScreen> {
               onPressed: null,
               child: Text('Download / print (pending approval)'),
             ),
-          Text(clinicPrintStaged
+          Text(_printingEnabled
             ? 'Staged test only. Server authorization and audit are required for every copy. No automatic print or offline replay.'
             : 'A PDF will only be available after server authorization, audit, and a separate device printing release. No automatic print or offline replay.'),
           if (_notice != null) Text(_notice!),

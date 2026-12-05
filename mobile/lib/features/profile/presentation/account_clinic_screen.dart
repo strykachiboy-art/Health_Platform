@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
@@ -39,6 +40,7 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
   final TextEditingController _clinicId = TextEditingController();
   AuthTokenResponse? _session;
   AuthenticatedProfile? _profile;
+  int? _clinicalPatientId;
   ClinicContextDetails? _contextDetails;
   String? _error;
   bool _loading = true;
@@ -66,6 +68,7 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
     setState(() {
       _session = null;
       _profile = null;
+      _clinicalPatientId = null;
       _contextDetails = null;
       _loading = false;
       _error = 'Account session changed. Return to sign in.';
@@ -92,6 +95,7 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
       _loading = true;
       _session = null;
       _profile = null;
+      _clinicalPatientId = null;
       _contextDetails = null;
       _error = null;
     });
@@ -109,6 +113,7 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
       }
 
       AuthenticatedProfile? profile;
+      int? clinicalPatientId;
       ClinicContextDetails? context;
       if (session.role.trim().toUpperCase() == 'SUPER_ADMIN') {
         // /profile/me excludes super-admin. Use the supported context GET.
@@ -120,6 +125,15 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
         }
       } else {
         profile = await widget.profileDataSource.fetchMyProfile();
+        if (!_current(generation, guardRevision)) return;
+        if (session.role.trim().toLowerCase() == 'patient') {
+          try {
+            clinicalPatientId = await widget.profileDataSource.fetchClinicalPatientId();
+          } on Object {
+            // The account profile may remain usable when enrollment is unavailable.
+            clinicalPatientId = null;
+          }
+        }
       }
 
       if (!_current(generation, guardRevision)) return;
@@ -131,6 +145,7 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
           current.userId != session.userId ||
           current.role != session.role ||
           current.clinicContextId != session.clinicContextId ||
+          current.tenantId != session.tenantId ||
           current.accessToken != session.accessToken ||
           current.refreshToken != session.refreshToken) {
         throw StateError('Account session changed during load.');
@@ -138,6 +153,7 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
       setState(() {
         _session = current;
         _profile = profile;
+        _clinicalPatientId = clinicalPatientId;
         _contextDetails = context;
         _loading = false;
       });
@@ -146,6 +162,7 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
       setState(() {
         _session = null;
         _profile = null;
+      _clinicalPatientId = null;
         _contextDetails = null;
         _loading = false;
         _error = 'Account details could not be confirmed. Retry online.';
@@ -162,6 +179,7 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
       _changing = true;
       _error = null;
       _profile = null;
+      _clinicalPatientId = null;
       _contextDetails = null;
     });
     try {
@@ -200,6 +218,7 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
       _changing = true;
       _error = null;
       _profile = null;
+      _clinicalPatientId = null;
       _contextDetails = null;
     });
     final result = clear
@@ -249,6 +268,23 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
                   'User ID: ${session.userId}',
                   key: const ValueKey('p22-s05-account-user'),
                 ),
+                TextButton.icon(
+                  onPressed: _changing ? null : () => Clipboard.setData(ClipboardData(text: '${session.userId}')),
+                  icon: const Icon(Icons.copy_outlined),
+                  label: const Text('Copy Account User ID'),
+                ),
+                if (session.role.trim().toLowerCase() == 'patient') ...[
+                  Text(_clinicalPatientId == null
+                      ? 'Clinical Patient ID: Unavailable — verify enrollment'
+                      : 'Clinical Patient ID: $_clinicalPatientId'),
+                  if (_clinicalPatientId != null)
+                    TextButton.icon(
+                      key: const ValueKey('copy-profile-patient-id'),
+                      onPressed: _changing ? null : () => Clipboard.setData(ClipboardData(text: '$_clinicalPatientId')),
+                      icon: const Icon(Icons.copy_outlined),
+                      label: const Text('Copy clinical Patient ID'),
+                    ),
+                ],
                 const SizedBox(height: 16),
                 OutlinedButton.icon(
                   key: const ValueKey('p24f-account-security'),

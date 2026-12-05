@@ -2,6 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/features/administration/data/sa_workspace_contract.dart';
+import 'package:clinic_system_pro/features/administration/data/sa_workspace_remote.dart';
+import 'package:clinic_system_pro/features/administration/data/wd09cf_operations_remote_data_source.dart';
+import 'package:clinic_system_pro/features/administration/presentation/sa_workspace_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -16,6 +20,7 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 import 'package:clinic_system_pro/features/nursing/data/ward_dashboard_remote_data_source.dart';
 import 'package:clinic_system_pro/features/nursing/presentation/ward_dashboard_screen.dart';
+import 'package:clinic_system_pro/features/nursing/presentation/ward_admissions_transfers_screen.dart';
 
 AuthSessionState ready() => AuthSessionState.ready(
   const AuthTokenResponse(
@@ -91,6 +96,118 @@ void wide(WidgetTester tester) {
 }
 
 void main() {
+  for (final role in ['admin', 'nurse']) {
+    testWidgets('WIN07 direct ward management respects $role and locks selected IDs', (tester) async {
+      wide(tester);
+      var reads = 0;
+      final client = MockClient((request) async {
+        expect(request.method, 'GET');
+        if (request.url.path == '/api/v1/wards') {
+          reads++;
+          return http.Response(jsonEncode(wardList()), 200);
+        }
+        if (request.url.path.endsWith('/occupancy')) {
+          return http.Response(jsonEncode(occupancy()), 200);
+        }
+        if (request.url.path.endsWith('/beds')) {
+          return http.Response(jsonEncode(bedList()), 200);
+        }
+        return http.Response('{}', 404);
+      });
+      addTearDown(client.close);
+      final guard = SessionNavigationGuard()..markSessionAvailable();
+      addTearDown(guard.dispose);
+      final api = ApiClient(
+        config: const BackendConfig(baseUrl: 'http://127.0.0.1:5000', allowInsecureHttp: true),
+        client: client,
+      );
+      Future<AuthSessionState> load() async => AuthSessionState.ready(AuthTokenResponse(
+        accessToken: 'ward-test', refreshToken: 'ward-refresh', userId: 11,
+        role: role, clinicContextId: 3, tenantId: '12345678-1234-1234-1234-123456789abc',
+      ));
+      await tester.pumpWidget(MaterialApp(home: WardDashboardScreen(
+        dataSource: WardDashboardRemoteDataSource(apiClient: api, loadSession: load, sessionNavigationGuard: guard),
+        adminSource: SaWorkspaceRemote(apiClient: api, loadSession: load, guard: guard,
+          gate: Wd09cfOneShotGate(), adminMode: true),
+      )));
+      await tester.pumpAndSettle();
+      final add = find.byKey(const ValueKey('win07-add-bed'));
+      if (role != 'admin') {
+        expect(add, findsNothing);
+        expect(find.byKey(const ValueKey('win07-create-ward')), findsNothing);
+        expect(find.byKey(const ValueKey('win07-bed-maintenance-1')), findsNothing);
+        return;
+      }
+      expect(find.byKey(const ValueKey('win07-create-ward')), findsOneWidget);
+      expect(find.byKey(const ValueKey('win07-update-ward')), findsOneWidget);
+      expect(find.byKey(const ValueKey('win07-bed-maintenance-2')), findsNothing);
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      final operation = tester.widget<DropdownButton<SaOperation>>(find.byKey(const ValueKey('sa-operation')));
+      expect(operation.value, SaOperation.adminBedCreate);
+      expect(operation.onChanged, isNull);
+      final field = tester.widget<TextField>(find.byKey(const ValueKey('sa-field-ward_id')));
+      expect(field.controller!.text, '9');
+      expect(field.readOnly, isTrue);
+      Navigator.of(tester.element(find.byType(SaWorkspaceScreen))).pop();
+      await tester.pumpAndSettle();
+      expect(reads, 2);
+      final maintenance = find.byKey(const ValueKey('win07-bed-maintenance-1'));
+      await tester.ensureVisible(maintenance);
+      await tester.tap(maintenance);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('sa-field-id'))).controller!.text, '1');
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('sa-field-ward_id'))).readOnly, isTrue);
+      guard.markSignedOut();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('sa-field-id')), findsNothing);
+    });
+  }
+
+  testWidgets('WIN07 ward rereads authoritative occupancy on workflow return', (tester) async {
+    wide(tester);
+    var changed = false;
+    var occupancyReads = 0;
+    final client = MockClient((request) async {
+      expect(request.method, 'GET');
+      if (request.url.path == '/api/v1/wards') {
+        return http.Response(jsonEncode(wardList()), 200);
+      }
+      if (request.url.path.endsWith('/occupancy')) {
+        occupancyReads++;
+        final result = occupancy();
+        if (changed) {
+          result['available'] = 0;
+          result['occupied'] = 1;
+        }
+        return http.Response(jsonEncode(result), 200);
+      }
+      if (request.url.path.endsWith('/beds')) {
+        final result = bedList();
+        if (changed) {
+          (result['items'] as List<Map<String, dynamic>>).first['status'] = 'occupied';
+        }
+        return http.Response(jsonEncode(result), 200);
+      }
+      return http.Response('{}', 404);
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    await tester.pumpWidget(app(client, guard));
+    await tester.pumpAndSettle();
+    expect(find.text('Available: 1'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('p23e-c-open')));
+    await tester.pumpAndSettle();
+    changed = true;
+    Navigator.of(tester.element(find.byType(WardAdmissionsTransfersScreen))).pop();
+    await tester.pumpAndSettle();
+    expect(occupancyReads, 2);
+    expect(find.text('Available: 0'), findsOneWidget);
+    expect(find.text('Occupied: 1'), findsOneWidget);
+    expect(find.text('Bed ID: 1 · Occupied'), findsOneWidget);
+  });
   testWidgets(
     'ward dashboard renders backend occupancy and bed status, GET only',
     (tester) async {
@@ -124,6 +241,8 @@ void main() {
       expect(find.text('Reserved: 1'), findsOneWidget);
       expect(find.text('Bed A-1'), findsOneWidget);
       expect(find.text('Bed A-2'), findsOneWidget);
+      expect(find.textContaining('Ward ID: 9'), findsOneWidget);
+      expect(find.textContaining('Bed ID: 1'), findsOneWidget);
       expect(gets, 3);
       expect(writes, 0);
     },

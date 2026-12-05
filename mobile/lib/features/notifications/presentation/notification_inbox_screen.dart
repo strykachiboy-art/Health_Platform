@@ -32,12 +32,14 @@ class NotificationInboxScreen extends StatefulWidget {
     required this.actions,
     this.onOpenLink,
     this.enableCategoryFilter = false,
+    this.refreshHints,
   });
 
   final NotificationRemoteDataSource source;
   final NotificationReadActions actions;
   final Future<void> Function(int)? onOpenLink;
   final bool enableCategoryFilter;
+  final Listenable? refreshHints;
 
   @override
   State<NotificationInboxScreen> createState() =>
@@ -55,18 +57,24 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     'ambulance', 'hie', 'system'];
   bool _loading = false;
   bool _writing = false;
+  bool _pendingRefresh = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     widget.source.sessionNavigationGuard.addListener(_onSessionChanged);
+    widget.refreshHints?.addListener(_onRefreshHint);
     unawaited(_load(1));
   }
 
   @override
   void didUpdateWidget(covariant NotificationInboxScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(widget.refreshHints, oldWidget.refreshHints)) {
+      oldWidget.refreshHints?.removeListener(_onRefreshHint);
+      widget.refreshHints?.addListener(_onRefreshHint);
+    }
     if (!identical(widget.source, oldWidget.source)) {
       oldWidget.source.sessionNavigationGuard.removeListener(_onSessionChanged);
       widget.source.sessionNavigationGuard.addListener(_onSessionChanged);
@@ -77,12 +85,38 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
   @override
   void dispose() {
     widget.source.sessionNavigationGuard.removeListener(_onSessionChanged);
+    widget.refreshHints?.removeListener(_onRefreshHint);
     _generation++;
     super.dispose();
   }
 
+  // Hints contain no records or access grants. Only the current, authorized
+  // inbox performs a fresh GET; in-flight reads/writes coalesce one hint.
+  void _onRefreshHint() {
+    if (!mounted ||
+        !widget.source.sessionNavigationGuard.canAccessProtectedRoutes ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        _error?.startsWith('The write outcome is unconfirmed.') == true) {
+      return;
+    }
+    if (_loading || _writing) {
+      _pendingRefresh = true;
+      return;
+    }
+    _pendingRefresh = false;
+    unawaited(_load(_pageNumber));
+  }
+
+  void _drainRefresh(int generation) {
+    if (mounted && generation == _generation && _pendingRefresh) {
+      _pendingRefresh = false;
+      _onRefreshHint();
+    }
+  }
+
   void _onSessionChanged() {
     _generation++;
+    _pendingRefresh = false;
     if (!mounted) return;
     setState(() {
       _page = null;
@@ -122,6 +156,8 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
         _error = notificationErrorMessage(error);
         _loading = false;
       });
+    } finally {
+      _drainRefresh(generation);
     }
   }
 
@@ -137,11 +173,13 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       await widget.actions.markAll();
       if (!mounted || generation != _generation) return;
       setState(() => _writing = false);
+      _pendingRefresh = false;
       await _load(1);
     } on Object catch (error) {
       if (!mounted || generation != _generation) return;
       setState(() {
         _writing = false;
+        _pendingRefresh = false;
         _error = notificationErrorMessage(error);
       });
     }

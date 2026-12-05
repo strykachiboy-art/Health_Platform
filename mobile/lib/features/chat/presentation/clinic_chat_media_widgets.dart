@@ -16,7 +16,7 @@ import 'chat_f_screen_protection.dart';
 
 const bool clinicChatMediaBuildEnabled = bool.fromEnvironment(
   'CLINIC_CHAT_MEDIA_ENABLED',
-  defaultValue: false,
+  defaultValue: true,
 );
 
 class ClinicChatMediaComposer extends StatefulWidget {

@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -72,6 +74,7 @@ void main() {
 
       expect(find.text('Ada Lovelace'), findsOneWidget);
       expect(find.text('Patient no. PT-0007'), findsOneWidget);
+      expect(find.text('Clinical Patient ID: 7'), findsOneWidget);
       expect(find.text('+2348000000000'), findsNothing);
       expect(find.text('Private test address'), findsNothing);
       expect(find.text('Private test allergy'), findsNothing);
@@ -292,4 +295,74 @@ void main() {
     expect(find.text('No matching patients'), findsOneWidget);
     expect(find.text('Ada Lovelace'), findsNothing);
   });
+
+  testWidgets('WIN07 directory copies only the verified clinical ID', (tester) async {
+    final client = MockClient((request) async => http.Response(jsonEncode(_pageEnvelope()), 200));
+    addTearDown(client.close);
+    String? copied;
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await tester.pumpWidget(MaterialApp(home: PatientDirectoryScreen(dataSource: _dataSource(client))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('copy-directory-patient-id-7')));
+    await tester.pumpAndSettle();
+    expect(copied, '7');
+  });
+
+  testWidgets('WIN07 explicit ID search uses exact scoped detail GET', (tester) async {
+    final paths = <String>[];
+    final client = MockClient((request) async {
+      paths.add(request.url.path);
+      expect(request.method, 'GET');
+      expect(request.headers['authorization'], 'Bearer test-token');
+      if (request.url.path.endsWith('/7')) {
+        return http.Response(jsonEncode({'success': true, 'data': _patientJson()}), 200);
+      }
+      return http.Response(jsonEncode(_pageEnvelope(items: [])), 200);
+    });
+    addTearDown(client.close);
+    await tester.pumpWidget(MaterialApp(home: PatientDirectoryScreen(dataSource: _dataSource(client))));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('patient-search-field')), 'id:7');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(paths, ['/api/v1/patients', '/api/v1/patients/7']);
+    expect(find.text('Clinical Patient ID: 7'), findsOneWidget);
+  });
+
+  for (final register in [true, false]) {
+    testWidgets('WIN07 directory refreshes after workflow return: register=$register', (tester) async {
+      var reads = 0;
+      final client = MockClient((request) async {
+        reads++;
+        final row = _patientJson()..['first_name'] = reads == 1 ? 'Ada' : 'Grace';
+        return http.Response(jsonEncode(_pageEnvelope(items: [row])), 200);
+      });
+      addTearDown(client.close);
+      final source = _dataSource(client);
+      final router = GoRouter(initialLocation: '/patients', routes: [
+        GoRoute(path: '/patients', builder: (context, state) => PatientDirectoryScreen(dataSource: source)),
+        GoRoute(path: '/patients/register', builder: (context, state) => Scaffold(body: TextButton(onPressed: () => context.pop(), child: const Text('Return to directory')))),
+        GoRoute(path: '/patients/7', builder: (context, state) => Scaffold(body: TextButton(onPressed: () => context.pop(), child: const Text('Return to directory')))),
+      ]);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+      expect(find.text('Ada Lovelace'), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey(register ? 'patient-register-button' : 'patient-row-7')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Return to directory'));
+      await tester.pumpAndSettle();
+      expect(reads, 2);
+      expect(find.text('Grace Lovelace'), findsOneWidget);
+      expect(find.text('Ada Lovelace'), findsNothing);
+    });
+  }
+
 }
