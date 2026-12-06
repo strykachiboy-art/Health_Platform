@@ -15,8 +15,13 @@ def enabled():
     return current_app.testing and current_app.config.get("NOTIFY_03_LIVE_ENABLED") is True
 
 
+def hints_enabled():
+    # A separate opt-in for opaque inbox invalidation; never unlock due-call work.
+    return enabled() or current_app.config.get("OPERATIONAL_INBOX_HINTS_ENABLED") is True
+
+
 def enqueue(notification):
-    if not enabled() or notification.channel != NotificationChannel.IN_APP:
+    if not hints_enabled() or notification.channel != NotificationChannel.IN_APP:
         return
     user = db.session.get(User, notification.user_id)
     # Current /chat socket is a staff-only live channel. Patients use inbox reads.
@@ -27,7 +32,7 @@ def enqueue(notification):
 
 
 def deliver(event):
-    if not enabled():
+    if not hints_enabled():
         return
     from app.core.notifications.services.notification_service import _gapb_external_delivery_authorized
     from app.modules.chat.realtime.chat_socket import user_room

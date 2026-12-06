@@ -30,6 +30,7 @@ CREW = (Role.DRIVER, Role.PARAMEDIC, Role.EMT)
 
 def enabled():
     return (has_app_context() and current_app.testing
+            and current_app.config.get("AMBULANCE_OPERATIONAL_TEAM_ENABLED") is not True
             and current_app.config.get("AMBULANCE_CALL_STAGED_ENABLED") is True
             and current_app.config.get("CHAT_LIVE_STAGED_ENABLED") is True)
 
@@ -55,7 +56,7 @@ def get_trip(clinic_id, trip_id, *, lock=False):
 
 
 def room_for_conversation(conversation_id):
-    if not enabled():
+    if not enabled() and not (has_app_context() and current_app.config.get("AMBULANCE_OPERATIONAL_TEAM_ENABLED") is True):
         return None
     return db.session.scalar(db.select(AmbulanceCallRoom).where(
         AmbulanceCallRoom.conversation_id == conversation_id).execution_options(populate_existing=True))

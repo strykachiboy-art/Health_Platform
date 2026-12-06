@@ -419,3 +419,42 @@ class AmbulanceTrackingState(db.Model):
     longitude = db.Column(db.Numeric(9, 6), nullable=True)
     accuracy_m = db.Column(db.Numeric(7, 2), nullable=True)
     captured_ms = db.Column(db.BigInteger, nullable=True)
+
+
+class AmbulanceOperationalTeam(db.Model):
+    """Operational roster only; never grants chat, media or chart access."""
+    __tablename__ = 'ambulance_operational_teams'
+    trip_id = db.Column(db.Integer, db.ForeignKey('ambulance_trips.id'), primary_key=True)
+    clinic_id = db.Column(db.Integer, db.ForeignKey('clinics.id'), nullable=False)
+    version = db.Column(db.Integer, nullable=False)
+    __table_args__ = (db.CheckConstraint('version >= 1', name='ck_amb_ops_team_version'),)
+
+
+class AmbulanceOperationalMember(db.Model):
+    __tablename__ = 'ambulance_operational_members'
+    trip_id = db.Column(db.Integer, db.ForeignKey('ambulance_operational_teams.trip_id'), primary_key=True)
+    staff_id = db.Column(db.Integer, db.ForeignKey('staff.id'), primary_key=True)
+    position = db.Column(db.String(32), nullable=False)
+    __table_args__ = (
+        db.CheckConstraint("position IN ('lead_doctor','support_doctor','receiving_nurse','dispatcher','coordinator','additional_crew')", name='ck_amb_ops_member_position'),
+        db.Index('ix_amb_ops_member_staff', 'staff_id', 'trip_id'),
+    )
+
+class AmbulanceOperationalArrival(db.Model):
+    """Explicit transport milestones, not a clinical chart or implicit admission."""
+    __tablename__ = 'ambulance_operational_arrivals'
+    trip_id = db.Column(db.Integer, db.ForeignKey('ambulance_trips.id'), primary_key=True)
+    clinic_id = db.Column(db.Integer, db.ForeignKey('clinics.id'), nullable=False)
+    approaching_at = db.Column(db.BigInteger)
+    approaching_by = db.Column(db.Integer, db.ForeignKey('staff.id'))
+    arrived_at = db.Column(db.BigInteger)
+    arrived_by = db.Column(db.Integer, db.ForeignKey('staff.id'))
+    handed_over_at = db.Column(db.BigInteger)
+    handed_over_by = db.Column(db.Integer, db.ForeignKey('staff.id'))
+    __table_args__ = (
+        db.CheckConstraint('(approaching_at IS NULL) = (approaching_by IS NULL)', name='ck_amb_arr_approach_pair'),
+        db.CheckConstraint('(arrived_at IS NULL) = (arrived_by IS NULL)', name='ck_amb_arr_arrived_pair'),
+        db.CheckConstraint('(handed_over_at IS NULL) = (handed_over_by IS NULL)', name='ck_amb_arr_handover_pair'),
+        db.CheckConstraint('handed_over_at IS NULL OR (arrived_at IS NOT NULL AND handed_over_at >= arrived_at)', name='ck_amb_arr_handover_order'),
+        db.CheckConstraint('arrived_at IS NULL OR approaching_at IS NULL OR arrived_at >= approaching_at', name='ck_amb_arr_arrival_order'),
+    )

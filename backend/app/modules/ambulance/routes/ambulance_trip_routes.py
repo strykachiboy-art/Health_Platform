@@ -884,3 +884,64 @@ def ambulance_selection_options():
         return response({'success': False, 'error': 'Selection access denied'}, 403)
     except DomainError as exc:
         return response({'success': False, 'error': 'Selection unavailable'}, exc.status_code)
+
+
+# WIN11-B1: independent operational team. No chat or media authority.
+from app.modules.ambulance.services import operational_team_service as operational_team
+
+
+def _operational_team_response(operation, *args, body=False):
+    try:
+        if request.args:
+            raise ValidationError('Query parameters not supported')
+        cid, uid = _current_clinic_id(), _current_user().id
+        if body:
+            result = operation(cid, *args, uid, request.get_json(silent=True))
+        else:
+            result = operation(cid, *args, uid)
+        response, status = jsonify({'success': True, 'data': result}), 200
+    except DomainError as exc:
+        response, status = jsonify({'success': False, 'error': str(exc)}), exc.status_code
+    response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+    return response, status
+
+
+@trip_bp.get('/<int:trip_id>/operational-team')
+@role_required(*operational_team.READ_ROLES)
+@active_staff_required
+def read_operational_ambulance_team(trip_id):
+    return _operational_team_response(operational_team.read, trip_id)
+
+
+@trip_bp.post('/<int:trip_id>/operational-team')
+@role_required(*TRIP_MANAGEMENT_ROLES)
+@active_staff_required
+def assign_operational_ambulance_team(trip_id):
+    return _operational_team_response(operational_team.assign, trip_id, body=True)
+
+
+@trip_bp.post('/operational-duty-coverage')
+@role_required(Role.ADMIN, Role.AMBULANCE_COORDINATOR)
+@active_staff_required
+def create_operational_ambulance_coverage():
+    return _operational_team_response(operational_team.coverage, body=True)
+
+
+@trip_bp.post('/operational-team-options')
+@role_required(*operational_team.READ_ROLES)
+@active_staff_required
+def operational_ambulance_team_options():
+    return _operational_team_response(operational_team.selections, body=True)
+
+@trip_bp.post('/<int:trip_id>/operational-team/reconcile-legacy')
+@role_required(*TRIP_MANAGEMENT_ROLES)
+@active_staff_required
+def reconcile_legacy_ambulance_team(trip_id):
+    return _operational_team_response(operational_team.reconcile_legacy, trip_id, body=True)
+
+
+@trip_bp.post('/<int:trip_id>/operational-milestone')
+@role_required(*operational_team.READ_ROLES)
+@active_staff_required
+def confirm_operational_ambulance_milestone(trip_id):
+    return _operational_team_response(operational_team.milestone, trip_id, body=True)

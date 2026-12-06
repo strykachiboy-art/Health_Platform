@@ -761,6 +761,9 @@ def request_trip(
         user_id=_audit_user_id(),
     )
 
+    from app.core.notifications.services import business_event_service as notify_events
+    if notify_events.ambulance_enabled():
+        notify_events.ambulance_trip(trip, "ambulance_requested")
     return trip
 
 
@@ -839,6 +842,8 @@ def dispatch_trip(
 
     from app.modules.ambulance.services.ambulance_call_service import provision
     provision(trip)  # staged-only; dispatch owns trip lock and transaction
+    from app.modules.ambulance.services import operational_team_service
+    operational_team_service.auto_assign(trip)
 
     create_audit_log(
         action=AuditAction.STATUS_CHANGE,
@@ -866,7 +871,7 @@ def dispatch_trip(
     )
 
     from app.core.notifications.services import business_event_service as notify_events
-    if notify_events.enabled():
+    if notify_events.ambulance_enabled():
         notify_events.ambulance_trip(trip, "ambulance_" + trip.status.value)
     return trip
 
@@ -951,7 +956,7 @@ def update_trip_status(
     )
 
     from app.core.notifications.services import business_event_service as notify_events
-    if notify_events.enabled():
+    if notify_events.ambulance_enabled():
         notify_events.ambulance_trip(trip, "ambulance_" + trip.status.value)
     return trip
 
@@ -1060,6 +1065,9 @@ def complete_trip(
                 "marked ON_TRIP"
             )
 
+    from app.modules.ambulance.services import operational_team_service
+    operational_team_service.require_handover_before_completion(trip)
+
     old_status = trip.status.value
 
     trip.status = TripStatus.COMPLETED
@@ -1094,7 +1102,7 @@ def complete_trip(
     )
 
     from app.core.notifications.services import business_event_service as notify_events
-    if notify_events.enabled():
+    if notify_events.ambulance_enabled():
         notify_events.ambulance_trip(trip, "ambulance_" + trip.status.value)
     return trip
 
@@ -1262,6 +1270,6 @@ def cancel_trip(
     )
 
     from app.core.notifications.services import business_event_service as notify_events
-    if notify_events.enabled():
+    if notify_events.ambulance_enabled():
         notify_events.ambulance_trip(trip, "ambulance_" + trip.status.value)
     return trip

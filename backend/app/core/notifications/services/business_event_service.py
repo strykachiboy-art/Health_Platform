@@ -49,6 +49,12 @@ EVENTS = {
     "leave_approved": ("Leave request approved", NotificationType.GENERAL, False, "own_staff"),
     "leave_rejected": ("Leave request reviewed", NotificationType.GENERAL, False, "own_staff"),
     "payroll_paid": ("Payroll payment recorded", NotificationType.GENERAL, False, "own_staff"),
+    "ambulance_operational_assigned": ("Ambulance team assignment", NotificationType.AMBULANCE, True, "ambulance"),
+    "ambulance_operational_removed": ("Ambulance team assignment ended", NotificationType.AMBULANCE, True, "ambulance"),
+    "ambulance_approaching": ("Ambulance approaching destination", NotificationType.AMBULANCE, True, "ambulance"),
+    "ambulance_arrived": ("Ambulance arrival confirmed", NotificationType.AMBULANCE, True, "ambulance"),
+    "ambulance_handed_over": ("Ambulance handover confirmed", NotificationType.AMBULANCE, True, "ambulance"),
+    "ambulance_requested": ("New ambulance request", NotificationType.AMBULANCE, True, "ambulance_dispatch_team"),
     "ambulance_dispatched": ("Ambulance trip dispatched", NotificationType.AMBULANCE, True, "ambulance"),
     "ambulance_en_route_to_pickup": ("Ambulance trip updated", NotificationType.AMBULANCE, False, "ambulance"),
     "ambulance_at_pickup": ("Ambulance trip updated", NotificationType.AMBULANCE, False, "ambulance"),
@@ -70,13 +76,35 @@ EVENTS = {
 ROLES = {"hie_admin": (Role.ADMIN,), "patient_staff": (Role.DOCTOR, Role.NURSE), "clinician": (Role.DOCTOR, Role.NURSE),
          "nurse": (Role.NURSE,), "doctor": (Role.DOCTOR,), "inventory": (Role.ADMIN, Role.PHARMACIST),
          "blood_stock": (Role.LAB_TECHNICIAN, Role.ADMIN), "blood_compat": (Role.LAB_TECHNICIAN,), "blood_release": (Role.LAB_TECHNICIAN, Role.ADMIN),
-         "ambulance": (Role.DRIVER, Role.PARAMEDIC, Role.EMT, Role.DOCTOR, Role.AMBULANCE_DISPATCHER)}
+         "ambulance": (Role.DRIVER, Role.PARAMEDIC, Role.EMT, Role.DOCTOR, Role.AMBULANCE_DISPATCHER, Role.NURSE, Role.AMBULANCE_COORDINATOR),
+         "ambulance_dispatch_team": (Role.AMBULANCE_DISPATCHER, Role.AMBULANCE_COORDINATOR)}
 
 def enabled():
-    return has_app_context() and current_app.testing and current_app.config.get("NOTIFY_01_STAGED_ENABLED") is True
+    return has_app_context() and ((current_app.testing and current_app.config.get("NOTIFY_01_STAGED_ENABLED") is True)
+        or current_app.config.get("BUSINESS_OPERATIONAL_INBOX_ENABLED") is True)
 
 
-def _staff_recipients(clinic, policy, staff_ids):
+# This opt-in gate is intentionally independent of Flask TESTING and all
+# chat/media/worker flags. It does not activate any other business event.
+AMBULANCE_OPERATIONAL_EVENTS = frozenset({
+    "ambulance_approaching", "ambulance_arrived", "ambulance_handed_over",
+    "ambulance_operational_assigned", "ambulance_operational_removed",
+    "ambulance_requested", "ambulance_dispatched", "ambulance_en_route_to_pickup",
+    "ambulance_at_pickup", "ambulance_patient_on_board",
+    "ambulance_en_route_to_destination", "ambulance_completed", "ambulance_cancelled",
+})
+
+
+def ambulance_enabled():
+    return has_app_context() and (enabled() or
+        current_app.config.get("AMBULANCE_OPERATIONAL_INBOX_ENABLED") is True)
+
+
+def _event_enabled(event):
+    return enabled() or (event in AMBULANCE_OPERATIONAL_EVENTS and ambulance_enabled())
+
+
+def _staff_recipients(clinic, policy, staff_ids, *, slot_roles=None):
     statuses = (StaffStatus.ACTIVE, StaffStatus.ON_LEAVE) if policy == "own_staff" else (StaffStatus.ACTIVE,)
     q = (select(User.id).join(Staff, Staff.user_id == User.id)
          .join(ClinicMembership, ClinicMembership.user_id == User.id)
@@ -91,11 +119,17 @@ def _staff_recipients(clinic, policy, staff_ids):
                 db.or_(*(db.and_(User.role == r, ClinicMembership.role == r.value) for r in Role))))
     if policy in ROLES:
         q = q.where(User.role.in_(ROLES[policy]))
-    if policy != "inventory":
+    if policy not in ("inventory", "ambulance_dispatch_team"):
         ids = sorted({i for i in staff_ids if type(i) is int and i > 0})
         if not ids:
             return set()
         q = q.where(Staff.id.in_(ids))
+    if slot_roles is not None:
+        conditions = [db.and_(Staff.id == sid, User.role.in_(roles))
+                      for sid, roles in slot_roles if type(sid) is int and sid > 0]
+        if not conditions:
+            return set()
+        q = q.where(db.or_(*conditions))
     return set(db.session.scalars(q).all())
 
 
@@ -128,8 +162,8 @@ def _emit_one(clinic_id, user_id, event, reference_id, version, title, category,
         reference_type=reference_type, reference_id=reference_id)
 
 
-def emit(event, clinic_id, reference_id, *, staff_ids=(), patient_id=None, version=None, user_id=None):
-    if not enabled():
+def emit(event, clinic_id, reference_id, *, staff_ids=(), patient_id=None, version=None, user_id=None, _slot_roles=None):
+    if not _event_enabled(event):
         return []
     if type(clinic_id) is not int or clinic_id <= 0 or type(reference_id) is not int or reference_id <= 0:
         raise ValueError("Invalid business event identity")
@@ -173,7 +207,7 @@ def emit(event, clinic_id, reference_id, *, staff_ids=(), patient_id=None, versi
             staff_ids = p.get(key, ())
             if not isinstance(staff_ids, (tuple,list)) or not all(type(x) is int and x > 0 for x in staff_ids):
                 return []
-        recipients |= _staff_recipients(clinic, policy, staff_ids)
+        recipients |= _staff_recipients(clinic, policy, staff_ids, slot_roles=_slot_roles)
     rows = []
     for uid in sorted(recipients):
         row = _emit_one(clinic_id, uid, event, reference_id, version, title, category, high)
@@ -183,12 +217,24 @@ def emit(event, clinic_id, reference_id, *, staff_ids=(), patient_id=None, versi
 
 
 def ambulance_trip(trip, event, *, version=None):
-    if not enabled():
+    if not _event_enabled(event):
         return []
+    if event == "ambulance_requested":
+        # Resolve the dispatch audience at creation, not from nonexistent crew.
+        return emit(event, trip.clinic_id, trip.id, version=version)
     from app.modules.ambulance.models.ambulance_model import AmbulanceCallRoom
     room = db.session.get(AmbulanceCallRoom, trip.id)
-    team = () if room is None or room.clinic_id != trip.clinic_id else (room.er_staff_id, room.dispatcher_staff_id)
-    return emit(event, trip.clinic_id, trip.id, staff_ids=(trip.driver_id, trip.paramedic_id, *team), version=version)
+    slots = [(trip.driver_id, (Role.DRIVER,)),
+             (trip.paramedic_id, (Role.PARAMEDIC, Role.EMT))]
+    from app.modules.ambulance.services import operational_team_service
+    if room is not None and room.clinic_id == trip.clinic_id and not (operational_team_service.enabled() and operational_team_service.team_for(trip) is not None):
+        slots.extend([(room.er_staff_id, (Role.DOCTOR,)),
+                      (room.dispatcher_staff_id, (Role.AMBULANCE_DISPATCHER,))])
+    slots.extend(operational_team_service.slots(trip))
+    # A role change cannot make an old staff assignment notify a different role.
+    return emit(event, trip.clinic_id, trip.id,
+                staff_ids=tuple(sid for sid, _ in slots),
+                version=version, _slot_roles=slots)
 
 
 def credential_changed(user):
