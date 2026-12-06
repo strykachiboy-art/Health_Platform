@@ -1,6 +1,7 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <dwmapi.h>
 #include <mmsystem.h>
 #include <algorithm>
 #include <cstdint>
@@ -35,6 +36,17 @@ bool FlutterWindow::OnCreate() {
   // not merely the return value of a previous SetWindowDisplayAffinity call.
   constexpr DWORD kExcludeFromCapture = 0x00000011;
   SetWindowDisplayAffinity(GetHandle(), kExcludeFromCapture);
+
+  #ifndef DWMWA_DISALLOW_PEEK
+  #define DWMWA_DISALLOW_PEEK 11
+  #endif
+  #ifndef DWMWA_EXCLUDED_FROM_PEEK
+  #define DWMWA_EXCLUDED_FROM_PEEK 12
+  #endif
+
+  BOOL disallow_peek = TRUE;
+  DwmSetWindowAttribute(GetHandle(), DWMWA_DISALLOW_PEEK, &disallow_peek, sizeof(disallow_peek));
+  DwmSetWindowAttribute(GetHandle(), DWMWA_EXCLUDED_FROM_PEEK, &disallow_peek, sizeof(disallow_peek));
   protection_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       flutter_controller_->engine()->messenger(),
       "clinic_system_pro/protected_media", &flutter::StandardMethodCodec::GetInstance());
