@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:clinic_system_pro/core/networking/api_client.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
@@ -9,8 +11,7 @@ class PharmacyInventorySessionUnavailable implements Exception {
   const PharmacyInventorySessionUnavailable();
 }
 
-/// GET-only stock reader. No persistence, optimistic stock adjustments,
-/// offline queue, dispense mutation, or automatic retry.
+/// Verified pharmacy inventory reader and stock mutation manager.
 class PharmacyInventoryRemoteDataSource {
   const PharmacyInventoryRemoteDataSource({
     required this.apiClient,
@@ -179,6 +180,65 @@ class PharmacyInventoryRemoteDataSource {
       drug: drug,
       summary: summary,
       batches: batches,
+    );
+  }
+
+  Future<PharmacyDrug> createDrug({
+    required String name,
+    required String category,
+    String? strength,
+    String? form,
+    double? unitPrice,
+    int reorderLevel = 10,
+  }) async {
+    final revision = sessionNavigationGuard.revision;
+    final session = await _authorize(revision);
+    final body = <String, dynamic>{
+      'name': name.trim(),
+      'category': category.trim(),
+      if (strength != null && strength.trim().isNotEmpty)
+        'strength': strength.trim(),
+      if (form != null && form.trim().isNotEmpty) 'form': form.trim(),
+      if (unitPrice != null) 'unit_price': unitPrice,
+      'reorder_level': reorderLevel,
+    };
+    final response = await apiClient.postJson(
+      'api/v1/pharmacy/drugs',
+      body: body,
+      bearerToken: session.accessToken,
+    );
+    final raw = _data(response);
+    return PharmacyDrug.fromJson(
+      raw,
+      expectedClinicId: session.clinicContextId!,
+    );
+  }
+
+  Future<PharmacyBatch> createBatch({
+    required int drugId,
+    required String batchNumber,
+    required int quantity,
+    required String expiryDate,
+  }) async {
+    _id(drugId, 'drugId');
+    final revision = sessionNavigationGuard.revision;
+    final session = await _authorize(revision);
+    final body = <String, dynamic>{
+      'drug_id': drugId,
+      'batch_number': batchNumber.trim(),
+      'quantity': quantity,
+      'expiry_date': expiryDate.trim(),
+    };
+    final response = await apiClient.postJson(
+      'api/v1/pharmacy/batches',
+      body: body,
+      bearerToken: session.accessToken,
+    );
+    final raw = _data(response);
+    return PharmacyBatch.fromJson(
+      raw,
+      expectedClinicId: session.clinicContextId!,
+      expectedDrugId: drugId,
     );
   }
 }
