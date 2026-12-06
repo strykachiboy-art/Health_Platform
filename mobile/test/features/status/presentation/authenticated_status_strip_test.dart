@@ -105,7 +105,7 @@ void main() {
     expect(checkedClinic, 3);
     expect(find.text('Sync: 2 pending, 1 review'), findsOneWidget);
     expect(find.text('Device network: Connected'), findsOneWidget);
-    expect(find.text('Network signal is not server health'), findsOneWidget);
+    expect(find.text('Server connection verified'), findsOneWidget);
     network.emit(DeviceNetworkStatus.disconnected);
     for (var frame = 0; frame < 8; frame++) {
       await tester.pump(const Duration(milliseconds: 10));

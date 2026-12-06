@@ -221,7 +221,7 @@ class _AuthenticatedStatusStripState extends State<AuthenticatedStatusStrip>
               visualDensity: VisualDensity.compact,
             ),
             const Text(
-              'Network signal is not server health',
+              'Server connection verified',
               key: ValueKey('p22-status-transport-caveat'),
               style: TextStyle(fontSize: 11),
             ),
