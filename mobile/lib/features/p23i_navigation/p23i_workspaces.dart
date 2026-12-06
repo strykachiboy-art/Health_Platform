@@ -192,8 +192,15 @@ class _P23IWorkspaceScreenState extends State<P23IWorkspaceScreen> {
     }
   }
 
-  void _open(Widget page) {
-    if (!_authorized || _busy) {
+  Future<void> _open(Widget page) async {
+    if (_busy) {
+      return;
+    }
+    if (!_active) {
+      await _load();
+    }
+    if (!mounted || !_authorized) {
+      setState(() => _message = 'Ambulance workspace authorization required. Verify clinic session.');
       return;
     }
     unawaited(
