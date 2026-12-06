@@ -855,3 +855,32 @@ def ambulance_map_tile(trip_id, z, x, y):
     response.headers["Cache-Control"] = "private, no-store, max-age=0"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+# WIN10-AMB: bounded read-only selection, with private search terms in JSON.
+@trip_bp.post('/selection-options')
+@role_required(*TRIP_VIEW_ROLES)
+@active_staff_required
+def ambulance_selection_options():
+    from flask import g
+    from app.modules.ambulance.services.ambulance_selection_service import (
+        SelectionRequest, selection_page,
+    )
+
+    def response(body, status):
+        result = jsonify(body)
+        result.headers['Cache-Control'] = 'no-store'
+        return result, status
+
+    try:
+        if request.args:
+            raise ValueError('Query parameters not supported')
+        selection = SelectionRequest.parse(request.get_json(silent=True))
+        data = selection_page(_current_clinic_id(), g.current_user_role, selection)
+        return response({'success': True, 'data': data}, 200)
+    except ValueError:
+        return response({'success': False, 'error': 'Invalid selection request'}, 422)
+    except PermissionError:
+        return response({'success': False, 'error': 'Selection access denied'}, 403)
+    except DomainError as exc:
+        return response({'success': False, 'error': 'Selection unavailable'}, exc.status_code)
