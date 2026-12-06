@@ -2,6 +2,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../data/ambulance_selection.dart';
+import 'ambulance_selection_picker.dart';
 import 'package:clinic_system_pro/features/ambulance/data/ambulance_lifecycle_remote_data_source.dart';
 import 'package:clinic_system_pro/features/ambulance/data/models/ambulance_lifecycle.dart';
 
@@ -17,7 +19,6 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
   final _tripId = TextEditingController();
   final _vehicleId = TextEditingController();
   final _patientId = TextEditingController();
-  final _status = TextEditingController();
   final _reason = TextEditingController();
   final _plate = TextEditingController();
   final _capacity = TextEditingController(text: '1');
@@ -49,6 +50,7 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
       );
       widget.source.reader.sessionNavigationGuard.addListener(_sessionChanged);
       _generation++;
+      _clearSelections();
       _locked = true;
       _reviewed = false;
       _command = null;
@@ -66,7 +68,6 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
       _tripId,
       _vehicleId,
       _patientId,
-      _status,
       _reason,
       _plate,
       _capacity,
@@ -90,6 +91,7 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
     }
     _generation++;
     setState(() {
+      _clearSelections();
       _locked = true;
       _busy = false;
       _reviewed = false;
@@ -98,6 +100,96 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
       _confirmation = null;
       _message = 'Session or clinic changed. Reopen this ambulance workflow.';
     });
+  }
+
+  final Map<String, String> _selectionLabels = {};
+  String? _selectedStatus;
+  AmbulanceLifecycleStatusChoices? _choices;
+
+  bool get _statusAction => _kind == AmbulanceLifecycleKind.tripProgress || _kind == AmbulanceLifecycleKind.vehicleStatus;
+
+  String get _tripSelectionKind => switch (_kind) {
+    AmbulanceLifecycleKind.tripProgress => 'progress_trip',
+    AmbulanceLifecycleKind.completeTrip => 'complete_trip',
+    AmbulanceLifecycleKind.patientLink => 'link_trip',
+    AmbulanceLifecycleKind.cancelTrip => 'cancel_trip',
+    _ => throw StateError('Not a trip action'),
+  };
+
+  void _clearSelections() {
+    _selectionLabels.clear();
+    _tripId.clear();
+    _vehicleId.clear();
+    _patientId.clear();
+    _selectedStatus = null;
+    _choices = null;
+  }
+
+  Widget _selector(String key, String label, String kind, TextEditingController controller) => ambulanceSelectionField(
+    key: key, label: label, selectedLabel: _selectionLabels[key],
+    onChoose: _current && !_busy && !widget.source.writeAttempted
+        ? () => unawaited(_choose(key, label, kind, controller)) : null,
+  );
+
+  Future<void> _choose(String key, String label, String kind, TextEditingController controller) async {
+    if (!_current || _busy || widget.source.writeAttempted) return;
+    final generation = ++_generation;
+    final option = await pickAmbulanceOption(context, source: AmbulanceSelectionSource(widget.source.reader), kind: kind, title: label);
+    if (!_accept(generation) || option == null) return;
+    controller.text = option.id.toString();
+    _selectionLabels[key] = option.label;
+    _edited();
+    if (_statusAction) await _loadChoices();
+  }
+
+  Future<void> _loadChoices() async {
+    if (!_current || _busy || widget.source.writeAttempted || !_statusAction) return;
+    final tripId = _kind == AmbulanceLifecycleKind.tripProgress ? _id(_tripId.text) : null;
+    final vehicleId = _kind == AmbulanceLifecycleKind.vehicleStatus ? _id(_vehicleId.text) : null;
+    if (tripId == null && vehicleId == null) return;
+    final generation = ++_generation;
+    setState(() {
+      _busy = true;
+      _selectedStatus = null;
+      _choices = null;
+      _reviewed = false;
+      _command = null;
+      _inspection = null;
+      _confirmation = null;
+      _message = null;
+    });
+    try {
+      final choices = await widget.source.statusChoices(kind: _kind, tripId: tripId, vehicleId: vehicleId);
+      if (!_accept(generation)) return;
+      setState(() { _choices = choices; _busy = false; });
+    } on Object {
+      if (!_accept(generation)) return;
+      setState(() { _busy = false; _message = 'Current server status unavailable. Refresh before selecting a status.'; });
+    }
+  }
+
+  Widget _statusField() {
+    final choices = _choices;
+    final options = choices?.allowed ?? const <String>[];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (_confirmation != null) Text('Current server status: ${ambulanceReadableStatus(_confirmation!.trip?.status ?? _confirmation!.vehicle?.status ?? '')}')
+      else if (choices != null) Text('Current server status: ${ambulanceReadableStatus(choices.current)}'),
+      DropdownButton<String>(
+        key: const ValueKey('p23i-s07-status'),
+        value: options.contains(_selectedStatus) ? _selectedStatus : null,
+        hint: const Text('Select next status'),
+        isExpanded: true,
+        items: options.map((value) => DropdownMenuItem(value: value, child: Text(ambulanceReadableStatus(value)))).toList(growable: false),
+        onChanged: _current && !_busy && !widget.source.writeAttempted && options.isNotEmpty ? (value) {
+          _selectedStatus = value;
+          _edited();
+        } : null,
+      ),
+      if (choices != null && options.isEmpty) const Text('No permitted next status. Check the patient, trip or vehicle prerequisites.'),
+      TextButton(onPressed: _current && !_busy && !widget.source.writeAttempted &&
+          (_tripId.text.isNotEmpty || _vehicleId.text.isNotEmpty) ? () => unawaited(_loadChoices()) : null,
+          child: const Text('Refresh current server status')),
+    ]);
   }
 
   void _edited() {
@@ -131,7 +223,7 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
     nextStatus:
         _kind == AmbulanceLifecycleKind.tripProgress ||
             _kind == AmbulanceLifecycleKind.vehicleStatus
-        ? _status.text.trim()
+        ? _selectedStatus
         : null,
     reason: _kind == AmbulanceLifecycleKind.cancelTrip
         ? _reason.text.trim()
@@ -187,7 +279,8 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
       }
       setState(() {
         _busy = false;
-        _message = 'Authorization or fresh backend evidence unavailable. No write sent.';
+        if (_statusAction) { _choices = null; _selectedStatus = null; }
+        _message = 'Authorization or fresh backend evidence unavailable. Refresh status. No write sent.';
       });
     }
   }
@@ -246,8 +339,10 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
       setState(() {
         _busy = false;
         _confirmation = confirmed;
+        _choices = null;
+        _selectedStatus = null;
         _message =
-            'Backend confirmed ${confirmed.kind.name}. No other action sent.';
+            'Backend confirmed ${confirmed.kind.name}. Current status: ${ambulanceReadableStatus(confirmed.trip?.status ?? confirmed.vehicle?.status ?? '')}. Reopen for the next controlled action.';
       });
     } on Object {
       if (!_accept(generation)) {
@@ -266,6 +361,7 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
       TextField(
         key: ValueKey(key),
         controller: controller,
+        enabled: _current && !_busy && !widget.source.writeAttempted,
         onChanged: (_) => _edited(),
         decoration: InputDecoration(labelText: label),
       );
@@ -292,7 +388,14 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
               items: AmbulanceLifecycleKind.values
                   .map(
                     (kind) =>
-                        DropdownMenuItem(value: kind, child: Text(kind.name)),
+                        DropdownMenuItem(value: kind, child: Text(switch (kind) {
+                           AmbulanceLifecycleKind.tripProgress => 'Update trip status',
+                           AmbulanceLifecycleKind.patientLink => 'Link patient',
+                           AmbulanceLifecycleKind.completeTrip => 'Complete trip',
+                           AmbulanceLifecycleKind.cancelTrip => 'Cancel trip',
+                           AmbulanceLifecycleKind.vehicleStatus => 'Update vehicle status',
+                           AmbulanceLifecycleKind.registerVehicle => 'Register vehicle',
+                         })),
                   )
                   .toList(growable: false),
               onChanged: _current && !_busy && !widget.source.writeAttempted
@@ -300,23 +403,17 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
                       if (kind == null) {
                         return;
                       }
-                      setState(() => _kind = kind);
+                      setState(() { _clearSelections(); _kind = kind; });
                       _edited();
                     }
                   : null,
             ),
-            if (isTrip) _field('p23i-s07-trip-id', 'Trip ID', _tripId),
+            if (isTrip) _selector('p23i-s07-trip-id', 'Select trip', _tripSelectionKind, _tripId),
             if (_kind == AmbulanceLifecycleKind.vehicleStatus)
-              _field('p23i-s07-vehicle-id', 'Vehicle ID', _vehicleId),
-            if (_kind == AmbulanceLifecycleKind.tripProgress ||
-                _kind == AmbulanceLifecycleKind.vehicleStatus)
-              _field(
-                'p23i-s07-status',
-                'Next status (exact backend enum)',
-                _status,
-              ),
+              _selector('p23i-s07-vehicle-id', 'Select vehicle', 'lifecycle_vehicle', _vehicleId),
+            if (_statusAction) _statusField(),
             if (_kind == AmbulanceLifecycleKind.patientLink)
-              _field('p23i-s07-patient-id', 'Patient ID', _patientId),
+              _selector('p23i-s07-patient-id', 'Select patient', 'patient', _patientId),
             if (_kind == AmbulanceLifecycleKind.cancelTrip)
               _field('p23i-s07-reason', 'Cancellation reason', _reason),
             if (_kind == AmbulanceLifecycleKind.registerVehicle) ...<Widget>[
@@ -345,7 +442,7 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
             const SizedBox(height: 16),
             OutlinedButton(
               key: const ValueKey('p23i-s07-inspect'),
-              onPressed: _current && !_busy && !widget.source.writeAttempted
+              onPressed: _current && !_busy && !widget.source.writeAttempted && (!_statusAction || _selectedStatus != null)
                   ? () => unawaited(_inspect())
                   : null,
               child: const Text('Inspect server evidence'),

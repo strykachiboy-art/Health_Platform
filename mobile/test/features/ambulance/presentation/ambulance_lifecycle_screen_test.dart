@@ -9,6 +9,7 @@ import 'package:clinic_system_pro/core/networking/api_client.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/ambulance/data/ambulance_lifecycle_remote_data_source.dart';
 import 'package:clinic_system_pro/features/ambulance/data/ambulance_read_remote_data_source.dart';
+import 'package:clinic_system_pro/features/ambulance/data/ambulance_selection.dart';
 import 'package:clinic_system_pro/features/ambulance/presentation/ambulance_lifecycle_screen.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
@@ -23,11 +24,11 @@ AuthSessionState _ready() => AuthSessionState.ready(
   ),
 );
 
-Map<String, dynamic> _trip(String status) => <String, dynamic>{
+Map<String, dynamic> _trip(String status, {int? patientId = 17}) => <String, dynamic>{
   'id': 9,
   'clinic_id': 3,
   'vehicle_id': 5,
-  'patient_id': 17,
+  'patient_id': patientId,
   'driver_id': 42,
   'paramedic_id': null,
   'admission_id': null,
@@ -88,12 +89,41 @@ Future<void> _visible(WidgetTester tester, String key) async {
   await tester.pumpAndSettle();
 }
 
+bool _isLookup(http.Request request) => request.url.path.endsWith('/selection-options');
+
+http.Response _lookup(http.Request request) {
+  expect(request.method, 'POST');
+  final body = jsonDecode(request.body) as Map<String, dynamic>;
+  return _ok({'kind': body['kind'], 'clinic_id': 3, 'page': body['page'], 'has_next': false,
+    'items': [{'id': 9, 'clinic_id': 3, 'label': 'Trip #9'}]});
+}
+
+Future<void> _pickTrip(WidgetTester tester) async {
+  await _visible(tester, 'p23i-s07-trip-id');
+  expect(tester.widget(find.byKey(const ValueKey('p23i-s07-trip-id'))), isA<OutlinedButton>());
+  await tester.tap(find.byKey(const ValueKey('p23i-s07-trip-id')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('win10-amb-option-9')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _chooseNext(WidgetTester tester, String label) async {
+  await _visible(tester, 'p23i-s07-status');
+  final dropdown = tester.widget<DropdownButton<String>>(find.byKey(const ValueKey('p23i-s07-status')));
+  expect(dropdown.items!.length, 1);
+  await tester.tap(find.byKey(const ValueKey('p23i-s07-status')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label).last);
+  await tester.pumpAndSettle();
+}
+
 void main() {
-  testWidgets('no POST before explicit read, review and confirmation', (
+  testWidgets('no mutation before explicit read, review and confirmation', (
     tester,
   ) async {
     var writes = 0;
     final client = MockClient((request) async {
+      if (_isLookup(request)) return _lookup(request);
       if (request.method == 'GET') {
         return _ok(
           request.url.path.contains('vehicles')
@@ -121,13 +151,8 @@ void main() {
       isNull,
     );
     expect(writes, 0);
-    await _visible(tester, 'p23i-s07-trip-id');
-    await tester.enterText(find.byKey(const ValueKey('p23i-s07-trip-id')), '9');
-    await _visible(tester, 'p23i-s07-status');
-    await tester.enterText(
-      find.byKey(const ValueKey('p23i-s07-status')),
-      'en_route_to_pickup',
-    );
+    await _pickTrip(tester);
+    await _chooseNext(tester, 'En route to pickup');
     await _visible(tester, 'p23i-s07-inspect');
     await tester.tap(find.byKey(const ValueKey('p23i-s07-inspect')));
     await tester.pumpAndSettle();
@@ -158,6 +183,7 @@ void main() {
   ) async {
     var writes = 0;
     final client = MockClient((request) async {
+      if (_isLookup(request)) return _lookup(request);
       if (request.method != 'GET') writes++;
       return _ok(
         request.url.path.contains('vehicles')
@@ -172,13 +198,8 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: AmbulanceLifecycleScreen(source: source)),
     );
-    await _visible(tester, 'p23i-s07-trip-id');
-    await tester.enterText(find.byKey(const ValueKey('p23i-s07-trip-id')), '9');
-    await _visible(tester, 'p23i-s07-status');
-    await tester.enterText(
-      find.byKey(const ValueKey('p23i-s07-status')),
-      'en_route_to_pickup',
-    );
+    await _pickTrip(tester);
+    await _chooseNext(tester, 'En route to pickup');
     await _visible(tester, 'p23i-s07-inspect');
     await tester.tap(find.byKey(const ValueKey('p23i-s07-inspect')));
     await tester.pumpAndSettle();
@@ -193,4 +214,36 @@ void main() {
     expect(find.textContaining('Session or clinic changed'), findsOneWidget);
     expect(writes, 0);
   });
+  for (final status in ['at_pickup', 'completed', 'cancelled', 'en_route_to_destination']) {
+    testWidgets('no next option for $status when prerequisites do not allow progression', (tester) async {
+      var writes = 0;
+      final client = MockClient((request) async {
+        if (_isLookup(request)) return _lookup(request);
+        if (request.method != 'GET') writes++;
+        return _ok(request.url.path.contains('vehicles') ? _vehicle() : _trip(status, patientId: null));
+      });
+      addTearDown(client.close);
+      final guard = SessionNavigationGuard()..markSessionAvailable();
+      addTearDown(guard.dispose);
+      await tester.pumpWidget(MaterialApp(home: AmbulanceLifecycleScreen(source: _source(client, guard))));
+      await _pickTrip(tester);
+      await _visible(tester, 'p23i-s07-status');
+      final dropdown = tester.widget<DropdownButton<String>>(find.byKey(const ValueKey('p23i-s07-status')));
+      expect(dropdown.items, isEmpty);
+      expect(dropdown.onChanged, isNull);
+      expect(writes, 0);
+    });
+  }
+
+  test('crew role cannot query patient options', () async {
+    var requests = 0;
+    final client = MockClient((request) async { requests++; return _lookup(request); });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    final source = AmbulanceSelectionSource(_source(client, guard).reader);
+    await expectLater(source.search('patient', q: '', page: 1), throwsA(isA<AmbulanceReadSessionUnavailable>()));
+    expect(requests, 0);
+  });
+
 }

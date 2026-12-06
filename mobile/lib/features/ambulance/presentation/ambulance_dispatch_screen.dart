@@ -2,6 +2,8 @@
 // Explicit review + confirmation, no route registration or automatic POST replay.
 import 'dart:async';
 import '../data/ambulance_gps_client.dart';
+import '../data/ambulance_selection.dart';
+import 'ambulance_selection_picker.dart';
 
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/features/ambulance/data/ambulance_dispatch_remote_data_source.dart';
@@ -67,6 +69,7 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
       );
       widget.source.reader.sessionNavigationGuard.addListener(_sessionChanged);
       _generation++;
+      _clearSelections();
       _mode = widget.initialMode;
       _revision = widget.source.reader.sessionNavigationGuard.revision;
       _inspection = null;
@@ -114,6 +117,7 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
     }
     _generation++;
     setState(() {
+      _clearSelections();
       _locked = true;
       _busy = false;
       _inspection = null;
@@ -121,6 +125,49 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
       _reviewed = false;
       _message = 'Session or clinic changed. Reopen ambulance workflow.';
     });
+  }
+
+  final Map<String, String> _selectionLabels = {};
+
+  Widget _selector(String key, String label, String kind, TextEditingController controller,
+      {bool optional = false, int? patientId, bool enabled = true}) {
+    final available = _current && !_busy && enabled &&
+        !(_mode == AmbulanceDispatchMode.create ? widget.source.createWriteAttempted : widget.source.dispatchWriteAttempted);
+    return ambulanceSelectionField(
+      key: key, label: label, selectedLabel: _selectionLabels[key],
+      onChoose: available ? () => unawaited(_choose(key, label, kind, controller, patientId)) : null,
+      onClear: optional && available && controller.text.isNotEmpty ? () {
+        controller.clear();
+        _selectionLabels.remove(key);
+        if (kind == 'patient') {
+          _admissionId.clear();
+          _selectionLabels.remove('p23i-s06-admission-id');
+        }
+        _edited();
+      } : null,
+    );
+  }
+
+  Future<void> _choose(String key, String label, String kind, TextEditingController controller, int? patientId) async {
+    if (!_current || _busy) return;
+    final generation = ++_generation;
+    final option = await pickAmbulanceOption(context, source: AmbulanceSelectionSource(widget.source.reader),
+        kind: kind, title: label, patientId: patientId);
+    if (!_accept(generation) || option == null) return;
+    controller.text = option.id.toString();
+    _selectionLabels[key] = option.label;
+    if (kind == 'patient') {
+      _admissionId.clear();
+      _selectionLabels.remove('p23i-s06-admission-id');
+    }
+    _edited();
+  }
+
+  void _clearSelections() {
+    _selectionLabels.clear();
+    for (final controller in [_patientId, _admissionId, _tripId, _vehicleId, _driverId, _paramedicId]) {
+      controller.clear();
+    }
   }
 
   void _edited() {
@@ -281,7 +328,7 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
       tripId = _requiredId(_tripId.text);
       vehicleId = _requiredId(_vehicleId.text);
     } on Object {
-      setState(() => _message = 'Enter valid trip and vehicle identifiers.');
+      setState(() => _message = 'Select a requested trip and an available ambulance first.');
       return;
     }
     final generation = ++_generation;
@@ -334,7 +381,7 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
     } on Object {
       setState(
         () => _message =
-            'Check driver and paramedic identifiers. No dispatch sent.',
+            'Select an eligible driver and optional paramedic / EMT. No dispatch sent.',
       );
       return;
     }
@@ -343,7 +390,8 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
     final accepted = await _confirm(
       'Dispatch available vehicle ${evidence.vehicle.plateNumber} '
       '(#${evidence.vehicle.id}) to requested trip #${evidence.trip.id} '
-      'with driver #$driverId? This reserves the vehicle for the trip.',
+      'with driver ${_selectionLabels['p23i-s06-driver-id']} '
+      'and crew ${_selectionLabels['p23i-s06-paramedic-id'] ?? 'not assigned'}? This reserves the vehicle for the trip.',
     );
     if (!_accept(generation) || !accepted) {
       return;
@@ -393,6 +441,7 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
       key: ValueKey(key),
       controller: controller,
       keyboardType: keyboardType,
+      enabled: _current && !_busy && !(_mode == AmbulanceDispatchMode.create ? widget.source.createWriteAttempted : widget.source.dispatchWriteAttempted),
       onChanged: (_) => _edited(),
       decoration: InputDecoration(
         labelText: label,
@@ -406,7 +455,7 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
     final canCreate =
         _current && !_busy && _reviewed && !widget.source.createWriteAttempted;
     final canDispatch =
-        _current &&
+        _current && _driverId.text.isNotEmpty &&
         !_busy &&
         _reviewed &&
         _inspection != null &&
@@ -455,23 +504,13 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
                   .map(
                     (type) => DropdownMenuItem<String>(
                       value: type,
-                      child: Text(type),
+                      child: Text(ambulanceReadableStatus(type)),
                     ),
                   )
                   .toList(growable: false),
             ),
-            _field(
-              'p23i-s06-patient-id',
-              'Patient ID (optional for pickup)',
-              _patientId,
-              keyboardType: TextInputType.number,
-            ),
-            _field(
-              'p23i-s06-admission-id',
-              'Admission ID (required for transfer/discharge)',
-              _admissionId,
-              keyboardType: TextInputType.number,
-            ),
+            _selector('p23i-s06-patient-id', 'Select patient (optional for pickup)', 'patient', _patientId, optional: true),
+            _selector('p23i-s06-admission-id', 'Select admission (transfer/discharge requires one)', 'admission', _admissionId, optional: true, patientId: _optionalId(_patientId.text), enabled: _patientId.text.isNotEmpty),
             _field('p23i-s06-pickup', 'Pickup address', _pickup),
             _field('p23i-s06-destination', 'Destination address', _destination),
             if (ambulanceGpsStaged) ...[
@@ -483,34 +522,14 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
             ],
             _field('p23i-s06-notes', 'Transport notes', _notes),
           ] else ...<Widget>[
-            _field(
-              'p23i-s06-trip-id',
-              'Requested trip ID',
-              _tripId,
-              keyboardType: TextInputType.number,
-            ),
-            _field(
-              'p23i-s06-vehicle-id',
-              'Available vehicle ID',
-              _vehicleId,
-              keyboardType: TextInputType.number,
-            ),
-            _field(
-              'p23i-s06-driver-id',
-              'Verified driver staff ID',
-              _driverId,
-              keyboardType: TextInputType.number,
-            ),
-            _field(
-              'p23i-s06-paramedic-id',
-              'Paramedic/EMT staff ID (optional)',
-              _paramedicId,
-              keyboardType: TextInputType.number,
-            ),
+            _selector('p23i-s06-trip-id', 'Select requested trip', 'requested_trip', _tripId),
+            _selector('p23i-s06-vehicle-id', 'Select available ambulance', 'available_vehicle', _vehicleId),
+            _selector('p23i-s06-driver-id', 'Select eligible driver', 'driver', _driverId),
+            _selector('p23i-s06-paramedic-id', 'Select paramedic / EMT (optional)', 'crew', _paramedicId, optional: true),
             OutlinedButton(
               key: const ValueKey('p23i-s06-inspect'),
               onPressed:
-                  _current && !_busy && !widget.source.dispatchWriteAttempted
+                  _current && !_busy && !widget.source.dispatchWriteAttempted && _tripId.text.isNotEmpty && _vehicleId.text.isNotEmpty
                   ? () => unawaited(_inspect())
                   : null,
               child: const Text('Verify trip and vehicle from server'),

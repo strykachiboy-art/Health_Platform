@@ -428,7 +428,11 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
               },
               child: const Text('Configure patient booking eligibility'),
             ),
-          if (widget.entryOperation == null)
+          if (widget.entryOperation == null &&
+              widget.source.adminMode &&
+              !widget.source.doctorMode &&
+              s.actor.role.trim().toLowerCase() == 'admin' &&
+              (s.clinic ?? 0) > 0)
             OutlinedButton(
               onPressed: _busy || review != null ? null : () {
                 unawaited(Navigator.of(context).push<void>(MaterialPageRoute<void>(

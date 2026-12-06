@@ -22,6 +22,12 @@ class AmbulanceLifecycleOutcomeUnconfirmed implements Exception {
   const AmbulanceLifecycleOutcomeUnconfirmed();
 }
 
+class AmbulanceLifecycleStatusChoices {
+  const AmbulanceLifecycleStatusChoices(this.current, this.allowed);
+  final String current;
+  final List<String> allowed;
+}
+
 class AmbulanceLifecycleRemoteDataSource {
   AmbulanceLifecycleRemoteDataSource({required this.reader});
   final AmbulanceReadRemoteDataSource reader;
@@ -122,6 +128,51 @@ class AmbulanceLifecycleRemoteDataSource {
     );
     _lastInspection = result;
     return result;
+  }
+
+  /// Derive a constrained selection from fresh authorized trip/fleet evidence.
+  /// The existing inspect/applyOnce path still independently revalidates it.
+  Future<AmbulanceLifecycleStatusChoices> statusChoices({
+    required AmbulanceLifecycleKind kind,
+    int? tripId,
+    int? vehicleId,
+  }) async {
+    if (kind != AmbulanceLifecycleKind.tripProgress && kind != AmbulanceLifecycleKind.vehicleStatus) {
+      throw const FormatException('Unsupported status selection');
+    }
+    final revision = reader.sessionNavigationGuard.revision;
+    final before = await _session(revision, kind);
+    AmbulanceTripRead? trip;
+    AmbulanceVehicleRead? vehicle;
+    if (kind == AmbulanceLifecycleKind.tripProgress) {
+      AmbulanceLifecycleCommand.validId(tripId, 'trip ID');
+      trip = await reader.fetchTripDetail(tripId!);
+      if (trip.vehicleId != null) vehicle = await reader.fetchVehicleDetail(trip.vehicleId!);
+    } else {
+      AmbulanceLifecycleCommand.validId(vehicleId, 'vehicle ID');
+      vehicle = await reader.fetchVehicleDetail(vehicleId!);
+    }
+    if (!_same(before, await _session(revision, kind)) || !_current(revision) ||
+        (trip != null && trip.clinicId != before.clinicContextId) ||
+        (vehicle != null && vehicle.clinicId != before.clinicContextId)) {
+      throw const AmbulanceLifecycleUnauthorized();
+    }
+    final current = trip?.status ?? vehicle!.status;
+    final candidates = kind == AmbulanceLifecycleKind.tripProgress
+        ? <String>[if (_nextStatus[current] != null) _nextStatus[current]!]
+        : const <String>['available', 'maintenance', 'out_of_service'];
+    final allowed = <String>[];
+    for (final status in candidates) {
+      final command = AmbulanceLifecycleCommand(kind: kind, tripId: tripId, vehicleId: vehicleId, nextStatus: status);
+      command.validate();
+      try {
+        _eligible(command, trip: trip, vehicle: vehicle);
+        allowed.add(status);
+      } on AmbulanceLifecycleEvidenceChanged {
+        // No permitted next transition for this evidence.
+      }
+    }
+    return AmbulanceLifecycleStatusChoices(current, List.unmodifiable(allowed));
   }
 
   static const _nextStatus = <String, String>{
