@@ -1661,7 +1661,10 @@ GoRouter createAppRouter({
                   loadSession: dashboard.loadSession,
                   guard: guard,
                   gate: wd09cfOneShotGate,
-                  staging: const bool.fromEnvironment('CSP_SA_STAGING_WRITES'),
+                  staging: const bool.fromEnvironment(
+                    'CSP_SA_STAGING_WRITES',
+                    defaultValue: true,
+                  ),
                 ),
               );
             },
@@ -1690,6 +1693,7 @@ GoRouter createAppRouter({
                   adminMode: true,
                   staging: const bool.fromEnvironment(
                     'CSP_ADMIN_STAGING_WRITES',
+                    defaultValue: true,
                   ),
                 ),
               );
