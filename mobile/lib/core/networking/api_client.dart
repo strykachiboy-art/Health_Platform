@@ -41,7 +41,9 @@ class ApiClient {
     final secure = uri.scheme == 'https' ||
         (uri.scheme == 'http' &&
             const ['127.0.0.1', 'localhost', '::1'].contains(uri.host));
-    final allowedPath = uri.path.startsWith('/api/v1/chat/') ||
+    final operationalPath = RegExp(r'^/api/v1/ambulance/trips/(?:operational-team-options|operational-duty-coverage|[1-9][0-9]*/(?:operational-team(?:/reconcile-legacy)?|operational-milestone))$').hasMatch(uri.path);
+    final operationalAllowed = operationalPath && !uri.hasQuery && (request.method == 'POST' || (request.method == 'GET' && uri.path.endsWith('/operational-team') && request.bodyBytes.isEmpty));
+    final allowedPath = operationalAllowed || uri.path.startsWith('/api/v1/chat/') ||
         RegExp(r'^/api/v1/ambulance/trips/(?:call-duty-coverage|[1-9][0-9]*/(?:call-team|calls|requester-contact|verbal-order|verbal-orders/[1-9][0-9]*(?:/confirm)?|tracking(?:/(?:start|point|stop))?|map(?:/route|/tiles/(?:[5-9]|1[0-8])/[0-9]{1,6}/[0-9]{1,6}\.png)?))$').hasMatch(uri.path);
     if (!secure ||
         uri.origin != config.baseUri.origin ||

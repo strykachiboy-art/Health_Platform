@@ -5,6 +5,9 @@ import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:clinic_system_pro/features/notifications/data/notification_models.dart';
 import 'package:clinic_system_pro/features/notifications/data/notification_read_actions.dart';
 import 'package:clinic_system_pro/features/notifications/data/notification_remote_data_source.dart';
+import '../../ambulance/presentation/operational_notification_link.dart';
+import '../../ambulance/data/operational_ambulance_client.dart';
+import '../../chat/data/chat_f_scoped_client.dart';
 
 String notificationErrorMessage(Object error) {
   if (error is NotificationSessionUnavailable) {
@@ -52,6 +55,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
   int _pageNumber = 1;
   bool _unreadOnly = false;
   String _category = 'all';
+  bool _operationalRole = false;
   static const _categories = ['all', 'general', 'appointment', 'consultation',
     'lab', 'pharmacy', 'prescription', 'inventory', 'billing', 'ward',
     'ambulance', 'hie', 'system'];
@@ -121,6 +125,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     setState(() {
       _page = null;
       _category = 'all';
+      _operationalRole = false;
       _loading = false;
       _writing = false;
       _error =
@@ -137,6 +142,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       _error = null;
       _loading = true;
       _pageNumber = requestedPage;
+      _operationalRole = false;
     });
     try {
       final result = await widget.source.list(
@@ -144,8 +150,10 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
         perPage: 20,
         unreadOnly: _unreadOnly,
       );
+      final operationalRole = ambulanceOperationalStaged && operationalRoles.contains((await widget.source.requireSession()).session.role);
       if (!mounted || generation != _generation) return;
       setState(() {
+        _operationalRole = operationalRole;
         _page = result;
         _loading = false;
       });
@@ -229,6 +237,17 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       body: SafeArea(
         child: Column(
           children: [
+            if (_operationalRole)
+              OutlinedButton(
+                key: const ValueKey('win11-open-assignments'),
+                onPressed: _loading || _writing ? null : () async {
+                  final opened = await openOperationalAmbulance(context, widget.source);
+                  if (!context.mounted || !mounted) return;
+                  if (!opened) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ambulance workspace unavailable.')));
+                  await _load(_pageNumber);
+                },
+                child: const Text('Ambulance assignments and receiving team'),
+              ),
             SwitchListTile(
               key: const ValueKey('p24a-unread-toggle'),
               title: const Text('Unread only'),
@@ -526,6 +545,15 @@ class _NotificationDetailScreenState extends State<NotificationDetailScreen> {
     });
   }
 
+  Future<void> _openAmbulance() async {
+    if (!ambulanceOperationalStaged || _writing || _loading || _detail == null || !operationalNotificationReference(_detail!)) return;
+    final generation = ++_generation;
+    setState(() => _writing = true);
+    final opened = await openOperationalAmbulance(context, widget.source, notificationId: widget.id);
+    if (!mounted || generation != _generation) return;
+    setState(() { _writing = false; if (!opened) { _detail = null; _labLink = false; _radcLink = false; _error = 'Ambulance assignment unavailable or no longer authorized. Refresh detail online.'; } });
+  }
+
   Future<void> _openLab() async {
     if (!_labLink || _writing || _loading || _detail == null) return;
     final generation = ++_generation;
@@ -600,6 +628,8 @@ class _NotificationDetailScreenState extends State<NotificationDetailScreen> {
                   Text('Status: ${detail.status}'),
                   Text('Created: ${detail.createdAt ?? 'Unknown'}'),
                   const SizedBox(height: 20),
+                  if (ambulanceOperationalStaged && operationalNotificationReference(detail))
+                     OutlinedButton(key: const ValueKey('win11-open-ambulance-notification'), onPressed: () => unawaited(_openAmbulance()), child: const Text('Open ambulance assignment')),
                   if (_radcLink)
                     OutlinedButton(
                       key: const ValueKey('notification-open-staged-radiology'),

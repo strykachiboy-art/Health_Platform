@@ -16,6 +16,8 @@ const chatFStaged =
     (isIntegrationFeatureEnabled ||
         bool.fromEnvironment('CSP_CHAT_F_STAGED', defaultValue: false));
 
+const ambulanceOperationalStaged = !kIsWeb && bool.fromEnvironment('CSP_AMB_OPERATIONAL_STAGED', defaultValue: false);
+
 const ambulanceGpsTransportStaged =
     !kIsWeb &&
     (isIntegrationFeatureEnabled ||
@@ -110,7 +112,11 @@ class ChatFScopedClient {
         (path.endsWith('/route') ? body == null || body.isNotEmpty : body != null))) {
       throw const FormatException('Invalid staged map operation');
     }
-    if (!(map || gps || path.startsWith('api/v1/chat/') ||
+    final operational = RegExp(r'^api/v1/ambulance/trips/(?:operational-team-options|operational-duty-coverage|[1-9][0-9]*/(?:operational-team(?:/reconcile-legacy)?|operational-milestone))$').hasMatch(path);
+    if (operational && (!ambulanceOperationalStaged || bytes != null || grant != null || (body == null && !path.endsWith('/operational-team')))) {
+      throw const FormatException('Invalid operational ambulance request');
+    }
+    if (!(operational || map || gps || path.startsWith('api/v1/chat/') ||
             RegExp(r'^api/v1/ambulance/trips/(?:call-duty-coverage|[1-9][0-9]*/(?:call-team|calls|requester-contact|verbal-order|verbal-orders/[1-9][0-9]*(?:/confirm)?))$').hasMatch(path)) ||
         (path.startsWith('api/v1/ambulance/') && (bytes != null || grant != null)) ||
         (body != null && bytes != null) ||

@@ -6,6 +6,8 @@ import 'package:uuid/uuid.dart';
 import '../data/chat_f_scoped_client.dart';
 import '../data/chat_g_incoming.dart';
 import '../../ambulance/presentation/ambulance_call_workspace.dart';
+import '../../ambulance/presentation/operational_ambulance_workspace.dart';
+import '../../ambulance/data/operational_ambulance_client.dart';
 import '../data/clinic_chat_read_remote_data_source.dart';
 import 'chat_f_live_room.dart';
 import 'chat_f_screen_protection.dart';
@@ -819,11 +821,11 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
                       ),
                     ),
                   if (!widget.patientOnly && widget.conversationId == null &&
-                      AmbulanceCallWorkspace.hasRole(_role))
+                      (ambulanceOperationalStaged ? operationalRoles.contains(_role) : AmbulanceCallWorkspace.hasRole(_role)))
                     TextButton(
                       onPressed: _canAct ? () async {
                         await Navigator.of(context).push<void>(MaterialPageRoute<void>(
-                          builder: (_) => AmbulanceCallWorkspace(read: widget.read),
+                          builder: (_) => ambulanceOperationalStaged ? OperationalAmbulanceWorkspace(read: widget.read) : AmbulanceCallWorkspace(read: widget.read),
                         ));
                         if (_current) await _load();
                       } : null,
