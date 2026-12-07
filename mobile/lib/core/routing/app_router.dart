@@ -2374,6 +2374,7 @@ GoRouter createAppRouter({
               }
               return AppointmentCreateScreen(
                 key: const ValueKey('appointment-create-route'),
+                selectionApiClient: source.apiClient,
                 loadSession: loader,
                 sessionNavigationGuard: guard,
                 enqueue: queueScope.producer.enqueue,
@@ -2456,6 +2457,7 @@ GoRouter createAppRouter({
                 return const _AppointmentRouteUnavailableScreen();
               }
               return AppointmentEntryScreen(
+                selectionApiClient: source.apiClient,
                 loadSession: loader,
                 sessionNavigationGuard: guard,
                 onPatientSelected: (patientId) =>

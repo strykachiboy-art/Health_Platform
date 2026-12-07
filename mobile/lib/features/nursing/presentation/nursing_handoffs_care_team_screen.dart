@@ -398,14 +398,35 @@ class _NursingHandoffsCareTeamScreenState
     int lines = 1,
     String? keyName,
     ValueChanged<String>? onChanged,
+    Widget? suffixIcon,
   }) => TextField(
     key: keyName == null ? null : ValueKey(keyName),
     controller: controller,
     enabled: enabled,
     maxLines: lines,
     onChanged: onChanged ?? (_) => setState(() {}),
-    decoration: InputDecoration(labelText: label),
+    decoration: InputDecoration(labelText: label, suffixIcon: suffixIcon),
   );
+
+  Future<void> _pickStaff({required bool incoming}) async {
+    final source = widget.dataSource;
+    final review = _review;
+    final selected = _selected;
+    final kind = _assignmentKind;
+    if (_busy || source.writeAttempted || review == null ||
+        (incoming ? (!review.mayHandoffWrite || (selected != null && !selected.mayEdit)) : !review.mayTeamWrite)) { return; }
+    final guard = source.sessionNavigationGuard;
+    final revision = guard.revision;
+    final generation = _generation;
+    final role = incoming || kind == PrimaryClinicianKind.primaryNurse ? 'nurse' : 'doctor';
+    final id = await ClinicalResourcePicker(apiClient: source.apiClient,
+      loadSession: source.loadSession, guard: guard).staff(context, role: role);
+    if (!mounted || id == null || !identical(source, widget.dataSource) ||
+        !guard.canAccessProtectedRoutes || revision != guard.revision ||
+        generation != _generation || _busy || source.writeAttempted ||
+        !identical(review, _review) || !identical(selected, _selected) || kind != _assignmentKind) { return; }
+    setState(() => (incoming ? _incoming : _staff).text = '$id');
+  }
 
   Future<void> _pickPatient() async {
     if (_busy || widget.dataSource.writeAttempted) {
@@ -538,7 +559,7 @@ class _NursingHandoffsCareTeamScreenState
                     onChanged: admin
                         ? (value) {
                             if (value != null) {
-                              setState(() => _assignmentKind = value);
+                              setState(() { _assignmentKind = value; _staff.clear(); });
                             }
                           }
                         : null,
@@ -556,6 +577,8 @@ class _NursingHandoffsCareTeamScreenState
                     _staff,
                     enabled: admin,
                     keyName: 'p23e-f-staff',
+                    suffixIcon: IconButton(tooltip: 'Find eligible clinician', icon: const Icon(Icons.search),
+                      onPressed: admin ? () => _pickStaff(incoming: false) : null),
                   ),
                   _clinicalField(
                     'Assignment/end reason',
@@ -629,6 +652,8 @@ class _NursingHandoffsCareTeamScreenState
                     _incoming,
                     enabled: canEdit,
                     keyName: 'p23e-f-incoming',
+                    suffixIcon: IconButton(tooltip: 'Find incoming nurse', icon: const Icon(Icons.search),
+                      onPressed: canEdit ? () => _pickStaff(incoming: true) : null),
                   ),
                   _clinicalField(
                     'Shift start ISO 8601',

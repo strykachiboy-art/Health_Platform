@@ -2,15 +2,19 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:clinic_system_pro/core/networking/api_client.dart';
+import 'package:clinic_system_pro/features/nursing/presentation/clinical_resource_picker.dart';
+
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 
 /// Context selector for the backend's patient- and staff-scoped appointment
-/// lists. It stores no PHI, sends no HTTP, and never infers staff ID from user ID.
+/// lists. Directory reads are online and never infer staff ID from user ID.
 class AppointmentEntryScreen extends StatefulWidget {
   const AppointmentEntryScreen({
     super.key,
     required this.loadSession,
+    this.selectionApiClient,
     required this.sessionNavigationGuard,
     required this.onPatientSelected,
     required this.onStaffSelected,
@@ -19,6 +23,7 @@ class AppointmentEntryScreen extends StatefulWidget {
   });
 
   final Future<AuthSessionState> Function() loadSession;
+  final ApiClient? selectionApiClient;
   final SessionNavigationGuard sessionNavigationGuard;
   final ValueChanged<int> onPatientSelected;
   final ValueChanged<int> onStaffSelected;
@@ -179,6 +184,24 @@ class _AppointmentEntryScreenState extends State<AppointmentEntryScreen> {
     }
   }
 
+  Future<void> _pickDirectory({required bool patient}) async {
+    final client = widget.selectionApiClient;
+    final guard = widget.sessionNavigationGuard;
+    if (client == null || !(_authorized && !_loading) || !guard.canAccessProtectedRoutes) return;
+    final generation = _generation;
+    final revision = guard.revision;
+    final picker = ClinicalResourcePicker(apiClient: client,
+      loadSession: widget.loadSession, guard: guard);
+    final id = patient ? await picker.patient(context) : await picker.staff(context, role: 'doctor');
+    if (!mounted || id == null || generation != _generation ||
+        !identical(client, widget.selectionApiClient) || guard.revision != revision ||
+        !guard.canAccessProtectedRoutes || !(_authorized && !_loading)) { return; }
+    setState(() {
+      (patient ? _patient : _staff).text = '$id';
+      if (patient) { _patientError = null; } else { _staffError = null; }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -258,6 +281,10 @@ class _AppointmentEntryScreenState extends State<AppointmentEntryScreen> {
                   decoration: InputDecoration(
                     labelText: 'Patient ID',
                     errorText: _patientError,
+                    suffixIcon: widget.selectionApiClient == null ? null : IconButton(
+                      tooltip: 'Find patient', icon: const Icon(Icons.search),
+                      onPressed: () => _pickDirectory(patient: true),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -278,6 +305,10 @@ class _AppointmentEntryScreenState extends State<AppointmentEntryScreen> {
                   decoration: InputDecoration(
                     labelText: 'Staff ID',
                     errorText: _staffError,
+                    suffixIcon: widget.selectionApiClient == null ? null : IconButton(
+                      tooltip: 'Find doctor', icon: const Icon(Icons.search),
+                      onPressed: () => _pickDirectory(patient: false),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),

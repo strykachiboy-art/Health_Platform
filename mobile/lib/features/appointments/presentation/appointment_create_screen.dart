@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:clinic_system_pro/core/networking/api_client.dart';
+import 'package:clinic_system_pro/features/nursing/presentation/clinical_resource_picker.dart';
+
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/core/sync/appointment_create_queue_producer.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
@@ -21,6 +24,7 @@ class AppointmentCreateScreen extends StatefulWidget {
   const AppointmentCreateScreen({
     super.key,
     required this.loadSession,
+    this.selectionApiClient,
     required this.sessionNavigationGuard,
     required this.enqueue,
     this.initialPatientId,
@@ -30,6 +34,7 @@ class AppointmentCreateScreen extends StatefulWidget {
   });
 
   final Future<AuthSessionState> Function() loadSession;
+  final ApiClient? selectionApiClient;
   final SessionNavigationGuard sessionNavigationGuard;
   final AppointmentCreateEnqueue enqueue;
   final int? initialPatientId;
@@ -356,6 +361,23 @@ class _AppointmentCreateScreenState extends State<AppointmentCreateScreen> {
     }
   }
 
+  Future<void> _pickDirectory({required bool patient}) async {
+    final client = widget.selectionApiClient;
+    final guard = widget.sessionNavigationGuard;
+    if (client == null || !(_authorized && !_loading && !_sending && _command == null) || !guard.canAccessProtectedRoutes) return;
+    final generation = _generation;
+    final revision = guard.revision;
+    final picker = ClinicalResourcePicker(apiClient: client,
+      loadSession: widget.loadSession, guard: guard);
+    final id = patient ? await picker.patient(context) : await picker.staff(context, role: 'doctor');
+    if (!mounted || id == null || generation != _generation ||
+        !identical(client, widget.selectionApiClient) || guard.revision != revision ||
+        !guard.canAccessProtectedRoutes || !(_authorized && !_loading && !_sending && _command == null)) { return; }
+    setState(() {
+      (patient ? _patient : _staff).text = '$id';
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final ready =
@@ -392,14 +414,22 @@ class _AppointmentCreateScreenState extends State<AppointmentCreateScreen> {
                   controller: _patient,
                   enabled: editing,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Patient ID'),
+                  decoration: InputDecoration(labelText: 'Patient ID',
+                    suffixIcon: widget.selectionApiClient == null ? null : IconButton(
+                      tooltip: 'Find patient', icon: const Icon(Icons.search),
+                      onPressed: editing ? () => _pickDirectory(patient: true) : null,
+                    )),
                 ),
                 TextField(
                   key: const ValueKey('appointment-create-staff-id'),
                   controller: _staff,
                   enabled: editing,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Staff ID'),
+                  decoration: InputDecoration(labelText: 'Staff ID',
+                    suffixIcon: widget.selectionApiClient == null ? null : IconButton(
+                      tooltip: 'Find doctor', icon: const Icon(Icons.search),
+                      onPressed: editing ? () => _pickDirectory(patient: false) : null,
+                    )),
                 ),
                 const SizedBox(height: 14),
                 DropdownButton<String>(

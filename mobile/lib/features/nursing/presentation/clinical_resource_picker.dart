@@ -7,6 +7,9 @@ import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 import 'package:clinic_system_pro/features/nursing/data/ward_dashboard_remote_data_source.dart';
+import 'package:clinic_system_pro/features/nursing/data/models/ward_overview.dart';
+import 'package:clinic_system_pro/features/nursing/data/selection_query.dart';
+import 'package:clinic_system_pro/features/appointments/data/models/appointment_record.dart';
 import 'package:clinic_system_pro/features/patients/data/patient_remote_data_source.dart';
 
 class _Choice {
@@ -74,22 +77,17 @@ class ClinicalResourcePicker {
       final choice = await _show(context, 'Select patient', revision,
         (query, page) async {
           await _verify(actor, revision);
-          final id = int.tryParse(query);
-          if (id != null && id > 0) {
-            final row = await source.fetchPatient(patientId: id);
-            await _verify(actor, revision);
-            return _ChoicePage(row.isActive ? [
-              _Choice(row.id, row.fullName, 'Patient ID: ${row.id} · ${row.patientNumber}'),
-            ] : [], false);
-          }
-          final result = await source.fetchPatients(search: query, page: page);
+          final filters = clinicalSelectionQuery(query, maxLength: 150);
+          final result = await source.fetchPatients(
+            search: filters['search'], exactId: int.tryParse(filters['exact_id'] ?? ''),
+            page: page, activeOnly: true);
           await _verify(actor, revision);
           return _ChoicePage([
             for (final row in result.items)
               if (row.isActive) _Choice(row.id, row.fullName,
                 'Patient ID: ${row.id} · ${row.patientNumber}'),
           ], result.page * result.perPage < result.total);
-        }, searchLabel: 'Name, patient number or exact Patient ID',
+        }, searchLabel: 'Name, patient number or #Patient ID',
         verify: () => _verify(actor, revision));
       await _verify(actor, revision);
       return choice;
@@ -112,13 +110,15 @@ class ClinicalResourcePicker {
       final ward = await _show(context, 'Select ward', revision,
         (query, page) async {
           await _verify(actor, revision);
-          final result = await source.fetchWards(page: page);
+          final filters = clinicalSelectionQuery(query, maxLength: 150);
+          final result = await source.fetchWards(page: page,
+            search: filters['search'], exactId: int.tryParse(filters['exact_id'] ?? ''));
           await _verify(actor, revision);
           return _ChoicePage([
             for (final row in result.items)
               _Choice(row.id, row.name, 'Ward ID: ${row.id} · ${row.kind.name}'),
           ], result.hasNext);
-        }, searchLabel: 'Filter wards on this page', localFilter: true,
+        }, searchLabel: 'Ward name or #Ward ID',
         verify: () => _verify(actor, revision));
       await _verify(actor, revision);
       if (ward == null || !context.mounted) {
@@ -127,14 +127,104 @@ class ClinicalResourcePicker {
       final choice = await _show(context, 'Select destination bed', revision,
         (query, page) async {
           await _verify(actor, revision);
-          final result = await source.fetchBeds(wardId: ward, page: page);
+          final filters = clinicalSelectionQuery(query, maxLength: 150);
+          final result = await source.fetchBeds(wardId: ward, page: page,
+            search: filters['search'], exactId: int.tryParse(filters['exact_id'] ?? ''));
           await _verify(actor, revision);
           return _ChoicePage([
             for (final row in result.items)
-              _Choice(row.id, 'Bed ${row.number}',
+              if (row.status == WardBedStatus.available || row.status == WardBedStatus.reserved)
+                _Choice(row.id, 'Bed ${row.number}',
                 'Bed ID: ${row.id} · ${row.status.name}'),
           ], result.hasNext);
-        }, searchLabel: 'Filter beds on this page', localFilter: true,
+        }, searchLabel: 'Bed number or #Bed ID (reserved beds require review)',
+        verify: () => _verify(actor, revision));
+      await _verify(actor, revision);
+      return choice;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Select only from the active, role-filtered staff directory. No User ID
+  /// substitution; server-side mutation preflight remains mandatory.
+  Future<int?> staff(BuildContext context, {required String role}) async {
+    final revision = guard.revision;
+    try {
+      if (!const {'doctor', 'nurse'}.contains(role)) {
+        throw const FormatException('Unsupported clinical role.');
+      }
+      final actor = await _actor(revision);
+      if (!context.mounted) return null;
+      final choice = await _show(context, 'Select $role', revision,
+        (query, page) async {
+          await _verify(actor, revision);
+          final filters = clinicalSelectionQuery(query);
+          final result = await apiClient.getJson(Uri(
+            path: 'api/v1/staff', queryParameters: <String, String>{
+              'page': '$page', 'per_page': '25', 'status': 'active',
+              'eligible_role': role, ...filters,
+            },
+          ).toString(), bearerToken: actor.accessToken);
+          await _verify(actor, revision);
+          final data = ClinicalStaffPage.fromEnvelope(result,
+            clinicId: actor.clinicContextId!, page: page, perPage: 25,
+            exactId: int.tryParse(filters['exact_id'] ?? ''));
+          return _ChoicePage([
+            for (final row in data.items)
+              _Choice(row.id, row.name, 'Staff ID: ${row.id} Â· $role Â· active'),
+          ], data.hasNext);
+        }, searchLabel: 'Name or #Staff ID',
+        verify: () => _verify(actor, revision));
+      await _verify(actor, revision);
+      return choice;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Appointment options remain patient-bound and match the chosen clinician.
+  /// Only scheduled/confirmed rows are offered; no mutation authorization.
+  Future<int?> appointment(BuildContext context, {
+    required int patientId, required int staffId,
+  }) async {
+    final revision = guard.revision;
+    try {
+      if (patientId <= 0 || staffId <= 0 || patientId > 2147483647 ||
+          staffId > 2147483647) { return null; }
+      final actor = await _actor(revision);
+      if (!context.mounted) return null;
+      final choice = await _show(context, 'Select linked appointment', revision,
+        (query, page) async {
+          await _verify(actor, revision);
+          final filters = clinicalSelectionQuery(query);
+          if (filters.containsKey('search')) {
+            throw const FormatException('Use #Appointment ID or browse.');
+          }
+          final result = await apiClient.getJson(Uri(
+            path: 'api/v1/appointments/patient/$patientId',
+            queryParameters: <String, String>{
+              'page': '$page', 'per_page': '25', ...filters,
+            },
+          ).toString(), bearerToken: actor.accessToken);
+          await _verify(actor, revision);
+          final data = AppointmentPage.fromEnvelope(result,
+            expectedClinicId: actor.clinicContextId!,
+            expectedPatientId: patientId, requestedPage: page,
+            requestedPerPage: 25);
+          final exact = int.tryParse(filters['exact_id'] ?? '');
+          if (exact != null && data.items.any((row) => row.id != exact)) {
+            throw const FormatException('Appointment selection mismatch.');
+          }
+          return _ChoicePage([
+            for (final row in data.items)
+              if (row.staffId == staffId &&
+                  (row.status == AppointmentRecordStatus.scheduled ||
+                   row.status == AppointmentRecordStatus.confirmed))
+                _Choice(row.id, 'Appointment #${row.id}',
+                  '${row.scheduledStart} Â· ${row.status.name}'),
+          ], data.hasNext);
+        }, searchLabel: 'Browse or #Appointment ID',
         verify: () => _verify(actor, revision));
       await _verify(actor, revision);
       return choice;
@@ -177,6 +267,7 @@ class _ResourceDialogState extends State<_ResourceDialog> {
   int _generation = 0;
   bool _busy = false;
   bool _failed = false;
+  bool _choosing = false;
   bool get _active => widget.guard.canAccessProtectedRoutes &&
       widget.guard.revision == widget.revision;
 
@@ -270,7 +361,22 @@ class _ResourceDialogState extends State<_ResourceDialog> {
           for (final row in rows) ListTile(
             key: ValueKey('clinical-picker-row-${row.id}'),
             title: Text(row.label), subtitle: Text(row.detail),
-            onTap: _active ? () => Navigator.of(context).pop(row.id) : null,
+            onTap: _active && !_busy ? () async {
+              if (_choosing) return;
+              _choosing = true;
+              var selected = false;
+              final generation = _generation;
+              try {
+                await widget.verify();
+                if (!mounted || !_active || generation != _generation) return;
+                selected = true;
+                Navigator.of(this.context).pop(row.id);
+              } on Object {
+                if (mounted && generation == _generation) _sessionChanged();
+              } finally {
+                if (!selected) _choosing = false;
+              }
+            } : null,
             trailing: IconButton(tooltip: 'Copy clinical identifier',
               onPressed: _active ? () async {
                 try {

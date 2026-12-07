@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import 'package:clinic_system_pro/features/nursing/presentation/clinical_resource_picker.dart';
+
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/consultations/data/consultation_remote_data_source.dart';
@@ -138,6 +140,44 @@ class _ConsultationStartScreenState extends State<ConsultationStartScreen> {
     return result != null && result <= 2147483647 ? result : null;
   }
 
+  Future<void> _pickDirectory(String kind) async {
+    if (!_authorized || _loading || _submissionLocked || !_guard.canAccessProtectedRoutes) return;
+    final source = widget.dataSource;
+    final generation = _generation;
+    final revision = _guard.revision;
+    final patientBefore = _patient.text;
+    final staffBefore = _staff.text;
+    final picker = ClinicalResourcePicker(apiClient: source.apiClient,
+      loadSession: source.loadSession, guard: _guard);
+    int? id;
+    if (kind == 'patient') {
+      id = await picker.patient(context);
+    } else if (kind == 'appointment') {
+      final patientId = _id(patientBefore.trim());
+      final staffId = _id(staffBefore.trim());
+      if (patientId == null || staffId == null) {
+        setState(() => _message = 'Select patient and clinician first.');
+        return;
+      }
+      id = await picker.appointment(context, patientId: patientId, staffId: staffId);
+    } else {
+      id = await picker.staff(context, role: kind);
+    }
+    if (!mounted || id == null || generation != _generation ||
+        !identical(source, widget.dataSource) || _guard.revision != revision ||
+        !_guard.canAccessProtectedRoutes || _submissionLocked || _loading ||
+        !_authorized || _patient.text != patientBefore || _staff.text != staffBefore) { return; }
+    setState(() {
+      if (kind == 'appointment') {
+        _appointment.text = '$id';
+      } else {
+        (kind == 'patient' ? _patient : _staff).text = '$id';
+        _appointment.clear();
+      }
+      _message = null;
+    });
+  }
+
   static String _newKey() {
     final random = Random.secure();
     final bytes = List<int>.generate(24, (_) => random.nextInt(256));
@@ -230,22 +270,35 @@ class _ConsultationStartScreenState extends State<ConsultationStartScreen> {
                 TextField(
                   key: const ValueKey('p23c-patient-id'),
                   controller: _patient,
-                  decoration: const InputDecoration(labelText: 'Patient ID'),
+                  decoration: InputDecoration(labelText: 'Patient ID',
+                    suffixIcon: IconButton(tooltip: 'Find patient', icon: const Icon(Icons.search),
+                      onPressed: _submissionLocked ? null : () => _pickDirectory('patient'))),
+                  onChanged: (_) => _appointment.clear(),
                   keyboardType: TextInputType.number,
                   enabled: !_submissionLocked,
                 ),
                 TextField(
                   key: const ValueKey('p23c-staff-id'),
                   controller: _staff,
-                  decoration: const InputDecoration(labelText: 'Staff ID'),
+                  decoration: InputDecoration(labelText: 'Staff ID',
+                    suffixIcon: PopupMenuButton<String>(tooltip: 'Find clinician',
+                      enabled: !_submissionLocked,
+                      onSelected: _pickDirectory,
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'doctor', child: Text('Find doctor')),
+                        PopupMenuItem(value: 'nurse', child: Text('Find nurse')),
+                      ])),
+                  onChanged: (_) => _appointment.clear(),
                   keyboardType: TextInputType.number,
                   enabled: !_submissionLocked,
                 ),
                 TextField(
                   key: const ValueKey('p23c-appointment-id'),
                   controller: _appointment,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Appointment ID (optional)',
+                    suffixIcon: IconButton(tooltip: 'Find linked appointment', icon: const Icon(Icons.search),
+                      onPressed: _submissionLocked ? null : () => _pickDirectory('appointment')),
                   ),
                   keyboardType: TextInputType.number,
                   enabled: !_submissionLocked,

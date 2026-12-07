@@ -118,6 +118,7 @@ class PatientRemoteDataSource {
     int page = 1,
     int perPage = 25,
     bool activeOnly = true,
+    int? exactId,
   }) async {
     if (page < 1) {
       throw ArgumentError.value(page, 'page', 'Must be at least 1.');
@@ -131,6 +132,10 @@ class PatientRemoteDataSource {
     }
 
     final normalizedSearch = search?.trim();
+    if (exactId != null && (exactId <= 0 || exactId > 2147483647 ||
+        (normalizedSearch != null && normalizedSearch.isNotEmpty))) {
+      throw ArgumentError.value(exactId, 'exactId');
+    }
     if (normalizedSearch != null && normalizedSearch.length > 255) {
       throw ArgumentError.value(
         search,
@@ -143,6 +148,7 @@ class PatientRemoteDataSource {
       'page': '$page',
       'per_page': '$perPage',
       'active_only': '$activeOnly',
+      if (exactId != null) 'exact_id': '$exactId',
       if (normalizedSearch != null && normalizedSearch.isNotEmpty)
         'search': normalizedSearch,
     };
@@ -162,7 +168,8 @@ class PatientRemoteDataSource {
       validate: (result, clinicId) {
         if (result.page != page ||
             result.perPage != perPage ||
-            result.items.any((patient) => patient.clinicId != clinicId)) {
+            result.items.any((patient) => patient.clinicId != clinicId) ||
+            (exactId != null && (result.total > 1 || result.items.any((patient) => patient.id != exactId)))) {
           throw const PatientReadScopeViolationException();
         }
       },

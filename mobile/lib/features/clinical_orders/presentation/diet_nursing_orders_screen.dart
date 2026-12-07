@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:clinic_system_pro/features/nursing/presentation/clinical_resource_picker.dart';
+
 import 'package:clinic_system_pro/features/clinical_orders/data/clinical_orders_remote_data_source.dart';
 import 'package:clinic_system_pro/features/clinical_orders/data/diet_nursing_remote_data_source.dart';
 import 'package:clinic_system_pro/features/clinical_orders/data/models/diet_nursing_order.dart';
@@ -415,6 +417,21 @@ class _DietNursingOrdersScreenState extends State<DietNursingOrdersScreen> {
     }
   }
 
+  Future<void> _pickAssignedNurse() async {
+    if (!_canWrite || _diet) return;
+    final source = widget.unifiedSource;
+    final guard = source.sessionNavigationGuard;
+    final revision = guard.revision;
+    final generation = _generation;
+    final admission = _admission;
+    final id = await ClinicalResourcePicker(apiClient: source.apiClient,
+      loadSession: source.loadSession, guard: guard).staff(context, role: 'nurse');
+    if (!mounted || id == null || !identical(source, widget.unifiedSource) ||
+        generation != _generation || guard.revision != revision || !_canWrite ||
+        !identical(admission, _admission)) { return; }
+    setState(() => _assignedStaff.text = '$id');
+  }
+
   @override
   Widget build(BuildContext context) {
     final categories =
@@ -526,8 +543,10 @@ class _DietNursingOrdersScreenState extends State<DietNursingOrdersScreen> {
                       controller: _assignedStaff,
                       enabled: _canWrite,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Assigned nurse staff ID (optional)',
+                        suffixIcon: IconButton(tooltip: 'Find assigned nurse', icon: const Icon(Icons.search),
+                          onPressed: _canWrite ? _pickAssignedNurse : null),
                       ),
                     ),
                   ],

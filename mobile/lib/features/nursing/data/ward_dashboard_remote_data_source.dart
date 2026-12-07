@@ -107,23 +107,37 @@ class WardDashboardRemoteDataSource {
     int page = 1,
     int perPage = 20,
     WardKind? type,
+    String? search,
+    int? exactId,
   }) {
     _page(page, perPage);
+    if (exactId != null && (exactId <= 0 || exactId > 2147483647)) {
+      throw ArgumentError.value(exactId, 'exactId');
+    }
+    if (search != null && (search.length > 150 || (exactId != null && search.trim().isNotEmpty))) {
+      throw ArgumentError.value(search, 'search');
+    }
     final path = Uri(
       path: 'api/v1/wards',
       queryParameters: <String, String>{
         'page': '$page',
         'per_page': '$perPage',
+        if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
+        if (exactId != null) 'exact_id': '$exactId',
         if (type != null) 'ward_type': type.name,
       },
     ).toString();
     return _get(path, (json, clinicId) {
-      return WardPage<WardRecord>.fromJson(
+      final result = WardPage<WardRecord>.fromJson(
         json,
         requestedPage: page,
         requestedPerPage: perPage,
         parseRow: (row) => WardRecord.fromJson(row, expectedClinicId: clinicId),
       );
+      if ((exactId != null && (result.total > 1 || result.items.any((row) => row.id != exactId)))) {
+        throw const FormatException('Selection response mismatch.');
+      }
+      return result;
     });
   }
 
@@ -132,24 +146,38 @@ class WardDashboardRemoteDataSource {
     int page = 1,
     int perPage = 30,
     WardBedStatus? status,
+    String? search,
+    int? exactId,
   }) {
     _id(wardId, 'wardId');
     _page(page, perPage);
+    if (exactId != null && (exactId <= 0 || exactId > 2147483647)) {
+      throw ArgumentError.value(exactId, 'exactId');
+    }
+    if (search != null && (search.length > 150 || (exactId != null && search.trim().isNotEmpty))) {
+      throw ArgumentError.value(search, 'search');
+    }
     final path = Uri(
       path: 'api/v1/wards/$wardId/beds',
       queryParameters: <String, String>{
         'page': '$page',
         'per_page': '$perPage',
+        if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
+        if (exactId != null) 'exact_id': '$exactId',
         if (status != null) 'status': status.name,
       },
     ).toString();
     return _get(path, (json, _) {
-      return WardPage<WardBedRecord>.fromJson(
+      final result = WardPage<WardBedRecord>.fromJson(
         json,
         requestedPage: page,
         requestedPerPage: perPage,
         parseRow: (row) => WardBedRecord.fromJson(row, expectedWardId: wardId),
       );
+      if ((exactId != null && (result.total > 1 || result.items.any((row) => row.id != exactId))) || (status != null && result.items.any((row) => row.status != status))) {
+        throw const FormatException('Selection response mismatch.');
+      }
+      return result;
     });
   }
 

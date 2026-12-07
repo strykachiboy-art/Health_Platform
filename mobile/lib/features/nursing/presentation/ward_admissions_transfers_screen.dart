@@ -224,6 +224,7 @@ class _WardAdmissionsTransfersScreenState
         generation != _generation || _busy || source.writeAttempted) {
       return;
     }
+    if (_patient.text != '$id') { _bed.clear(); }
     _patient.text = '$id';
     _invalidateReview();
   }
@@ -277,7 +278,7 @@ class _WardAdmissionsTransfersScreenState
                   enabled: !terminal && !_busy,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(labelText: 'Patient ID'),
-                  onChanged: (_) => _invalidateReview(),
+                  onChanged: (_) { _bed.clear(); _invalidateReview(); },
                 ),
                 OutlinedButton.icon(
                   key: const ValueKey('win07-pick-patient'),
