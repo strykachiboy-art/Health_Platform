@@ -898,11 +898,34 @@ def get_ward(
     )
 
 
+def _selection_filter(model, column, search, exact_id):
+    """Literal, bounded directory search; existing clinic/parent scope is retained."""
+    import unicodedata
+
+    if search is not None:
+        if (not isinstance(search, str) or len(search) > 150
+                or any(unicodedata.category(c).startswith('C') for c in search)):
+            raise ValidationError("Invalid selection search")
+        search = search.strip()
+    if exact_id is not None:
+        if type(exact_id) is not int or not 1 <= exact_id <= 2147483647:
+            raise ValidationError("Invalid exact selection ID")
+        if search:
+            raise ValidationError("Choose search or exact ID, not both")
+        return model.id == exact_id
+    if search:
+        return func.lower(column).contains(search.lower(), autoescape=True)
+    return None
+
+
 def list_wards(
     clinic_id: int,
     ward_type: WardType | str | None = None,
     page: int = DEFAULT_PAGE,
     per_page: int = DEFAULT_PER_PAGE,
+    *,
+    search: str | None = None,
+    exact_id: int | None = None,
 ) -> dict:
     clinic_id = _validate_clinic_id(
         clinic_id
@@ -935,6 +958,11 @@ def list_wards(
         count_statement = count_statement.where(
             Ward.ward_type == ward_type
         )
+
+    selection_filter = _selection_filter(Ward, Ward.name, search, exact_id)
+    if selection_filter is not None:
+        statement = statement.where(selection_filter)
+        count_statement = count_statement.where(selection_filter)
 
     statement = statement.order_by(
         Ward.name.asc(),
@@ -1294,6 +1322,9 @@ def list_beds(
     status: BedStatus | str | None = None,
     page: int = DEFAULT_PAGE,
     per_page: int = DEFAULT_PER_PAGE,
+    *,
+    search: str | None = None,
+    exact_id: int | None = None,
 ) -> dict:
     clinic_id = _validate_clinic_id(
         clinic_id
@@ -1331,6 +1362,11 @@ def list_beds(
         count_statement = count_statement.where(
             Bed.status == status
         )
+
+    selection_filter = _selection_filter(Bed, Bed.bed_number, search, exact_id)
+    if selection_filter is not None:
+        statement = statement.where(selection_filter)
+        count_statement = count_statement.where(selection_filter)
 
     statement = statement.order_by(
         Bed.bed_number.asc(),
@@ -2074,6 +2110,9 @@ def list_admissions_for_patient(
     clinic_id: int,
     page: int = DEFAULT_PAGE,
     per_page: int = DEFAULT_PER_PAGE,
+    *,
+    exact_id: int | None = None,
+    status: AdmissionStatus | None = None,
 ) -> dict:
     clinic_id = _validate_clinic_id(
         clinic_id
@@ -2132,6 +2171,19 @@ def list_admissions_for_patient(
             Ward.clinic_id == clinic_id,
         )
     )
+
+    if exact_id is not None:
+        if type(exact_id) is not int or not 1 <= exact_id <= 2147483647:
+            raise ValidationError("Invalid exact admission ID")
+        statement = statement.where(Admission.id == exact_id)
+        count_statement = count_statement.where(Admission.id == exact_id)
+    if status is not None:
+        try:
+            status = AdmissionStatus(status)
+        except (TypeError, ValueError) as exc:
+            raise ValidationError("Invalid admission status") from exc
+        statement = statement.where(Admission.status == status)
+        count_statement = count_statement.where(Admission.status == status)
 
     return _paginate(
         statement,

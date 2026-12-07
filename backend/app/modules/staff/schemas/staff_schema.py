@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.core.enums.role_enums import Role as SelectionRole
 from datetime import date
 from decimal import Decimal
 from typing import Optional
@@ -155,6 +156,8 @@ class StaffStatusUpdateSchema(BaseModel):
 
 class StaffListQuerySchema(PaginationSchema):
     status: Optional[StaffStatus] = None
+    exact_id: Optional[int] = Field(default=None, ge=1, le=2147483647)
+    eligible_role: Optional[SelectionRole] = None
 
     search: Optional[str] = Field(
         default=None,

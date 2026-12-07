@@ -528,6 +528,8 @@ def list_patients(
     search: Optional[str] = None,
     page: int = DEFAULT_PAGE,
     per_page: int = DEFAULT_PER_PAGE,
+    *,
+    exact_id: int | None = None,
 ):
     page, per_page = _validate_pagination(
         page,
@@ -560,21 +562,23 @@ def list_patients(
             Patient.is_active.is_(True)
         )
 
+    if exact_id is not None:
+        if type(exact_id) is not int or not 1 <= exact_id <= 2147483647:
+            raise ValidationError("Invalid exact patient ID")
+        if search and search.strip():
+            raise ValidationError("Choose search or exact ID, not both")
+        statement = statement.where(Patient.id == exact_id)
+
     if search is not None:
-        search_term = search.strip()
-
+        search_term = search.strip().lower()
         if search_term:
-            pattern = f"%{search_term}%"
-
-            statement = statement.where(
-                or_(
-                    Patient.first_name.ilike(pattern),
-                    Patient.last_name.ilike(pattern),
-                    Patient.patient_number.ilike(pattern),
-                    Patient.phone.ilike(pattern),
-                    Patient.email.ilike(pattern),
-                )
-            )
+            statement = statement.where(or_(*[
+                func.lower(column).contains(search_term, autoescape=True)
+                for column in (Patient.first_name, Patient.last_name,
+                               Patient.first_name + ' ' + Patient.last_name,
+                               Patient.last_name + ' ' + Patient.first_name,
+                               Patient.patient_number, Patient.phone, Patient.email)
+            ]))
 
     statement = statement.order_by(
         Patient.last_name.asc(),

@@ -207,6 +207,9 @@ class AdmissionTransferSchema(BaseModel):
 class AdmissionListQuerySchema(
     PaginationSchema
 ):
+    exact_id: int | None = Field(default=None, ge=1, le=2147483647)
+    status: AdmissionStatus | None = None
+
     model_config = ConfigDict(
         extra="forbid",
     )

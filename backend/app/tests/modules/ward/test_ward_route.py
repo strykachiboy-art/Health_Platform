@@ -3661,3 +3661,97 @@ def test_admission_response_contains_expected_fields(
     assert "reason" in body
     assert "admitted_at" in body
     assert "discharged_at" in body
+
+
+# SELECT01: directory-wide ward and bed selection (existing scoped reads).
+def _select01_bound_headers(app, user):
+    # Explicit synthetic grants for this test actor only; real issuer and JWT checks.
+    from app.extensions import db
+    from app.modules.clinic.models.clinic_model import Clinic
+    from app.modules.clinic.models.organization_model import TenantMembership, ClinicMembership
+    from app.core.auth.user.services.user_service import issue_auth_tokens
+    assert user.is_active and user.clinic_id is not None and user.role != Role.SUPER_ADMIN
+    clinic = db.session.get(Clinic, user.clinic_id)
+    assert clinic is not None and clinic.organization_id is not None
+    tenant = db.session.execute(db.select(TenantMembership).where(
+        TenantMembership.user_id == user.id,
+        TenantMembership.organization_id == clinic.organization_id,
+    )).scalar_one_or_none()
+    if tenant is None:
+        tenant = TenantMembership(user_id=user.id, organization_id=clinic.organization_id,
+                                  role='member', is_active=True, status='active')
+        db.session.add(tenant)
+        db.session.flush()
+    assert tenant.is_active and tenant.status == 'active'
+    grant = db.session.execute(db.select(ClinicMembership).where(
+        ClinicMembership.user_id == user.id, ClinicMembership.clinic_id == clinic.id,
+    )).scalar_one_or_none()
+    if grant is None:
+        grant = ClinicMembership(user_id=user.id, organization_id=clinic.organization_id,
+                                clinic_id=clinic.id, role=user.role.value, is_active=True)
+        db.session.add(grant)
+        db.session.flush()
+    assert grant.is_active and grant.revoked_at is None and grant.role == user.role.value
+    assert grant.organization_id == clinic.organization_id
+    with app.test_request_context():
+        pair = issue_auth_tokens(user, clinic_context_id=clinic.id)
+    return {'Authorization': 'Bearer ' + pair['access_token']}
+
+
+
+def test_select01_ward_search_filters_before_pagination(client, clinic, user, app):
+    _create_ward(clinic, name="Alpha")
+    selected = _create_ward(clinic, name="Zulu Medical")
+    response = client.get("/api/v1/wards", query_string={"search": "MEDICAL", "per_page": 1},
+                          headers=_select01_bound_headers(app, user))
+    assert response.status_code == 200
+    assert response.json["total"] == 1
+    assert [row["id"] for row in response.json["items"]] == [selected.id]
+
+
+def test_select01_ward_exact_id_is_clinic_scoped(client, clinic, make_clinic, make_user, app):
+    local = _create_ward(clinic, name="Local")
+    foreign = _create_ward(make_clinic(), name="Foreign")
+    headers = _select01_bound_headers(app, make_user(clinic, role=Role.ADMIN))
+    for record, expected in [(local, [local.id]), (foreign, [])]:
+        response = client.get("/api/v1/wards", query_string={"exact_id": record.id}, headers=headers)
+        assert response.status_code == 200
+        assert [row["id"] for row in response.json["items"]] == expected
+        assert response.json["total"] == len(expected)
+
+
+def test_select01_bed_search_respects_status_and_ward(client, clinic, user, app):
+    ward = _create_ward(clinic, name="Local ward", capacity=3)
+    other = _create_ward(clinic, name="Other ward", capacity=1)
+    ward_service.add_bed(ward.id, "A-001", clinic.id)
+    chosen = ward_service.add_bed(ward.id, "Z-001", clinic.id)
+    blocked = ward_service.add_bed(ward.id, "Z-002", clinic.id)
+    foreign = ward_service.add_bed(other.id, "Z-003", clinic.id)
+    ward_service.set_bed_maintenance(blocked.id, True, clinic.id)
+    headers = _select01_bound_headers(app, user)
+    path = f"/api/v1/wards/{ward.id}/beds"
+    response = client.get(path, query_string={"search": "z-", "status": BedStatus.AVAILABLE.value, "per_page": 1}, headers=headers)
+    assert response.status_code == 200
+    assert response.json["total"] == 1
+    assert [row["id"] for row in response.json["items"]] == [chosen.id]
+    for record, expected in [(chosen, [chosen.id]), (foreign, [])]:
+        response = client.get(path, query_string={"exact_id": record.id}, headers=headers)
+        assert response.status_code == 200
+        assert [row["id"] for row in response.json["items"]] == expected
+
+
+def test_select01_search_treats_sql_wildcards_as_literals(client, clinic, user, app):
+    literal = _create_ward(clinic, name="Ward 100%")
+    _create_ward(clinic, name="Ward 1000")
+    response = client.get("/api/v1/wards", query_string={"search": "%"}, headers=_select01_bound_headers(app, user))
+    assert response.status_code == 200
+    assert [row["id"] for row in response.json["items"]] == [literal.id]
+
+
+@pytest.mark.parametrize("query", [{"exact_id": 0}, {"exact_id": 2147483648}, {"search": "x" * 151}])
+def test_select01_rejects_invalid_selector_query(client, user, app, query):
+    headers = _select01_bound_headers(app, user)
+    baseline = client.get("/api/v1/wards", headers=headers)
+    assert baseline.status_code == 200, baseline.get_json()
+    response = client.get("/api/v1/wards", query_string=query, headers=headers)
+    assert response.status_code == 422

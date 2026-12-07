@@ -1256,6 +1256,8 @@ def get_consultations_for_patient(
     consultation_type: ConsultationType | None = None,
     page: int = DEFAULT_PAGE,
     per_page: int = DEFAULT_PER_PAGE,
+    exact_id: int | None = None,
+    status: ConsultationStatus | None = None,
 ) -> tuple[list[Consultation], dict]:
     if patient_id <= 0:
         raise ValidationError(
@@ -1292,6 +1294,17 @@ def get_consultations_for_patient(
             Consultation.consultation_type
             == consultation_type
         )
+
+    if exact_id is not None:
+        if type(exact_id) is not int or not 1 <= exact_id <= 2147483647:
+            raise ValidationError("Invalid exact consultation ID")
+        statement = statement.where(Consultation.id == exact_id)
+    if status is not None:
+        try:
+            status = ConsultationStatus(status)
+        except (TypeError, ValueError) as exc:
+            raise ValidationError("Invalid consultation status") from exc
+        statement = statement.where(Consultation.status == status)
 
     statement = statement.order_by(
         Consultation.started_at.desc(),

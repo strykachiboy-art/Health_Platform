@@ -418,6 +418,7 @@ def list_patients_route():
             search=query.search,
             page=query.page,
             per_page=query.per_page,
+            **({"exact_id": query.exact_id} if query.exact_id is not None else {}),
         )
 
         return jsonify(

@@ -3,6 +3,7 @@ from __future__ import annotations
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity
 
+from app.core.utils.record_selection import SelectionWindow
 from app.extensions import db
 from app.modules.clinical_records.schemas.clinical_record_schema import (
     ClinicalRecordAmendmentResponseSchema,
@@ -209,16 +210,21 @@ def create_care_plan_route(admission_id: int):
 @nursing_bp.get("/admissions/<int:admission_id>/care-plans")
 @role_required(*NURSING_VIEW_ROLES)
 def list_care_plans_route(admission_id: int):
+    selection = SelectionWindow.parse(request.args)
     items = list_care_plans(
         admission_id=admission_id,
         clinic_id=_current_clinic_id(),
+        **({"selection": selection} if selection is not None else {}),
         status=request.args.get("status"),
     )
-    return jsonify(_serialize_list(
+    metadata = {}
+    if selection is not None:
+        items, metadata = selection.split(items)
+    return jsonify({**_serialize_list(
         NursingCarePlanListResponseSchema,
         NursingCarePlanResponseSchema,
         items,
-    )), 200
+    ), **metadata}), 200
 
 
 @nursing_bp.get("/care-plans/<int:care_plan_id>")
@@ -342,15 +348,20 @@ def create_care_task_route(care_plan_id: int):
 @nursing_bp.get("/admissions/<int:admission_id>/tasks")
 @role_required(*NURSING_VIEW_ROLES)
 def list_care_tasks_route(admission_id: int):
+    selection = SelectionWindow.parse(request.args)
     items = list_care_tasks(
         admission_id=admission_id,
         clinic_id=_current_clinic_id(),
+        **({"selection": selection} if selection is not None else {}),
     )
-    return jsonify(_serialize_list(
+    metadata = {}
+    if selection is not None:
+        items, metadata = selection.split(items)
+    return jsonify({**_serialize_list(
         NursingCareTaskListResponseSchema,
         NursingCareTaskResponseSchema,
         items,
-    )), 200
+    ), **metadata}), 200
 
 
 @nursing_bp.get("/tasks/<int:task_id>")
@@ -450,15 +461,20 @@ def create_nursing_note_route(admission_id: int):
 @nursing_bp.get("/admissions/<int:admission_id>/notes")
 @role_required(*NURSING_VIEW_ROLES)
 def list_nursing_notes_route(admission_id: int):
+    selection = SelectionWindow.parse(request.args)
     items = list_nursing_notes(
         admission_id=admission_id,
         clinic_id=_current_clinic_id(),
+        **({"selection": selection} if selection is not None else {}),
     )
-    return jsonify(_serialize_list(
+    metadata = {}
+    if selection is not None:
+        items, metadata = selection.split(items)
+    return jsonify({**_serialize_list(
         NursingNoteListResponseSchema,
         NursingNoteResponseSchema,
         items,
-    )), 200
+    ), **metadata}), 200
 
 
 @nursing_bp.get("/notes/<int:note_id>")
@@ -562,15 +578,20 @@ def create_handoff_route(admission_id: int):
 @nursing_bp.get("/admissions/<int:admission_id>/handoffs")
 @role_required(*NURSING_VIEW_ROLES)
 def list_handoffs_route(admission_id: int):
+    selection = SelectionWindow.parse(request.args)
     items = list_handoffs(
         admission_id=admission_id,
         clinic_id=_current_clinic_id(),
+        **({"selection": selection} if selection is not None else {}),
     )
-    return jsonify(_serialize_list(
+    metadata = {}
+    if selection is not None:
+        items, metadata = selection.split(items)
+    return jsonify({**_serialize_list(
         NursingHandoffListResponseSchema,
         NursingHandoffResponseSchema,
         items,
-    )), 200
+    ), **metadata}), 200
 
 
 @nursing_bp.get("/handoffs/<int:handoff_id>")

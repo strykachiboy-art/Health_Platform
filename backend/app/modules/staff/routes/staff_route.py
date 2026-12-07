@@ -643,6 +643,8 @@ def list_staff_route():
             search=payload.search,
             page=payload.page,
             per_page=payload.per_page,
+            **({"exact_id": payload.exact_id} if payload.exact_id is not None else {}),
+            **({"eligible_role": payload.eligible_role} if payload.eligible_role is not None else {}),
         )
 
         return (

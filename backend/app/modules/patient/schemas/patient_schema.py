@@ -45,6 +45,7 @@ class PatientPaginationSchema(BaseModel):
 
 class PatientListQuerySchema(PatientPaginationSchema):
     active_only: bool = False
+    exact_id: Optional[int] = Field(default=None, ge=1, le=2147483647)
 
     search: Optional[str] = Field(
         default=None,

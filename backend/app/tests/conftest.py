@@ -695,8 +695,14 @@ _UR03_R02H_BOUND_CASES = {'/tests/core/emergency_access/test_gate15_new_resource
  '/tests/e2e/test_ward_ambulance_e2e.py': ['test_ward_ambulance_e2e']}
 
 
+# SELECT01 B1 R04: exact historical test identities; genuine existing GAP-B grants only.
+_SELECT01_B1_R04_BOUND_CASES = {'/tests/modules/ward/test_ward_route.py': ['test_list_wards_route_success', 'test_list_wards_route_filters_by_type', 'test_list_wards_route_rejects_invalid_type', 'test_list_wards_route_supports_pagination', 'test_list_beds_route_success', 'test_list_beds_route_filters_status', 'test_list_beds_route_supports_pagination', 'test_list_beds_route_rejects_invalid_status', 'test_list_beds_route_missing_ward', 'test_list_reservations_route_success', 'test_list_reservations_route_filters_status', 'test_list_reservations_route_filters_patient', 'test_list_reservations_route_filters_bed', 'test_list_reservations_route_supports_pagination', 'test_list_reservations_route_rejects_invalid_status', 'test_list_patient_admissions_route_success', 'test_list_patient_admissions_route_supports_pagination', 'test_list_reservations_uses_authenticated_clinic', 'test_list_wards_uses_authenticated_clinic'], '/tests/modules/staff/test_staff_route.py': ['test_list_staff_success', 'test_list_staff_forwards_pagination', 'test_list_staff_forwards_status', 'test_list_staff_forwards_search', 'test_list_leave_requests_admin_can_filter_by_staff', 'test_list_leave_requests_forwards_pagination', 'test_list_leave_requests_non_admin_is_forced_to_own_staff', 'test_list_excuses_admin_forwards_filters', 'test_list_excuses_forwards_pagination', 'test_list_excuses_non_admin_is_forced_to_own_staff', 'test_list_my_excuses_success', 'test_list_my_excuses_forwards_pagination', 'test_staff_list_allows_view_roles[doctor]', 'test_staff_list_allows_view_roles[nurse]', 'test_staff_list_allows_view_roles[pharmacist]', 'test_staff_list_allows_view_roles[lab_technician]', 'test_staff_list_allows_view_roles[receptionist]', 'test_staff_list_allows_view_roles[paramedic]', 'test_staff_list_allows_view_roles[emt]', 'test_staff_list_allows_view_roles[driver]', 'test_staff_list_allows_view_roles[ambulance_dispatcher]', 'test_staff_list_allows_view_roles[ambulance_coordinator]', 'test_staff_list_allows_view_roles[accountant]', 'test_staff_list_allows_view_roles[other]']}
+
+
 def _gapb_legacy_auth_target(request):
     path = str(request.node.path).replace('\\', '/')
+    if any(path.endswith(tail) and request.node.name in names for tail, names in _SELECT01_B1_R04_BOUND_CASES.items()):
+        return True
     if any(path.endswith(tail) and request.node.name in names
            for tail, names in (*_UR03_R02_BOUND_CASES.items(), *_UR03_R02C_BOUND_CASES.items(), *_UR03_R02D_BOUND_CASES.items(), *_UR03_R02E_BOUND_CASES.items(), *_UR03_R02H_BOUND_CASES.items())):
         return True

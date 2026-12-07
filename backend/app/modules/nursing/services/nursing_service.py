@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import and_, or_, select
 
+from app.core.utils.record_selection import SelectionWindow
 from app.extensions import db
 
 from app.core.audit.services.audit_service import create_audit_log
@@ -915,6 +916,7 @@ def list_care_plans(
     admission_id: int,
     clinic_id: int,
     status=None,
+    selection: SelectionWindow | None = None,
 ) -> list[NursingCarePlan]:
     admission = _get_admission(
         admission_id,
@@ -947,6 +949,9 @@ def list_care_plans(
                 status
             )
         )
+
+    if selection is not None:
+        statement = selection.apply(statement, NursingCarePlan, NursingCarePlanStatus, string_status=False)
 
     return list(
         db.session.execute(
@@ -1396,6 +1401,7 @@ def list_care_tasks(
     *,
     admission_id: int,
     clinic_id: int,
+    selection: SelectionWindow | None = None,
 ) -> list[NursingCareTask]:
     admission = _get_admission(
         admission_id,
@@ -1403,8 +1409,7 @@ def list_care_tasks(
         require_active=False,
     )
 
-    return list(
-        db.session.execute(
+    statement = (
             select(
                 NursingCareTask
             )
@@ -1420,8 +1425,10 @@ def list_care_tasks(
                 NursingCareTask.due_at.asc(),
                 NursingCareTask.id.asc(),
             )
-        ).scalars().all()
     )
+    if selection is not None:
+        statement = selection.apply(statement, NursingCareTask, NursingCareTaskStatus, string_status=False)
+    return list(db.session.execute(statement).scalars().all())
 
 
 @transactional
@@ -1749,6 +1756,7 @@ def list_nursing_notes(
     *,
     admission_id: int,
     clinic_id: int,
+    selection: SelectionWindow | None = None,
 ) -> list[NursingNote]:
     admission = _get_admission(
         admission_id,
@@ -1756,8 +1764,7 @@ def list_nursing_notes(
         require_active=False,
     )
 
-    return list(
-        db.session.execute(
+    statement = (
             select(
                 NursingNote
             )
@@ -1773,8 +1780,10 @@ def list_nursing_notes(
                 NursingNote.observed_at.desc(),
                 NursingNote.id.desc(),
             )
-        ).scalars().all()
     )
+    if selection is not None:
+        statement = selection.apply(statement, NursingNote, NursingNoteStatus, string_status=False)
+    return list(db.session.execute(statement).scalars().all())
 
 
 @transactional
@@ -2125,6 +2134,7 @@ def list_handoffs(
     *,
     admission_id: int,
     clinic_id: int,
+    selection: SelectionWindow | None = None,
 ) -> list[NursingHandoff]:
     admission = _get_admission(
         admission_id,
@@ -2132,8 +2142,7 @@ def list_handoffs(
         require_active=False,
     )
 
-    return list(
-        db.session.execute(
+    statement = (
             select(
                 NursingHandoff
             )
@@ -2149,8 +2158,10 @@ def list_handoffs(
                 NursingHandoff.shift_end_at.desc(),
                 NursingHandoff.id.desc(),
             )
-        ).scalars().all()
     )
+    if selection is not None:
+        statement = selection.apply(statement, NursingHandoff, NursingHandoffStatus, string_status=False)
+    return list(db.session.execute(statement).scalars().all())
 
 
 def _enum_value(value):

@@ -304,6 +304,9 @@ def list_staff(
     search: str | None = None,
     page: int = DEFAULT_PAGE,
     per_page: int = DEFAULT_PER_PAGE,
+    *,
+    exact_id: int | None = None,
+    eligible_role: Role | None = None,
 ) -> dict:
     clinic_id = _validate_positive_id(
         clinic_id,
@@ -350,6 +353,23 @@ def list_staff(
             Staff.status == status,
         )
 
+    if exact_id is not None:
+        if type(exact_id) is not int or not 1 <= exact_id <= 2147483647:
+            raise ValidationError("Invalid exact staff ID")
+        if search and search.strip():
+            raise ValidationError("Choose search or exact ID, not both")
+        statement = statement.where(Staff.id == exact_id)
+        count_statement = count_statement.where(Staff.id == exact_id)
+
+    if eligible_role is not None:
+        if not isinstance(eligible_role, Role):
+            raise ValidationError("Invalid eligible staff role")
+        criteria = and_(Staff.status == StaffStatus.ACTIVE,
+                        User.is_active.is_(True), User.clinic_id == clinic_id,
+                        User.role == eligible_role)
+        statement = statement.join(User, Staff.user_id == User.id).where(criteria)
+        count_statement = count_statement.select_from(Staff).join(User, Staff.user_id == User.id).where(criteria)
+
     if search is not None:
         if not isinstance(search, str):
             raise ValidationError(
@@ -359,12 +379,12 @@ def list_staff(
         search_value = search.strip()
 
         if search_value:
-            like = f"%{search_value}%"
-
-            search_filter = or_(
-                Staff.first_name.ilike(like),
-                Staff.last_name.ilike(like),
-            )
+            search_filter = or_(*[
+                func.lower(column).contains(search_value.lower(), autoescape=True)
+                for column in (Staff.first_name, Staff.last_name,
+                               Staff.first_name + ' ' + Staff.last_name,
+                               Staff.last_name + ' ' + Staff.first_name)
+            ])
 
             statement = statement.where(
                 search_filter

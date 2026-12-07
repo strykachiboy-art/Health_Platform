@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
+from app.core.utils.record_selection import SelectionWindow
+from app.core.enums.clinical_order_enums import ClinicalOrderLifecycleStatus
 from app.extensions import db
 from app.core.audit.services.audit_service import create_audit_log
 from app.core.enums.audit_enums import AuditAction
@@ -526,6 +528,7 @@ def list_imaging_orders(
     *,
     admission_id: int,
     clinic_id: int,
+    selection: SelectionWindow | None = None,
 ) -> list[ImagingOrder]:
     admission = _get_admission(
         admission_id,
@@ -533,8 +536,7 @@ def list_imaging_orders(
         require_active=False,
     )
 
-    return list(
-        db.session.execute(
+    statement = (
             select(ImagingOrder)
             .where(
                 ImagingOrder.clinic_id
@@ -548,8 +550,10 @@ def list_imaging_orders(
                 ImagingOrder.ordered_at.desc(),
                 ImagingOrder.id.desc(),
             )
-        ).scalars().all()
     )
+    if selection is not None:
+        statement = selection.apply(statement, ImagingOrder, ClinicalOrderLifecycleStatus, string_status=True)
+    return list(db.session.execute(statement).scalars().all())
 
 
 @transactional

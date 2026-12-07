@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
+from app.core.utils.record_selection import SelectionWindow
+from app.core.enums.clinical_order_enums import ClinicalOrderLifecycleStatus
 from app.extensions import db
 from app.core.audit.services.audit_service import create_audit_log
 from app.core.enums.audit_enums import AuditAction
@@ -422,14 +424,14 @@ def list_diet_orders(
     *,
     admission_id: int,
     clinic_id: int,
+    selection: SelectionWindow | None = None,
 ) -> list[DietOrder]:
     admission = _get_admission(
         admission_id,
         clinic_id,
         require_active=False,
     )
-    return list(
-        db.session.execute(
+    statement = (
             select(DietOrder)
             .where(
                 DietOrder.clinic_id == clinic_id,
@@ -440,8 +442,10 @@ def list_diet_orders(
                 DietOrder.ordered_at.desc(),
                 DietOrder.id.desc(),
             )
-        ).scalars().all()
     )
+    if selection is not None:
+        statement = selection.apply(statement, DietOrder, ClinicalOrderLifecycleStatus, string_status=True)
+    return list(db.session.execute(statement).scalars().all())
 
 
 @transactional

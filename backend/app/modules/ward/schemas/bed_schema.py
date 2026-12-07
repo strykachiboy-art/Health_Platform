@@ -101,6 +101,9 @@ class BedListQuerySchema(PaginationSchema):
         default=None,
     )
 
+    search: str | None = Field(default=None, max_length=150)
+    exact_id: int | None = Field(default=None, ge=1, le=2147483647)
+
     model_config = ConfigDict(
         extra="forbid",
     )

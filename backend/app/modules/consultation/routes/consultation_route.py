@@ -811,12 +811,23 @@ def patient_consultations(patient_id: int):
     if error is not None:
         return error
 
+    exact_id = _parse_positive_int("exact_id", maximum=2147483647)
+    if exact_id is not None and not isinstance(exact_id, int):
+        return exact_id
+    if len(request.args.getlist("exact_id")) > 1:
+        return jsonify({"success": False, "error": "Invalid exact_id"}), 422
+    status = _query_status()
+    if isinstance(status, tuple):
+        return status
+
     consultations, pagination = get_consultations_for_patient(
         patient_id=patient_id,
         clinic_id=clinic_id,
         consultation_type=consultation_type,
         page=page,
         per_page=per_page,
+        **({"exact_id": exact_id} if exact_id is not None else {}),
+        **({"status": status} if status is not None else {}),
     )
 
     return _paginated_response(

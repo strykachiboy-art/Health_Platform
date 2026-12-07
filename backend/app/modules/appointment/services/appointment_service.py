@@ -969,6 +969,9 @@ def get_appointments_for_patient(
     clinic_id=None,
     page: int = DEFAULT_PAGE,
     per_page: int = DEFAULT_PER_PAGE,
+    *,
+    exact_id=None,
+    status=None,
 ):
     _validate_positive_id(
         patient_id,
@@ -1004,6 +1007,17 @@ def get_appointments_for_patient(
         query = query.filter(
             Appointment.clinic_id == clinic_id,
         )
+
+    if exact_id is not None:
+        if type(exact_id) is not int or not 1 <= exact_id <= 2147483647:
+            raise ValidationError("Invalid exact appointment ID")
+        query = query.filter(Appointment.id == exact_id)
+    if status is not None:
+        try:
+            status = AppointmentStatus(status)
+        except (TypeError, ValueError) as exc:
+            raise ValidationError("Invalid appointment status") from exc
+        query = query.filter(Appointment.status == status)
 
     return (
         query

@@ -329,6 +329,8 @@ def list_wards_route():
         ward_type=payload.ward_type,
         page=payload.page,
         per_page=payload.per_page,
+        **({"search": payload.search} if payload.search is not None else {}),
+        **({"exact_id": payload.exact_id} if payload.exact_id is not None else {}),
     )
 
     return jsonify(
@@ -438,6 +440,8 @@ def list_beds_route(ward_id: int):
         status=payload.status,
         page=payload.page,
         per_page=payload.per_page,
+        **({"search": payload.search} if payload.search is not None else {}),
+        **({"exact_id": payload.exact_id} if payload.exact_id is not None else {}),
     )
 
     return jsonify(
@@ -826,6 +830,8 @@ def list_patient_admissions_route(
         clinic_id=clinic_id,
         page=payload.page,
         per_page=payload.per_page,
+        **({"exact_id": payload.exact_id} if payload.exact_id is not None else {}),
+        **({"status": payload.status} if payload.status is not None else {}),
     )
 
     return jsonify(

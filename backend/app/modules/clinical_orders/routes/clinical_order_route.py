@@ -4,6 +4,7 @@ from __future__ import annotations
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity
 
+from app.core.utils.record_selection import SelectionWindow
 from app.extensions import db
 from app.core.auth.user.models.user_model import User
 from app.core.enums.role_enums import Role
@@ -338,11 +339,16 @@ def list_imaging_orders_route():
             "must be a positive integer"
         )
 
+    selection = SelectionWindow.parse(request.args)
     items = list_imaging_orders(
         admission_id=admission_id,
         clinic_id=_clinic_id(),
+        **({"selection": selection} if selection is not None else {}),
     )
 
+    metadata = {}
+    if selection is not None:
+        items, metadata = selection.split(items)
     payload = {
         "items": [
             _serialize(
@@ -354,11 +360,11 @@ def list_imaging_orders_route():
         "total": len(items),
     }
 
-    return jsonify(
+    return jsonify({**(
         ImagingOrderListResponseSchema
         .model_validate(payload)
         .model_dump(mode="json")
-    ), 200
+    ), **metadata}), 200
 
 
 @clinical_order_bp.post(
@@ -482,10 +488,15 @@ def list_procedure_orders_route():
             "admission_id query parameter must be a positive integer"
         )
 
+    selection = SelectionWindow.parse(request.args)
     items = list_procedure_orders(
         admission_id=admission_id,
         clinic_id=_clinic_id(),
+        **({"selection": selection} if selection is not None else {}),
     )
+    metadata = {}
+    if selection is not None:
+        items, metadata = selection.split(items)
     payload = {
         "items": [
             _serialize(ProcedureOrderResponseSchema, item)
@@ -493,11 +504,11 @@ def list_procedure_orders_route():
         ],
         "total": len(items),
     }
-    return jsonify(
+    return jsonify({**(
         ProcedureOrderListResponseSchema
         .model_validate(payload)
         .model_dump(mode="json")
-    ), 200
+    ), **metadata}), 200
 
 
 @clinical_order_bp.post(
@@ -606,10 +617,15 @@ def list_blood_product_orders_route():
             "admission_id query parameter must be a positive integer"
         )
 
+    selection = SelectionWindow.parse(request.args)
     items = list_blood_product_orders(
         admission_id=admission_id,
         clinic_id=_clinic_id(),
+        **({"selection": selection} if selection is not None else {}),
     )
+    metadata = {}
+    if selection is not None:
+        items, metadata = selection.split(items)
     payload = {
         "items": [
             _serialize(BloodProductOrderResponseSchema, item)
@@ -617,11 +633,11 @@ def list_blood_product_orders_route():
         ],
         "total": len(items),
     }
-    return jsonify(
+    return jsonify({**(
         BloodProductOrderListResponseSchema
         .model_validate(payload)
         .model_dump(mode="json")
-    ), 200
+    ), **metadata}), 200
 
 
 @clinical_order_bp.post(
@@ -798,10 +814,15 @@ def list_diet_orders_route():
             "admission_id query parameter must be a positive integer"
         )
 
+    selection = SelectionWindow.parse(request.args)
     items = list_diet_orders(
         admission_id=admission_id,
         clinic_id=_clinic_id(),
+        **({"selection": selection} if selection is not None else {}),
     )
+    metadata = {}
+    if selection is not None:
+        items, metadata = selection.split(items)
     payload = {
         "items": [
             _serialize(DietOrderResponseSchema, item)
@@ -809,11 +830,11 @@ def list_diet_orders_route():
         ],
         "total": len(items),
     }
-    return jsonify(
+    return jsonify({**(
         DietOrderListResponseSchema
         .model_validate(payload)
         .model_dump(mode="json")
-    ), 200
+    ), **metadata}), 200
 
 
 @clinical_order_bp.post("/diets/<int:diet_order_id>/complete")
@@ -921,11 +942,16 @@ def list_nursing_orders_route():
             "must be a positive integer"
         )
 
+    selection = SelectionWindow.parse(request.args)
     items = list_nursing_orders(
         admission_id=admission_id,
         clinic_id=_clinic_id(),
+        **({"selection": selection} if selection is not None else {}),
     )
 
+    metadata = {}
+    if selection is not None:
+        items, metadata = selection.split(items)
     payload = {
         "items": [
             _serialize(
@@ -937,11 +963,11 @@ def list_nursing_orders_route():
         "total": len(items),
     }
 
-    return jsonify(
+    return jsonify({**(
         NursingOrderListResponseSchema
         .model_validate(payload)
         .model_dump(mode="json")
-    ), 200
+    ), **metadata}), 200
 
 
 @clinical_order_bp.get(

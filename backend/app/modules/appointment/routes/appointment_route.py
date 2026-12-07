@@ -6,6 +6,7 @@ from flask_jwt_extended import get_jwt_identity
 
 from pydantic import ValidationError as PydanticValidationError
 
+from app.core.utils.record_selection import exact_id_arg
 from app.extensions import db
 from app.core.enums.appointment_enums import AppointmentStatus, AppointmentType
 from app.modules.clinic.models.clinic_model import Clinic
@@ -598,6 +599,8 @@ def patient_appointments(
             clinic_id=clinic_id,
             page=page,
             per_page=per_page,
+            **exact_id_arg(request.args),
+            **({"status": request.args.get("status")} if "status" in request.args else {}),
         )
 
         return jsonify(
