@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -35,6 +36,7 @@ class _SurgeryActionScreenState extends State<SurgeryActionScreen> {
   String? _message;
   bool _loading = true;
   bool _sending = false;
+  int _theatreSelection = 0;
   int _generation = 0;
   int? _identityRevision;
   String? _role;
@@ -273,6 +275,21 @@ class _SurgeryActionScreenState extends State<SurgeryActionScreen> {
     }
   }
 
+  Future<void> _pickTheatre() async {
+    if (_sending || _loading || _detail == null || _action != SurgeryActionKind.book) return;
+    final start = _values['starts_at']; final end = _values['ends_at'];
+    if (start == null || end == null || DateTime.tryParse(start) == null || DateTime.tryParse(end) == null ||
+        !DateTime.parse(start).isBefore(DateTime.parse(end))) {
+      setState(() => _message = 'Enter the theatre start and end timestamps first.'); return;
+    }
+    final generation = _generation; final revision = widget.guard.revision;
+    final dashboard = widget.reader.dashboardSource;
+    final choice = await SpecializedPicker(api: dashboard.apiClient, load: dashboard.loadSession, guard: widget.guard).choose(context,
+      title: 'Find theatre for requested interval', path: 'api/v1/surgery/selection/theatres', roles: const {'doctor','admin'}, extra: {'starts_at': start, 'ends_at': end});
+    if (!mounted || choice == null || generation != _generation || revision != widget.guard.revision || _sending || _action != SurgeryActionKind.book || _values['starts_at'] != start || _values['ends_at'] != end) return;
+    setState(() { _values['theatre_id'] = '${choice.id}'; _theatreSelection++; });
+  }
+
   Widget _field(SurgeryField field, SurgeryActionKind action) {
     if (field.type == SurgeryFieldType.affirmative) {
       return CheckboxListTile(
@@ -311,7 +328,7 @@ class _SurgeryActionScreenState extends State<SurgeryActionScreen> {
       );
     }
     return TextFormField(
-      key: ValueKey('surgery-field-${action.name}-${field.name}'),
+      key: ValueKey(field.name == 'theatre_id' && _theatreSelection != 0 ? 'surgery-field-${action.name}-${field.name}-$_theatreSelection' : 'surgery-field-${action.name}-${field.name}'),
       initialValue: _values[field.name] ?? '',
       enabled: !_sending,
       maxLength: field.type == SurgeryFieldType.boundedText
@@ -401,6 +418,7 @@ class _SurgeryActionScreenState extends State<SurgeryActionScreen> {
                 if (_action case final SurgeryActionKind action) ...[
                   const SizedBox(height: 14),
                   for (final field in action.fields) _field(field, action),
+                  if (action == SurgeryActionKind.book) OutlinedButton.icon(onPressed: _sending ? null : _pickTheatre, icon: const Icon(Icons.search), label: const Text('Find eligible theatre')),
                   const SizedBox(height: 14),
                   FilledButton(
                     key: const ValueKey('surgery-c-submit-once'),

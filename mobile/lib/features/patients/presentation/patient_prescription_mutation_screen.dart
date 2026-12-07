@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 // P23H.S02 — standalone clinician-controlled prescription actions.
 // No route registration; no automatic clinical writes or retries.
 import 'dart:async';
@@ -35,6 +36,10 @@ class PatientPrescriptionMutationScreen extends StatefulWidget {
 class _PatientPrescriptionMutationScreenState
     extends State<PatientPrescriptionMutationScreen> {
   final _drugId = TextEditingController();
+  final _medications = <PrescriptionDraftMedication>[];
+  String? _drugLabel;
+  SpecializedOption? _consultation;
+  int _draftRevision = 0;
   final _dosage = TextEditingController();
   final _frequency = TextEditingController();
   final _duration = TextEditingController();
@@ -80,6 +85,9 @@ class _PatientPrescriptionMutationScreenState
       _guardRevision = widget.source.reader.sessionNavigationGuard.revision;
       _record = null;
       _confirmed = null;
+      _medications.clear();
+      _consultation = null;
+      _clearMedication();
       _message = null;
       _loading = false;
       // No clinical mutation can be repeated by recycling a State object.
@@ -123,6 +131,9 @@ class _PatientPrescriptionMutationScreenState
     setState(() {
       _record = null;
       _confirmed = null;
+      _medications.clear();
+      _consultation = null;
+      _clearMedication();
       _message = 'Session or clinic changed. Reopen the clinical workflow.';
       _loading = false;
       _attempted = true;
@@ -188,14 +199,50 @@ class _PatientPrescriptionMutationScreenState
     return draft;
   }
 
+  void _clearMedication() {
+    for (final c in [_drugId,_dosage,_frequency,_duration,_quantity,_routeCode,_routeDisplay,_instructions]) { c.clear(); }
+    _draftRevision++; _drugLabel = null; _priority = null; _orderType = null; _reviewedInput = false;
+  }
+
+  void _addMedication() {
+    try {
+      final draft = _draft();
+      if (_medications.length >= 99 || _medications.any((m) => m.drugId == draft.drugId)) throw const FormatException('Duplicate medication.');
+      setState(() { _medications.add(draft); _clearMedication(); _message = 'Medication added to draft. Review all items before submission.'; });
+    } on Object { setState(() => _message = 'Complete and review the medication. Duplicate drugs are not allowed.'); }
+  }
+
+  Future<void> _pickDrug() async {
+    if (!_current || _busy || _attempted) return;
+    final source = widget.source.reader;
+    final generation = _generation;
+    final choice = await SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.sessionNavigationGuard).choose(
+      context, title: 'Select prescribing medication', path: 'api/v1/prescriptions/selection/drugs', roles: const {'doctor'}, shared: true);
+    if (!mounted || !_current || _busy || _attempted || generation != _generation || choice == null) return;
+    setState(() { _drugId.text = '${choice.id}'; _drugLabel = '${choice.label} Â· ${choice.detail}'; _reviewedInput = false; });
+  }
+
+  Future<void> _pickConsultation() async {
+    if (!_current || _busy || _attempted) return;
+    final reader = widget.source.reader; final generation = _generation; final patient = widget.patientId;
+    final choice = await SpecializedPicker(api: reader.apiClient, load: reader.loadSession, guard: reader.sessionNavigationGuard).choose(context,
+      title: 'Browse linked consultations or #ID', path: 'api/v1/consultations/patient/$patient', roles: const {'doctor'}, consultationPatient: patient);
+    if (!mounted || !_current || _busy || _attempted || generation != _generation || choice == null) return;
+    setState(() { _consultation = choice; _reviewedInput = false; });
+  }
+
   Future<void> _submit() async {
     if (!_current || _busy || _attempted || widget.source.writeAttempted) {
       return;
     }
-    PrescriptionDraftMedication? medication;
+    final medications = <PrescriptionDraftMedication>[..._medications];
     if (widget.action == PrescriptionMutationAction.create) {
       try {
-        medication = _draft();
+        if (medications.isEmpty || [_drugId,_dosage,_frequency,_duration,_quantity,_routeCode,_routeDisplay,_instructions].any((c) => c.text.trim().isNotEmpty) || _priority != null || _orderType != null) medications.add(_draft());
+        if (!_reviewedInput || medications.length > 100 || medications.map((m) => m.drugId).toSet().length != medications.length ||
+            (_acknowledged && _justification.text.trim().isEmpty)) {
+          throw const FormatException('Review all distinct medications.');
+        }
       } on Object {
         setState(
           () => _message =
@@ -216,13 +263,14 @@ class _PatientPrescriptionMutationScreenState
       setState(() => _message = 'Enter a cancellation reason.');
       return;
     }
+    final generation = _generation;
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
         title: const Text('Confirm server-owned prescription action'),
         content: Text(
           widget.action == PrescriptionMutationAction.create
-              ? 'Create one medication order for patient #${widget.patientId}. '
+              ? 'Create ${medications.length} medication item(s) for patient #${widget.patientId}. '
                     'Verify the medication and clinical safety first. '
                     'This does not dispense or administer medication.'
               : 'Apply ${widget.action.name} to prescription '
@@ -241,7 +289,7 @@ class _PatientPrescriptionMutationScreenState
         ],
       ),
     );
-    if (!mounted || accepted != true || !_current || _attempted) return;
+    if (!mounted || accepted != true || !_current || _attempted || generation != _generation) return;
     setState(() {
       _busy = true;
       _attempted = true;
@@ -251,7 +299,8 @@ class _PatientPrescriptionMutationScreenState
       final result = switch (widget.action) {
         PrescriptionMutationAction.create => await widget.source.createOnce(
           patientId: widget.patientId,
-          medications: [medication!],
+          medications: medications,
+          consultationId: _consultation?.id,
           idempotencyKey: const Uuid().v4(),
           clinicalSafetyAcknowledged: _acknowledged,
           clinicalSafetyJustification: _acknowledged
@@ -266,27 +315,27 @@ class _PatientPrescriptionMutationScreenState
         PrescriptionMutationAction.complete =>
           await widget.source.transitionOnce(reviewed: _record!, cancel: false),
       };
-      if (!mounted || !_current) return;
+      if (!mounted || !_current || generation != _generation) return;
       setState(() {
         _confirmed = result;
         _message = 'Prescription state confirmed by backend readback.';
       });
     } on PrescriptionMutationScopeUnavailable {
-      if (mounted) {
+      if (mounted && _current && generation == _generation) {
         setState(
           () => _message =
               'Session or role unavailable. Do not repeat this write.',
         );
       }
     } on PrescriptionMutationEvidenceChanged {
-      if (mounted) {
+      if (mounted && _current && generation == _generation) {
         setState(
           () => _message =
               'Prescription changed. Reopen and review server evidence.',
         );
       }
     } on Object {
-      if (mounted) {
+      if (mounted && _current && generation == _generation) {
         setState(
           () => _message =
               'Clinical write outcome unconfirmed. Check server records; '
@@ -294,7 +343,7 @@ class _PatientPrescriptionMutationScreenState
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && _current && generation == _generation) setState(() => _busy = false);
     }
   }
 
@@ -309,6 +358,8 @@ class _PatientPrescriptionMutationScreenState
     controller: controller,
     keyboardType: numeric ? TextInputType.number : TextInputType.text,
     maxLines: maxLines,
+    enabled: !_busy && !_attempted,
+    onChanged: (_) => setState(() { _reviewedInput = false; if (identical(controller, _drugId)) _drugLabel = null; }),
     decoration: InputDecoration(labelText: label),
   );
 
@@ -350,6 +401,13 @@ class _PatientPrescriptionMutationScreenState
                   ),
                 ],
                 if (creating) ...[
+                  OutlinedButton(onPressed: enabled ? _pickConsultation : null, child: Text(_consultation == null ? 'Link consultation (optional)' : _consultation!.label)),
+                  if (_consultation != null) TextButton(onPressed: enabled ? () => setState(() { _consultation = null; _reviewedInput = false; }) : null, child: const Text('Clear consultation')),
+                  for (final medication in _medications)
+                    ListTile(title: Text('Medication #${medication.drugId}'), subtitle: Text('${medication.dosage} · ${medication.frequency} · ${medication.duration} · Qty ${medication.quantity} · ${medication.routeDisplay}'),
+                      trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: enabled ? () => setState(() { _medications.remove(medication); _reviewedInput = false; }) : null)),
+                  OutlinedButton.icon(onPressed: enabled ? _pickDrug : null, icon: const Icon(Icons.search), label: const Text('Find medication')),
+                  if (_drugLabel != null) Text(_drugLabel!),
                   _field(
                     'p23h-s02-drug-id',
                     'Verified drug ID',
@@ -381,7 +439,7 @@ class _PatientPrescriptionMutationScreenState
                     _instructions,
                   ),
                   DropdownButtonFormField<String>(
-                    key: const ValueKey('p23h-s02-priority'),
+                    key: ValueKey(_draftRevision == 0 ? 'p23h-s02-priority' : 'p23h-s02-priority-$_draftRevision'),
                     initialValue: _priority,
                     decoration: const InputDecoration(
                       labelText: 'Explicit priority',
@@ -396,10 +454,10 @@ class _PatientPrescriptionMutationScreenState
                     ],
                     onChanged: _busy
                         ? null
-                        : (v) => setState(() => _priority = v),
+                        : (v) => setState(() { _priority = v; _reviewedInput = false; }),
                   ),
                   DropdownButtonFormField<String>(
-                    key: const ValueKey('p23h-s02-type'),
+                    key: ValueKey(_draftRevision == 0 ? 'p23h-s02-type' : 'p23h-s02-type-$_draftRevision'),
                     initialValue: _orderType,
                     decoration: const InputDecoration(
                       labelText: 'Explicit care setting',
@@ -420,7 +478,7 @@ class _PatientPrescriptionMutationScreenState
                     ],
                     onChanged: _busy
                         ? null
-                        : (v) => setState(() => _orderType = v),
+                        : (v) => setState(() { _orderType = v; _reviewedInput = false; }),
                   ),
                   CheckboxListTile(
                     key: const ValueKey('p23h-s02-reviewed'),
@@ -432,6 +490,7 @@ class _PatientPrescriptionMutationScreenState
                         ? null
                         : (v) => setState(() => _reviewedInput = v ?? false),
                   ),
+                  OutlinedButton(onPressed: enabled ? _addMedication : null, child: const Text('Add medication to prescription')),
                   CheckboxListTile(
                     key: const ValueKey('p23h-s02-cds-acknowledged'),
                     title: const Text(

@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -251,6 +252,25 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
     }
   }
 
+  Future<void> _pick(bool batch) async {
+    if (!_authorized || _busy || _attempted || widget.source.writeAttempted) return;
+    final item = int.tryParse(_itemId.text.trim());
+    final quantity = int.tryParse(_quantity.text.trim());
+    if (batch && (item == null || item <= 0 || quantity == null || quantity <= 0)) {
+      setState(() => _message = 'Choose a prescription item and enter quantity first.'); return;
+    }
+    final generation = _generation;
+    final source = widget.source.inventory;
+    final choice = await SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.sessionNavigationGuard).choose(context,
+      title: batch ? 'Select eligible stock batch' : 'Select prescription item',
+      path: batch ? 'api/v1/pharmacy/selection/prescriptions/${widget.prescriptionId}/items/$item/batches' : 'api/v1/pharmacy/selection/prescriptions/${widget.prescriptionId}/items',
+      roles: const {'pharmacist'}, inheritedClinic: !batch,
+      parents: batch ? const {} : {'prescription_id': widget.prescriptionId}, extra: batch ? {'minimum_quantity': '$quantity'} : const {});
+    if (!mounted || !_authorized || _busy || _attempted || generation != _generation || choice == null || (batch && (int.tryParse(_itemId.text.trim()) != item || int.tryParse(_quantity.text.trim()) != quantity))) return;
+    if (batch) { _batchId.text = '${choice.id}'; } else { _itemId.text = '${choice.id}'; _batchId.clear(); }
+    _invalidateReview();
+  }
+
   Widget _field(
     String key,
     String label,
@@ -260,7 +280,7 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
     key: ValueKey(key),
     controller: controller,
     keyboardType: numeric ? TextInputType.number : TextInputType.text,
-    onChanged: (_) => _invalidateReview(),
+    onChanged: (_) { if (identical(controller, _itemId)) _batchId.clear(); _invalidateReview(); },
     decoration: InputDecoration(labelText: label),
   );
 
@@ -291,7 +311,9 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
             _itemId,
             numeric: true,
           ),
+          OutlinedButton.icon(onPressed: _busy || _attempted ? null : () => _pick(false), icon: const Icon(Icons.search), label: const Text('Find prescription item')),
           _field('s03b-batch-id', 'Stock batch ID', _batchId, numeric: true),
+          OutlinedButton.icon(onPressed: _busy || _attempted ? null : () => _pick(true), icon: const Icon(Icons.search), label: const Text('Find eligible batch')),
           _field(
             's03b-quantity',
             'Quantity to dispense',

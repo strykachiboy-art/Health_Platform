@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -263,6 +264,18 @@ class _P23HClinicalActionHubState extends State<P23HClinicalActionHub> {
     }
   }
 
+  Future<void> _findLabItem(int orderId) async {
+    if (_loading || _error != null || _role != 'lab_technician') return;
+    final reader = widget.labReader;
+    final generation = _generation;
+    final revision = reader.sessionNavigationGuard.revision;
+    final patient = widget.patientId;
+    final choice = await SpecializedPicker(api: reader.apiClient, load: reader.loadSession, guard: reader.sessionNavigationGuard).choose(context,
+      title: 'Find item in laboratory order', path: 'api/v1/lab/selection/orders/$orderId/items', roles: const {'lab_technician'}, inheritedClinic: true, parents: {'order_id': orderId});
+    if (!mounted || choice == null || generation != _generation || revision != reader.sessionNavigationGuard.revision || patient != widget.patientId || _role != 'lab_technician') return;
+    _go(P23HClinicalActionKind.enterResult, orderId: orderId, itemId: choice.id);
+  }
+
   void _go(
     P23HClinicalActionKind kind, {
     int? prescriptionId,
@@ -437,6 +450,7 @@ class _P23HClinicalActionHubState extends State<P23HClinicalActionHub> {
                           P23HClinicalActionKind.processSample,
                           orderId: order.id,
                         ),
+                        OutlinedButton.icon(onPressed: () => _findLabItem(order.id), icon: const Icon(Icons.search), label: const Text('Find order item')),
                         for (final item in order.items)
                           _action(
                             'Enter or revise result for test ${item.testId}',

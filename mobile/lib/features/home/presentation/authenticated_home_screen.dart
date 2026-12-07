@@ -169,6 +169,9 @@ List<HomeDestination> homeDestinationsFor({
       ),
     );
   }
+  if (clinicContextId != null && clinicContextId > 0 && normalizedRole == 'doctor') {
+    destinations.insert(0, const HomeDestination('select01_prescriptions', 'Prescriptions', '/patients/prescription-entry', Icons.medication_outlined));
+  }
   // P23H.S06A inventory entry is visible only to authorized pharmacy roles
   // with a selected clinic. Backend RBAC and session guards remain binding.
   if (clinicContextId != null &&

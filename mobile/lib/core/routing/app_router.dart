@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/patients/presentation/prescription_entry_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/features/blood_bank/data/blood_bank_source.dart';
 import 'package:clinic_system_pro/core/sync/run2_blood_bank_fence.dart';
@@ -2683,6 +2684,18 @@ GoRouter createAppRouter({
                         }
                       },
               );
+            },
+          ),
+          GoRoute(
+            path: '/patients/prescription-entry',
+            name: 'select01-prescription-entry',
+            builder: (context, state) {
+              final reader = patientPrescriptionDataSource;
+              final guard = sessionNavigationGuard;
+              if (reader == null || guard == null || !identical(reader.sessionNavigationGuard, guard) || !guard.canAccessProtectedRoutes) {
+                return const Scaffold(body: Center(child: Text('Prescription access unavailable.')));
+              }
+              return PrescriptionEntryScreen(reader: reader);
             },
           ),
           GoRoute(

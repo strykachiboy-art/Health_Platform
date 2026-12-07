@@ -58,6 +58,7 @@ class PharmacyInventoryRemoteDataSource {
   static bool _same(AuthTokenResponse a, AuthTokenResponse b) =>
       a.userId == b.userId &&
       a.clinicContextId == b.clinicContextId &&
+      a.tenantId == b.tenantId &&
       a.role.trim().toLowerCase() == b.role.trim().toLowerCase() &&
       a.accessToken == b.accessToken &&
       a.refreshToken == b.refreshToken;
@@ -183,30 +184,56 @@ class PharmacyInventoryRemoteDataSource {
     );
   }
 
+  Future<bool> mayWrite() async {
+    try {
+      return (await _authorize(sessionNavigationGuard.revision)).role.trim().toLowerCase() == 'pharmacist';
+    } on Object { return false; }
+  }
+
+  void _requireWriter(AuthTokenResponse session) {
+    if (session.role.trim().toLowerCase() != 'pharmacist') throw const PharmacyInventorySessionUnavailable();
+  }
+
   Future<PharmacyDrug> createDrug({
     required String name,
     required String category,
     String? strength,
     String? form,
     double? unitPrice,
-    int reorderLevel = 10,
+    String? genericName,
+    String? manufacturer,
+    String? barcode,
+    String? rxnormCode,
+    bool isControlled = false,
   }) async {
     final revision = sessionNavigationGuard.revision;
     final session = await _authorize(revision);
+    _requireWriter(session);
+    if (name.trim().isEmpty || !const {'antibiotic','analgesic','antiviral','antihistamine','vitamin','controlled_substance','other'}.contains(category) ||
+        (category == 'controlled_substance' && !isControlled) ||
+        (unitPrice != null && (!unitPrice.isFinite || unitPrice < 0))) {
+      throw const FormatException('Invalid drug registration.');
+    }
     final body = <String, dynamic>{
       'name': name.trim(),
       'category': category.trim(),
       if (strength != null && strength.trim().isNotEmpty)
         'strength': strength.trim(),
-      if (form != null && form.trim().isNotEmpty) 'form': form.trim(),
-      if (unitPrice != null) 'unit_price': unitPrice,
-      'reorder_level': reorderLevel,
+      if (form != null && form.trim().isNotEmpty) 'dosage_form': form.trim(),
+      'unit_price': ?unitPrice,
+      'is_controlled': isControlled,
+      if (genericName != null && genericName.trim().isNotEmpty) 'generic_name': genericName.trim(),
+      if (manufacturer != null && manufacturer.trim().isNotEmpty) 'manufacturer': manufacturer.trim(),
+      if (barcode != null && barcode.trim().isNotEmpty) 'barcode': barcode.trim(),
+      if (rxnormCode != null && rxnormCode.trim().isNotEmpty) 'rxnorm_code': rxnormCode.trim(),
     };
     final response = await apiClient.postJson(
       'api/v1/pharmacy/drugs',
       body: body,
       bearerToken: session.accessToken,
     );
+    final after = await _authorize(revision);
+    if (!_same(session, after)) throw const PharmacyInventorySessionUnavailable();
     final raw = _data(response);
     return PharmacyDrug.fromJson(
       raw,
@@ -219,14 +246,26 @@ class PharmacyInventoryRemoteDataSource {
     required String batchNumber,
     required int quantity,
     required String expiryDate,
+    int reorderLevel = 20,
+    int? supplierId,
   }) async {
     _id(drugId, 'drugId');
     final revision = sessionNavigationGuard.revision;
     final session = await _authorize(revision);
+    _requireWriter(session);
+    if (supplierId != null) _id(supplierId, 'supplierId');
+    final date = DateTime.tryParse(expiryDate);
+    final today = DateTime.now().toUtc().toIso8601String().substring(0, 10);
+    if (batchNumber.trim().isEmpty || quantity < 0 || quantity > 2147483647 || reorderLevel < 0 || reorderLevel > 2147483647 ||
+        date == null || date.toIso8601String().substring(0, 10) != expiryDate || expiryDate.compareTo(today) <= 0) {
+      throw const FormatException('Invalid batch intake.');
+    }
     final body = <String, dynamic>{
       'drug_id': drugId,
       'batch_number': batchNumber.trim(),
-      'quantity': quantity,
+      'quantity_on_hand': quantity,
+      'reorder_level': reorderLevel,
+      'supplier_id': ?supplierId,
       'expiry_date': expiryDate.trim(),
     };
     final response = await apiClient.postJson(
@@ -234,6 +273,8 @@ class PharmacyInventoryRemoteDataSource {
       body: body,
       bearerToken: session.accessToken,
     );
+    final after = await _authorize(revision);
+    if (!_same(session, after)) throw const PharmacyInventorySessionUnavailable();
     final raw = _data(response);
     return PharmacyBatch.fromJson(
       raw,

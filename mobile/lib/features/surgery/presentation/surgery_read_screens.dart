@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
+import 'package:clinic_system_pro/features/nursing/presentation/clinical_resource_picker.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -140,6 +142,18 @@ class _SurgeryWorklistScreenState extends State<SurgeryWorklistScreen> {
     if (widget.guard.canAccessProtectedRoutes) unawaited(_load(0));
   }
 
+  Future<void> _findPatientCase() async {
+    final revision = widget.guard.revision;
+    final generation = _generation;
+    final dashboard = widget.source.dashboardSource;
+    final patient = await ClinicalResourcePicker(apiClient: dashboard.apiClient, loadSession: dashboard.loadSession, guard: widget.guard).patient(context);
+    if (!mounted || patient == null || revision != widget.guard.revision || generation != _generation || _loading) return;
+    final choice = await SpecializedPicker(api: dashboard.apiClient, load: dashboard.loadSession, guard: widget.guard).choose(context,
+      title: 'Find patient surgical case', path: 'api/v1/surgery/selection/patients/$patient/cases', roles: const {'doctor','admin','nurse'}, parents: {'patient_id': patient});
+    if (!mounted || choice == null || revision != widget.guard.revision || generation != _generation || _loading) return;
+    context.push<void>('/surgery/cases/${choice.id}');
+  }
+
   Future<void> _load(int offset) async {
     final request = ++_generation;
     final revision = widget.guard.revision;
@@ -212,6 +226,7 @@ class _SurgeryWorklistScreenState extends State<SurgeryWorklistScreen> {
                   'does not establish operative completion.',
                 ),
                 const SizedBox(height: 12),
+                OutlinedButton.icon(onPressed: _findPatientCase, icon: const Icon(Icons.search), label: const Text('Find patient surgical case')),
                 if (data.cases.isEmpty)
                   const Text('No cases available in this authorized scope.'),
                 for (final caseRecord in data.cases)

@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
+import 'package:clinic_system_pro/features/nursing/presentation/clinical_resource_picker.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -151,6 +153,20 @@ class _Rad7RadiologyScreenState extends State<Rad7RadiologyScreen> {
         });
       }, success: 'RIS examination readback complete.'),
     );
+  }
+
+  Future<void> _pickExam() async {
+    if (_busy || !widget.guard.canAccessProtectedRoutes) return;
+    final source = widget.source;
+    final dashboard = source.dashboard;
+    final generation = _generation;
+    final revision = widget.guard.revision;
+    final patient = await ClinicalResourcePicker(apiClient: dashboard.apiClient, loadSession: dashboard.loadSession, guard: widget.guard).patient(context);
+    if (!mounted || patient == null || _busy || generation != _generation || revision != widget.guard.revision) return;
+    final choice = await SpecializedPicker(api: dashboard.apiClient, load: dashboard.loadSession, guard: widget.guard).choose(context,
+      title: 'Select patient RIS examination', path: 'api/v1/radiology/selection/patients/$patient/exams', roles: const {'doctor'}, parents: {'patient_id': patient});
+    if (!mounted || choice == null || _busy || generation != _generation || revision != widget.guard.revision) return;
+    _examId.text = '${choice.id}'; _findByExam();
   }
 
   void _findByExam() {
@@ -335,6 +351,7 @@ class _Rad7RadiologyScreenState extends State<Rad7RadiologyScreen> {
                 labelText: 'Existing RIS exam ID',
               ),
             ),
+            OutlinedButton.icon(onPressed: unlocked ? _pickExam : null, icon: const Icon(Icons.search), label: const Text('Find patient examination')),
             OutlinedButton(
               onPressed: unlocked ? _findByExam : null,
               child: const Text('Read exam (GET)'),

@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -294,6 +295,25 @@ class _LabOrderMutationScreenState extends State<LabOrderMutationScreen> {
     }
   }
 
+  Future<void> _pickLab(bool order) async {
+    if (_busy || widget.dataSource.writeAttempted) return;
+    final source = widget.dataSource.reader;
+    final generation = _generation;
+    final patient = widget.patientId;
+    final choice = await SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.sessionNavigationGuard).choose(context,
+      title: order ? 'Select patient lab order' : 'Select laboratory test',
+      path: order ? 'api/v1/lab/selection/patients/$patient/orders' : 'api/v1/lab/selection/tests',
+      roles: const {'doctor','nurse'}, shared: !order, parents: order ? {'patient_id': patient} : const {});
+    if (!mounted || !source.sessionNavigationGuard.canAccessProtectedRoutes || generation != _generation || _busy || widget.dataSource.writeAttempted || patient != widget.patientId || choice == null) return;
+    setState(() {
+      if (order) { _cancelOrder.text = '${choice.id}'; } else {
+        final ids = _tests.text.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toSet();
+        ids.add('${choice.id}'); _tests.text = ids.join(',');
+      }
+      _review = null; _acknowledged = false; _error = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final locked = _busy || _review != null || widget.dataSource.writeAttempted;
@@ -315,6 +335,7 @@ class _LabOrderMutationScreenState extends State<LabOrderMutationScreen> {
               labelText: 'Test IDs (comma-separated)',
             ),
           ),
+          OutlinedButton.icon(onPressed: locked ? null : () => _pickLab(false), icon: const Icon(Icons.search), label: const Text('Add test from catalogue')),
           TextField(
             key: const ValueKey('lab-mutation-consultation'),
             controller: _consultation,
@@ -337,6 +358,7 @@ class _LabOrderMutationScreenState extends State<LabOrderMutationScreen> {
               labelText: 'Existing lab order ID',
             ),
           ),
+          OutlinedButton.icon(onPressed: locked ? null : () => _pickLab(true), icon: const Icon(Icons.search), label: const Text('Find patient lab order')),
           TextField(
             key: const ValueKey('lab-mutation-cancel-reason'),
             controller: _cancelReason,

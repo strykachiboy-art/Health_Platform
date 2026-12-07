@@ -1,3 +1,7 @@
+import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
+import 'package:clinic_system_pro/features/pharmacy/presentation/stock_intake_dialog.dart';
+import 'package:clinic_system_pro/features/pharmacy/presentation/pharmacy_dispense_screen.dart';
+import 'package:clinic_system_pro/features/pharmacy/data/pharmacy_dispense_remote_data_source.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -24,6 +28,8 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
   bool _catalogLoading = false;
   bool _stockLoading = false;
   bool _busy = false;
+  bool _writer = false;
+  bool _uncertain = false;
   int _generation = 0;
 
   @override
@@ -50,6 +56,8 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
     _catalogLoading = false;
     _stockLoading = false;
     _busy = false;
+    _writer = false;
+    _uncertain = false;
     unawaited(_loadCatalog());
   }
 
@@ -72,6 +80,9 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
       _catalogLoading = false;
       _stockLoading = false;
       _busy = false;
+      _writer = false;
+      _uncertain = true;
+      _message = null;
       _error = 'Pharmacy records cleared after session change.';
     });
   }
@@ -119,6 +130,7 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
       }
     });
     try {
+      final writer = await source.mayWrite();
       final page = await source.listDrugs(page: more ? old!.page + 1 : 1);
       if (!_current(source, generation, revision)) {
         return;
@@ -132,6 +144,7 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
         throw const FormatException('Conflicting pharmacy catalog pages.');
       }
       setState(() {
+        _writer = writer;
         _catalog = PharmacyPage<PharmacyDrug>(
           items: List<PharmacyDrug>.unmodifiable(combined),
           total: page.total,
@@ -149,16 +162,17 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
         _stock = null;
         _selectedId = null;
         _catalogLoading = false;
+        _writer = false;
         _error = _safeError(failure);
       });
     }
   }
 
-  Future<void> _loadStock(int drugId) async {
+  Future<void> _loadStock(int drugId, {bool verifiedSelection = false}) async {
     if (_stockLoading || _catalogLoading || _catalog == null) {
       return;
     }
-    if (!_catalog!.items.any((drug) => drug.id == drugId)) {
+    if (!verifiedSelection && !_catalog!.items.any((drug) => drug.id == drugId)) {
       return;
     }
     final source = widget.dataSource;
@@ -191,157 +205,67 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
     }
   }
 
-  Future<void> _promptRegisterDrug() async {
-    final nameController = TextEditingController();
-    final categoryController = TextEditingController(text: 'antibiotic');
-    final strengthController = TextEditingController(text: '500mg');
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Register new drug in catalog'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                decoration: const InputDecoration(labelText: 'Drug Name'),
-              ),
-              TextField(
-                controller: categoryController,
-                decoration: const InputDecoration(
-                  labelText: 'Category (e.g. antibiotic, analgesic)',
-                ),
-              ),
-              TextField(
-                controller: strengthController,
-                decoration: const InputDecoration(
-                  labelText: 'Strength (optional, e.g. 500mg)',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Register'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-      _message = null;
-    });
-
-    try {
-      final drug = await widget.dataSource.createDrug(
-        name: nameController.text,
-        category: categoryController.text,
-        strength: strengthController.text,
-      );
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _message = 'Successfully registered drug: ${drug.name} (#${drug.id})';
-      });
-      unawaited(_loadCatalog());
-    } catch (failure) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = _safeError(failure);
-      });
-    }
+  Future<void> _findDrug() async {
+    final source = widget.dataSource;
+    final generation = _generation;
+    final revision = source.sessionNavigationGuard.revision;
+    final choice = await SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.sessionNavigationGuard).choose(context, title: 'Search drug registry', path: 'api/v1/pharmacy/selection/drugs', roles: const {'admin','pharmacist'}, shared: true);
+    if (!_current(source,generation,revision) || choice == null || _busy) return;
+    await _loadStock(choice.id, verifiedSelection: true);
   }
 
+  Future<void> _findPrescription() async {
+    final source = widget.dataSource; final generation = _generation; final revision = source.sessionNavigationGuard.revision;
+    final picker = SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.sessionNavigationGuard);
+    final patient = await picker.choose(context, title: 'Find patient for dispensing', path: 'api/v1/patients', roles: const {'pharmacist'}, patients: true);
+    if (!_current(source,generation,revision) || patient == null || _busy || !mounted) return;
+    final rx = await picker.choose(context, title: 'Find pending prescription', path: 'api/v1/pharmacy/selection/patients/${patient.id}/prescriptions', roles: const {'pharmacist'}, parents: {'patient_id': patient.id});
+    if (!_current(source,generation,revision) || rx == null || _busy || !mounted) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => PharmacyDispenseScreen(source: PharmacyDispenseRemoteDataSource(inventory: source),patientId: patient.id,prescriptionId: rx.id)));
+    if (_current(source,generation,revision)) await _loadCatalog();
+  }
+
+  Future<void> _promptRegisterDrug() => _intake();
   Future<void> _promptAddBatch() async {
-    final drugId = _selectedId;
-    if (drugId == null) {
-      setState(
-        () => _error = 'Select a drug from the catalog first to add a batch.',
-      );
-      return;
-    }
-    final batchController = TextEditingController();
-    final qtyController = TextEditingController(text: '100');
-    final expiryController = TextEditingController(text: '2027-12-31');
+    if (_stock == null || _selectedId == null) return;
+    await _intake(drugId: _selectedId);
+  }
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Add stock batch for drug #$drugId'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: batchController,
-              decoration: const InputDecoration(
-                labelText: 'Batch Number (e.g. BATCH-2026-01)',
-              ),
-            ),
-            TextField(
-              controller: qtyController,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Quantity'),
-            ),
-            TextField(
-              controller: expiryController,
-              decoration: const InputDecoration(
-                labelText: 'Expiry Date (YYYY-MM-DD)',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Add Batch'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-      _message = null;
-    });
-
+  Future<void> _intake({int? drugId}) async {
+    if (_busy || !_writer || _uncertain || _catalogLoading || _stockLoading) return;
+    final source = widget.dataSource;
+    final revision = source.sessionNavigationGuard.revision;
+    final generation = ++_generation;
+    final picker = SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.sessionNavigationGuard);
+    setState(() { _busy = true; _error = null; _message = null; });
+    var sent = false;
     try {
-      final batch = await widget.dataSource.createBatch(
-        drugId: drugId,
-        batchNumber: batchController.text,
-        quantity: int.tryParse(qtyController.text.trim()) ?? 100,
-        expiryDate: expiryController.text.trim(),
-      );
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _message =
-            'Successfully added batch ${batch.batchNumber} (Qty: ${batch.quantityOnHand})';
-      });
-      unawaited(_loadStock(drugId));
-    } catch (failure) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = _safeError(failure);
-      });
+      final before = await picker.session(revision, const {'pharmacist'});
+      if (!mounted || !_current(source,generation,revision)) return;
+      final values = await showDialog<Map<String,dynamic>>(context: context, builder: (_) => StockIntakeDialog(drugId: drugId, picker: picker));
+      if (!_current(source,generation,revision) || values == null) return;
+      if (!SpecializedPicker.same(before, await picker.session(revision, const {'pharmacist'})) || !_current(source,generation,revision)) return;
+      sent = true;
+      if (drugId == null) {
+        final drug = await source.createDrug(name: values['name'] as String, category: values['category'] as String,
+          genericName: values['generic_name'] as String, manufacturer: values['manufacturer'] as String,
+          form: values['dosage_form'] as String, strength: values['strength'] as String, barcode: values['barcode'] as String,
+          rxnormCode: values['rxnorm_code'] as String, unitPrice: values['unit_price'] as double?, isControlled: values['is_controlled'] as bool);
+        if (!_current(source,generation,revision)) return;
+        setState(() { _message = 'Successfully registered drug: ${drug.name} (#${drug.id})'; _busy = false; });
+        await _loadCatalog();
+      } else {
+        final batch = await source.createBatch(drugId: drugId, batchNumber: values['batch_number'] as String,
+          quantity: values['quantity'] as int, expiryDate: values['expiry_date'] as String, reorderLevel: values['reorder_level'] as int, supplierId: values['supplier_id'] as int?);
+        if (!_current(source,generation,revision)) return;
+        setState(() { _message = 'Successfully added batch ${batch.batchNumber} (Qty: ${batch.quantityOnHand})'; _busy = false; });
+        await _loadStock(drugId, verifiedSelection: true);
+      }
+    } on Object catch (failure) {
+      if (!_current(source,generation,revision)) return;
+      setState(() { _uncertain = sent; _error = sent ? 'Stock operation not confirmed. Review server records before reopening this workflow.' : _safeError(failure); });
+    } finally {
+      if (_current(source,generation,revision)) setState(() => _busy = false);
     }
   }
 
@@ -356,13 +280,13 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
       appBar: AppBar(
         title: const Text('Pharmacy stock & inventory'),
         actions: [
-          if (allowed && !_busy) ...[
+          if (allowed && _writer && !_busy && !_uncertain && !_catalogLoading && !_stockLoading) ...[
             IconButton(
               tooltip: 'Register new drug',
               onPressed: _promptRegisterDrug,
               icon: const Icon(Icons.add_box_outlined),
             ),
-            if (_selectedId != null)
+            if (_selectedId != null && _stock != null)
               IconButton(
                 tooltip: 'Add stock batch',
                 onPressed: _promptAddBatch,
@@ -377,6 +301,8 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
           const Text(
             'Server inventory catalog, batch tracking, and intake management.',
           ),
+          OutlinedButton.icon(onPressed: allowed && !_busy && !_catalogLoading && !_stockLoading && _catalog != null ? _findDrug : null, icon: const Icon(Icons.search), label: const Text('Find drug')),
+          if (_writer) OutlinedButton.icon(onPressed: allowed && !_busy && !_catalogLoading && !_stockLoading ? _findPrescription : null, icon: const Icon(Icons.receipt_long), label: const Text('Find pending patient prescription')),
           if (_message != null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
@@ -404,7 +330,7 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
               children: [
                 Text('Catalog: ${catalog.items.length} of ${catalog.total}'),
                 OutlinedButton.icon(
-                  onPressed: allowed && !_busy ? _promptRegisterDrug : null,
+                  onPressed: allowed && _writer && !_busy && !_uncertain ? _promptRegisterDrug : null,
                   icon: const Icon(Icons.add),
                   label: const Text('Register drug'),
                 ),
@@ -459,7 +385,7 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
                 FilledButton.icon(
-                  onPressed: allowed && !_busy ? _promptAddBatch : null,
+                  onPressed: allowed && _writer && !_busy && !_uncertain ? _promptAddBatch : null,
                   icon: const Icon(Icons.add_chart),
                   label: const Text('Add batch'),
                 ),

@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -256,6 +257,32 @@ class _BbOperationState extends State<BbOperation> {
   bool get _allowed =>
       _s.allows(_a) &&
       (widget.patientId == null || _patientActions.contains(_a));
+  Future<void> _findRecord() async {
+    if (!_current || !_allowed || _busy || _submitted || widget.initialId != null) return;
+    final source = _s.source; final generation = _generation;
+    final picker = SpecializedPicker(api: source.api, load: source.loadSession, guard: source.guard);
+    SpecializedOption? choice;
+    try {
+      await _s.check();
+      if (!mounted || !_live(generation)) return;
+      if (_a == BbAction.deferral) {
+        choice = await picker.choose(context,title:'Find donor',path:'api/v1/blood-bank/selection/donors',roles:const {'doctor','nurse','lab_technician','admin'});
+      } else if (_a == BbAction.screen || _a == BbAction.screenProgress) {
+        final donor = await picker.choose(context,title:'Find donation donor',path:'api/v1/blood-bank/selection/donors',roles:const {'nurse','lab_technician'});
+        if (!mounted || donor == null || !_live(generation)) return;
+        choice = await picker.choose(context,title:'Find donor donation',path:'api/v1/blood-bank/selection/donors/${donor.id}/donations',roles:const {'nurse','lab_technician'},parents:{'donor_id':donor.id});
+      } else if (_a == BbAction.unit || _a == BbAction.discard || _a == BbAction.release || _a == BbAction.returnUnit) {
+        choice = await picker.choose(context,title:'Find documentary blood component',path:'api/v1/blood-bank/selection/units',roles:const {'admin','lab_technician'});
+      } else if (_a == BbAction.deactivateSupplier) {
+        choice = await picker.choose(context,title:'Find approved supplier',path:'api/v1/blood-bank/selection/suppliers',roles:const {'admin','lab_technician'});
+      }
+      await _s.check();
+      final selected = choice;
+      if (!mounted || !_live(generation) || selected == null || _busy || _submitted) return;
+      setState(() { _id.text = '${selected.id}'; _result = null; _values.clear(); _message = 'Documentary record selected. Existing review and evidence checks remain required.'; });
+    } on Object { if (mounted && _live(generation)) setState(() => _message = 'Selection unavailable under current blood-bank policy.'); }
+  }
+
   bool get _patientInput => _a == BbAction.orders || _a == BbAction.createOrder;
   @override
   void initState() {
@@ -633,6 +660,8 @@ class _BbOperationState extends State<BbOperation> {
                     labelText: 'Server record ID',
                   ),
                 ),
+              if (widget.initialId == null && const {BbAction.deferral, BbAction.screen, BbAction.screenProgress, BbAction.unit, BbAction.discard, BbAction.release, BbAction.returnUnit, BbAction.deactivateSupplier}.contains(_a))
+                OutlinedButton.icon(onPressed: _busy || _submitted ? null : _findRecord, icon: const Icon(Icons.search), label: const Text('Find server record')),
               if (_a.needsSecondary)
                 TextField(
                   controller: _secondary,
