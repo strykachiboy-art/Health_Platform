@@ -1481,3 +1481,45 @@ def cancel_transfer(
         NotFoundError,
     ) as exc:
         return _service_error_response(exc)
+
+# SELECT01 B3: bounded read-only operational discovery. Existing writes remain authoritative.
+
+@inventory_bp.get('/selection/items')
+@role_required(Role.ADMIN, Role.PHARMACIST)
+def b3_inventory_items():
+    from app.core.utils import administrative_selection as b3_selection
+    return b3_selection.inventory_items(_get_current_clinic_id())
+
+@inventory_bp.get('/selection/suppliers')
+@role_required(Role.ADMIN, Role.PHARMACIST)
+def b3_inventory_suppliers():
+    from app.core.utils import administrative_selection as b3_selection
+    return b3_selection.inventory_suppliers(_get_current_clinic_id())
+
+@inventory_bp.get('/selection/items/<int:item_id>/batches')
+@role_required(Role.ADMIN, Role.PHARMACIST)
+def b3_inventory_batches(item_id):
+    from app.core.utils import administrative_selection as b3_selection
+    return b3_selection.inventory_batches(_get_current_clinic_id(), item_id)
+
+@inventory_bp.get('/selection/items/<int:item_id>/movements')
+@role_required(Role.ADMIN, Role.PHARMACIST)
+def b3_inventory_movements(item_id):
+    from app.core.utils import administrative_selection as b3_selection
+    return b3_selection.inventory_movements(_get_current_clinic_id(), item_id)
+
+@inventory_bp.get('/selection/destination-clinics')
+@role_required(Role.ADMIN, Role.PHARMACIST)
+def b3_inventory_destinations():
+    from app.core.utils import administrative_selection as b3_selection
+    return b3_selection.destination_clinics(_get_current_clinic_id())
+
+@inventory_bp.get('/selection/transfers')
+@role_required(Role.ADMIN, Role.PHARMACIST)
+def b3_inventory_transfers():
+    from app.core.enums.staff_enums import StaffStatus
+    staff = _get_current_staff()
+    if staff.status != StaffStatus.ACTIVE:
+        raise ValidationError('Active staff required for transfer selection')
+    from app.core.utils import administrative_selection as b3_selection
+    return b3_selection.transfers(_get_current_clinic_id(), staff.id)

@@ -369,3 +369,11 @@ def remove_staff_department_route(
 
     except DomainError as exc:
         return _domain_error_response(exc)
+
+# SELECT01 B3: scoped department memberships for existing staff.
+
+@staff_department_bp.get('/selection/staff/<int:staff_id>')
+@role_required(*VIEW_ROLES)
+def b3_staff_memberships(staff_id):
+    from app.core.utils import administrative_selection as b3_selection
+    return b3_selection.staff_memberships(get_administrative_clinic_id(required=True), staff_id)

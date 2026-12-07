@@ -682,3 +682,17 @@ def mark_overdue_invoices_route():
 
     except DomainError as exc:
         return _domain_error_response(exc)
+
+# SELECT01 B3: existing Admin-only billing authority; no payment initiation here.
+
+@billing_bp.get('/selection/invoices')
+@role_required(Role.ADMIN)
+def b3_billing_invoices():
+    from app.core.utils import administrative_selection as b3_selection
+    return b3_selection.invoices(_current_clinic_id())
+
+@billing_bp.get('/selection/invoices/<int:invoice_id>/payments')
+@role_required(Role.ADMIN)
+def b3_billing_payments(invoice_id):
+    from app.core.utils import administrative_selection as b3_selection
+    return b3_selection.payments(_current_clinic_id(), invoice_id)

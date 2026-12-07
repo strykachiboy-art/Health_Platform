@@ -729,3 +729,17 @@ def cancel_maintenance_route(
             ),
         }
     )
+
+# SELECT01 B3: existing asset management authority; no clinical device clearance.
+
+@asset_bp.get('/selection')
+@role_required(*ASSET_VIEW_ROLES)
+def b3_assets():
+    from app.core.utils import administrative_selection as b3_selection
+    return b3_selection.assets(_current_clinic_id(_current_user()))
+
+@asset_bp.get('/selection/<int:asset_id>/maintenance')
+@role_required(*ASSET_VIEW_ROLES)
+def b3_asset_maintenance(asset_id):
+    from app.core.utils import administrative_selection as b3_selection
+    return b3_selection.maintenance(_current_clinic_id(_current_user()), asset_id)

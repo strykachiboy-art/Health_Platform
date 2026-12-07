@@ -345,3 +345,11 @@ def update_department_status_route(
 
     except DomainError as exc:
         return _domain_error_response(exc)
+
+# SELECT01 B3: bounded department choices, existing administrative authority.
+
+@department_bp.get('/selection')
+@role_required(*DEPARTMENT_VIEW_ROLES)
+def b3_departments():
+    from app.core.utils import administrative_selection as b3_selection
+    return b3_selection.departments(_current_clinic_id())

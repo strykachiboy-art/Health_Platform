@@ -1500,3 +1500,25 @@ def annotate_legacy_payroll_currency_route(record_id):
         return jsonify({"data":_serialize_payroll(record,clinic_id=clinic_id)}),200
     except DomainError as exc:
         return _domain_error_response(exc)
+
+# SELECT01 B3: preserve own-staff restriction and administrative clinic resolver.
+
+@staff_bp.get('/selection/leave')
+@role_required(*STAFF_VIEW_ROLES)
+def b3_staff_leave():
+    user = _current_user()
+    from app.core.utils import administrative_selection as b3_selection
+    return b3_selection.hr_records(_current_clinic_id(user), 'leave', None if _is_review_manager(user) else _current_staff_id(user))
+
+@staff_bp.get('/selection/excuses')
+@role_required(*STAFF_VIEW_ROLES)
+def b3_staff_excuses():
+    user = _current_user()
+    from app.core.utils import administrative_selection as b3_selection
+    return b3_selection.hr_records(_current_clinic_id(user), 'excuses', None if _is_review_manager(user) else _current_staff_id(user))
+
+@staff_bp.get('/selection/payroll')
+@role_required(*PAYROLL_ROLES)
+def b3_staff_payroll():
+    from app.core.utils import administrative_selection as b3_selection
+    return b3_selection.hr_records(_current_clinic_id(), 'payroll')
