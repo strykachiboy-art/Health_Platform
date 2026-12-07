@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/patients/presentation/prescription_entry_screen.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -14,12 +15,14 @@ class PatientPrescriptionHistoryCard extends StatefulWidget {
     required this.dataSource,
     this.pageSize = 20,
     this.onPrescriptionDetailRequested,
+    this.allowCreate = false,
   }) : assert(patientId > 0),
        assert(pageSize > 0 && pageSize <= 500);
 
   final int patientId;
   final PatientPrescriptionRemoteDataSource dataSource;
   final int pageSize;
+  final bool allowCreate;
   final void Function(int prescriptionId)? onPrescriptionDetailRequested;
 
   @override
@@ -270,6 +273,8 @@ class _PatientPrescriptionHistoryCardState
                   ),
               ],
             ),
+            if (widget.allowCreate && !_loading && _error == null && _total != null && guard.canAccessProtectedRoutes)
+              PrescriptionShortcut(reader: widget.dataSource, patientId: widget.patientId, onReturn: () => unawaited(_load())),
             const Text(
               'Server-recorded orders only. No medication changes '
               'can be made from this panel.',

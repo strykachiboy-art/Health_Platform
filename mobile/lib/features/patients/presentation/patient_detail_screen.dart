@@ -698,6 +698,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
             patientId: patient.id,
             dataSource: widget.prescriptionDataSource!,
             onPrescriptionDetailRequested: widget.onPrescriptionDetailRequested,
+            allowCreate: _emergencyBoundGrantId == null && patient.isActive,
           ),
         ],
         if (_shows(_WorkspaceSection.overview) && widget.clinicalAlertDataSource != null &&

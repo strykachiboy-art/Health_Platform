@@ -314,6 +314,21 @@ class _LabOrderMutationScreenState extends State<LabOrderMutationScreen> {
     });
   }
 
+  Future<void> _pickLinkedConsultation() async {
+    if (_busy || _review != null || widget.dataSource.writeAttempted) { return; }
+    final reader = widget.dataSource.reader;
+    final generation = _generation;
+    final revision = reader.sessionNavigationGuard.revision;
+    final patient = widget.patientId;
+    final selected = await SpecializedPicker(api: reader.apiClient, load: reader.loadSession, guard: reader.sessionNavigationGuard).choose(context,
+      title: 'Select patient consultation', path: 'api/v1/consultations/patient/$patient',
+      roles: const {'doctor','nurse'}, consultationPatient: patient);
+    if (!mounted || selected == null || generation != _generation || revision != reader.sessionNavigationGuard.revision || !reader.sessionNavigationGuard.canAccessProtectedRoutes || patient != widget.patientId || _busy || _review != null || widget.dataSource.writeAttempted) {
+      return;
+    }
+    setState(() { _consultation.text = '${selected.id}'; _error = null; _acknowledged = false; });
+  }
+
   @override
   Widget build(BuildContext context) {
     final locked = _busy || _review != null || widget.dataSource.writeAttempted;
@@ -344,6 +359,7 @@ class _LabOrderMutationScreenState extends State<LabOrderMutationScreen> {
               labelText: 'Consultation ID (optional)',
             ),
           ),
+          OutlinedButton.icon(onPressed: locked ? null : _pickLinkedConsultation, icon: const Icon(Icons.search), label: const Text('Find linked consultation')),
           ElevatedButton(
             key: const ValueKey('lab-mutation-review-create'),
             onPressed: locked ? null : () => unawaited(_reviewCreate()),

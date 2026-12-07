@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/features/patients/presentation/prescription_entry_screen.dart';
+import 'package:clinic_system_pro/features/patients/data/patient_prescription_remote_data_source.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -16,6 +18,7 @@ class ConsultationDetailScreen extends StatefulWidget {
     required this.patientId,
     required this.consultationId,
     this.onClinicalActionsRequested,
+    this.prescriptionReader,
     this.problemSource,
   });
 
@@ -23,6 +26,7 @@ class ConsultationDetailScreen extends StatefulWidget {
   final int patientId;
   final int consultationId;
   final VoidCallback? onClinicalActionsRequested;
+  final PatientPrescriptionRemoteDataSource? prescriptionReader;
   final ProblemSource? problemSource;
 
   @override
@@ -128,6 +132,8 @@ class _ConsultationDetailScreenState extends State<ConsultationDetailScreen> {
                     onPressed: widget.onClinicalActionsRequested,
                     child: const Text('Open clinical note workflow'),
                   ),
+                if (widget.prescriptionReader != null && identical(widget.prescriptionReader!.sessionNavigationGuard, _guard))
+                  PrescriptionShortcut(reader: widget.prescriptionReader!, patientId: record.patientId, consultationId: record.id),
                 Text('Consultation #${record.id}'),
                 Text('Patient #${record.patientId} · Staff #${record.staffId}'),
                 Text('Status: ${record.status.name}'),

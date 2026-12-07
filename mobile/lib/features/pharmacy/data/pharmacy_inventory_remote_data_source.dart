@@ -106,12 +106,13 @@ class PharmacyInventoryRemoteDataSource {
   Future<PharmacyPage<PharmacyDrug>> listDrugs({
     int page = 1,
     int perPage = 20,
+    bool includeInactive = false,
   }) async {
     _page(page, perPage);
     final revision = sessionNavigationGuard.revision;
     final session = await _authorize(revision);
     final envelope = await _get(
-      'api/v1/pharmacy/drugs?page=$page&per_page=$perPage&include_inactive=false',
+      'api/v1/pharmacy/drugs?page=$page&per_page=$perPage&include_inactive=$includeInactive',
       revision,
       session,
     );

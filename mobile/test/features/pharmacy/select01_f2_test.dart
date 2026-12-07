@@ -318,7 +318,17 @@ void main() {
       var calls = 0;
       final client = MockClient((r) async {
         calls++;
-        return http.Response('{}', 500);
+        expect(r.method, 'GET');
+        expect(r.url.path, '/api/v1/prescriptions/selection/drugs');
+        return http.Response(
+          jsonEncode(
+            page([
+              {...row(id: 9), 'label': 'Synthetic drug 9'},
+              {...row(id: 10), 'label': 'Synthetic drug 10'},
+            ]),
+          ),
+          200,
+        );
       });
       addTearDown(client.close);
       final inventory = source(client, guard, () async => ready('doctor'));
@@ -338,8 +348,19 @@ void main() {
       );
       await tester.pumpAndSettle();
       Future<void> draft(String id, {String suffix = ''}) async {
+        final pick = find.text('Find medication');
+        await tester.ensureVisible(pick);
+        await tester.tap(pick);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Synthetic drug $id'));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<TextField>(find.byKey(const ValueKey('p23h-s02-drug-id')))
+              .readOnly,
+          isTrue,
+        );
         for (final e in {
-          'drug-id': id,
           'dose': 'synthetic dose',
           'frequency': 'synthetic frequency',
           'duration': 'synthetic duration',
@@ -379,7 +400,7 @@ void main() {
       );
       await tester.tap(find.text('Back'));
       await tester.pumpAndSettle();
-      expect(calls, 0);
+      expect(calls, 2);
       await tester.pumpWidget(const SizedBox());
     },
   );

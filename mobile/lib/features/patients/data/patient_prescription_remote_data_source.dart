@@ -62,6 +62,7 @@ class PatientPrescriptionRemoteDataSource {
   static bool _sameSession(AuthTokenResponse before, AuthTokenResponse after) =>
       before.userId == after.userId &&
       before.clinicContextId == after.clinicContextId &&
+      before.tenantId == after.tenantId &&
       before.role.trim().toLowerCase() == after.role.trim().toLowerCase() &&
       before.accessToken == after.accessToken &&
       before.refreshToken == after.refreshToken;
@@ -161,6 +162,7 @@ class PatientPrescriptionRemoteDataSource {
     required int patientId,
     int page = 1,
     int perPage = 20,
+    bool activeOnly = false,
   }) async {
     if (patientId <= 0) {
       throw ArgumentError.value(patientId, 'patientId');
@@ -184,7 +186,7 @@ class PatientPrescriptionRemoteDataSource {
 
     final path = Uri(
       path: 'api/v1/prescriptions/patients/$patientId',
-      queryParameters: {'page': '$page', 'per_page': '$perPage'},
+      queryParameters: {'page': '$page', 'per_page': '$perPage', if (activeOnly) 'active_only': 'true'},
     ).toString();
 
     final response = await apiClient.getJson(
@@ -201,12 +203,16 @@ class PatientPrescriptionRemoteDataSource {
       throw const PatientPrescriptionSessionMismatchException();
     }
 
-    return PatientPrescriptionPage.fromEnvelope(
+    final result = PatientPrescriptionPage.fromEnvelope(
       response,
       expectedPatientId: patientId,
       expectedClinicId: before.clinicContextId!,
       requestedPage: page,
       requestedPerPage: perPage,
     );
+    if (activeOnly && result.items.any((row) => row.status != PatientPrescriptionStatus.active)) {
+      throw const FormatException('Invalid active prescription history.');
+    }
+    return result;
   }
 }

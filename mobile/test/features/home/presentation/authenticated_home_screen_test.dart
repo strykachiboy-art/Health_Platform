@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/features/branding/data/branding_remote.dart' show brandingStaged;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 
@@ -55,6 +56,7 @@ void main() {
       'patients',
       'device_management',
       'health',
+      if (brandingStaged) 'administration',
     ]);
     expect(ids('SUPER_ADMIN'), ['health', 'administration']);
     expect(ids('SUPER_ADMIN', clinic: 3), [
@@ -67,6 +69,19 @@ void main() {
     ]);
     expect(ids('PATIENT', clinic: 3), contains('feedback'));
     expect(ids('doctor', clinic: 3), contains('feedback'));
+    // New prescription entry must remain clinic-bound and doctor-only.
+    final doctorRx = homeDestinationsFor(role: 'doctor', clinicContextId: 3)
+        .where((d) => d.id == 'select01_prescriptions').toList();
+    expect(doctorRx, hasLength(1));
+    expect(doctorRx.single.path, '/patients/prescription-entry');
+    expect(ids('doctor'), isNot(contains('select01_prescriptions')));
+    for (final role in ['super_admin', 'admin', 'nurse', 'pharmacist',
+      'patient', 'receptionist', 'lab_technician', 'accountant', 'paramedic',
+      'emt', 'driver', 'ambulance_dispatcher', 'ambulance_coordinator',
+      'other', 'not_a_role']) {
+      expect(ids(role, clinic: 3), isNot(contains('select01_prescriptions')));
+      expect(ids(role), isNot(contains('select01_prescriptions')));
+    }
     expect(ids('PATIENT'), isNot(contains('feedback')));
     expect(ids('not_a_role'), ['health']);
   });

@@ -341,11 +341,17 @@ class _SurgeryActionScreenState extends State<SurgeryActionScreen> {
           : TextInputType.text,
       decoration: InputDecoration(labelText: field.label),
       onChanged: (value) {
-        if (value.isEmpty) {
-          _values.remove(field.name);
-        } else {
-          _values[field.name] = value;
-        }
+        setState(() {
+          if (value.isEmpty) {
+            _values.remove(field.name);
+          } else {
+            _values[field.name] = value;
+          }
+          if (action == SurgeryActionKind.book && const {'starts_at', 'ends_at'}.contains(field.name)) {
+            _values.remove('theatre_id');
+            _theatreSelection++;
+          }
+        });
       },
     );
   }

@@ -17,6 +17,8 @@ class PatientPrescriptionMutationScreen extends StatefulWidget {
     required this.patientId,
     required this.action,
     this.prescriptionId,
+    this.initialConsultation,
+    this.patientLabel,
   }) : assert(patientId > 0),
        assert(
          (action == PrescriptionMutationAction.create) ==
@@ -27,6 +29,8 @@ class PatientPrescriptionMutationScreen extends StatefulWidget {
   final int patientId;
   final PrescriptionMutationAction action;
   final int? prescriptionId;
+  final SpecializedOption? initialConsultation;
+  final String? patientLabel;
 
   @override
   State<PatientPrescriptionMutationScreen> createState() =>
@@ -66,6 +70,7 @@ class _PatientPrescriptionMutationScreenState
   void initState() {
     super.initState();
     _guardRevision = widget.source.reader.sessionNavigationGuard.revision;
+    _consultation = widget.initialConsultation;
     widget.source.reader.sessionNavigationGuard.addListener(_sessionChanged);
     if (widget.action != PrescriptionMutationAction.create) {
       unawaited(_read());
@@ -78,6 +83,7 @@ class _PatientPrescriptionMutationScreenState
     if (old.patientId != widget.patientId ||
         old.prescriptionId != widget.prescriptionId ||
         old.action != widget.action ||
+        old.initialConsultation != widget.initialConsultation ||
         !identical(old.source, widget.source)) {
       old.source.reader.sessionNavigationGuard.removeListener(_sessionChanged);
       widget.source.reader.sessionNavigationGuard.addListener(_sessionChanged);
@@ -86,8 +92,10 @@ class _PatientPrescriptionMutationScreenState
       _record = null;
       _confirmed = null;
       _medications.clear();
-      _consultation = null;
+      _consultation = widget.initialConsultation;
       _clearMedication();
+      _acknowledged = false;
+      _justification.clear();
       _message = null;
       _loading = false;
       // No clinical mutation can be repeated by recycling a State object.
@@ -171,7 +179,7 @@ class _PatientPrescriptionMutationScreenState
   PrescriptionDraftMedication _draft() {
     final drugId = int.tryParse(_drugId.text.trim());
     final qty = int.tryParse(_quantity.text.trim());
-    if (drugId == null ||
+    if (_drugLabel == null || drugId == null ||
         qty == null ||
         _priority == null ||
         _orderType == null ||
@@ -359,6 +367,7 @@ class _PatientPrescriptionMutationScreenState
     keyboardType: numeric ? TextInputType.number : TextInputType.text,
     maxLines: maxLines,
     enabled: !_busy && !_attempted,
+    readOnly: identical(controller, _drugId),
     onChanged: (_) => setState(() { _reviewedInput = false; if (identical(controller, _drugId)) _drugLabel = null; }),
     decoration: InputDecoration(labelText: label),
   );
@@ -383,7 +392,7 @@ class _PatientPrescriptionMutationScreenState
               padding: const EdgeInsets.all(16),
               children: [
                 Text(
-                  'Patient #${widget.patientId} · Action: ${widget.action.name}',
+                  '${widget.patientLabel ?? 'Patient #${widget.patientId}'} · Action: ${widget.action.name}',
                 ),
                 const Text(
                   'Online-only. Only backend-confirmed records are authoritative. '
@@ -410,7 +419,7 @@ class _PatientPrescriptionMutationScreenState
                   if (_drugLabel != null) Text(_drugLabel!),
                   _field(
                     'p23h-s02-drug-id',
-                    'Verified drug ID',
+                    'Verified drug ID (select above)',
                     _drugId,
                     numeric: true,
                   ),

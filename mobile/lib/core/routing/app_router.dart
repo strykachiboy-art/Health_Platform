@@ -2343,6 +2343,7 @@ GoRouter createAppRouter({
               }
               return ConsultationDetailScreen(
                 key: ValueKey('p23c-consultation-$patientId-$consultationId'),
+                prescriptionReader: patientPrescriptionDataSource,
                 problemSource: problemSource,
                 dataSource: source,
                 patientId: patientId,

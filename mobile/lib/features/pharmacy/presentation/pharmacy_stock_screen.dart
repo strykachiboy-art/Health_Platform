@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/pharmacy/presentation/pharmacy_registry_screen.dart';
 import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 import 'package:clinic_system_pro/features/pharmacy/presentation/stock_intake_dialog.dart';
 import 'package:clinic_system_pro/features/pharmacy/presentation/pharmacy_dispense_screen.dart';
@@ -225,6 +226,15 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
     if (_current(source,generation,revision)) await _loadCatalog();
   }
 
+  Future<void> _manageRegistry() async {
+    if (_busy || _catalogLoading || _stockLoading || _catalog == null || _uncertain) return;
+    final source = widget.dataSource;
+    final generation = _generation;
+    final revision = source.sessionNavigationGuard.revision;
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => PharmacyRegistryScreen(inventory: source)));
+    if (_current(source,generation,revision)) await _loadCatalog();
+  }
+
   Future<void> _promptRegisterDrug() => _intake();
   Future<void> _promptAddBatch() async {
     if (_stock == null || _selectedId == null) return;
@@ -302,6 +312,7 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
             'Server inventory catalog, batch tracking, and intake management.',
           ),
           OutlinedButton.icon(onPressed: allowed && !_busy && !_catalogLoading && !_stockLoading && _catalog != null ? _findDrug : null, icon: const Icon(Icons.search), label: const Text('Find drug')),
+          if (_catalog != null) OutlinedButton.icon(onPressed: allowed && !_busy && !_catalogLoading && !_stockLoading && !_uncertain ? _manageRegistry : null, icon: const Icon(Icons.edit_note), label: const Text('Manage drug catalogue')),
           if (_writer) OutlinedButton.icon(onPressed: allowed && !_busy && !_catalogLoading && !_stockLoading ? _findPrescription : null, icon: const Icon(Icons.receipt_long), label: const Text('Find pending patient prescription')),
           if (_message != null)
             Padding(

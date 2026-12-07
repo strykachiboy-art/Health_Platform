@@ -283,6 +283,38 @@ class _BbOperationState extends State<BbOperation> {
     } on Object { if (mounted && _live(generation)) setState(() => _message = 'Selection unavailable under current blood-bank policy.'); }
   }
 
+  int _intakeRevision = 0;
+  Future<void> _pickIntakeReference() async {
+    if (!_current || !_allowed || _busy || _submitted || _s.writeBlocked) { return; }
+    final generation = _generation;
+    final source = _s.source;
+    final supplier = _a == BbAction.receive;
+    if (!supplier && _a != BbAction.donate) { return; }
+    final picker = SpecializedPicker(api: source.api, load: source.loadSession, guard: source.guard);
+    try {
+      await _s.check();
+      if (!mounted || !_live(generation)) { return; }
+      final choice = await picker.choose(context,
+        title: supplier ? 'Select approved external supplier' : 'Select assessed donor',
+        path: supplier ? 'api/v1/blood-bank/selection/suppliers' : 'api/v1/blood-bank/selection/donors',
+        roles: supplier ? const {'admin','lab_technician'} : const {'nurse','lab_technician'});
+      await _s.check();
+      if (!mounted || !_live(generation) || choice == null || _busy || _submitted || _s.writeBlocked) { return; }
+      setState(() {
+        if (supplier) {
+          _values['external_supplier_id'] = '${choice.id}';
+          _values['external_supplier_name'] = choice.label;
+        } else {
+          _values['donor_id'] = '${choice.id}';
+        }
+        _intakeRevision++;
+        _message = 'Reference selected. Eligibility and documentary evidence still require server review.';
+      });
+    } on Object {
+      if (mounted && _live(generation)) { setState(() => _message = 'Intake reference unavailable.'); }
+    }
+  }
+
   bool get _patientInput => _a == BbAction.orders || _a == BbAction.createOrder;
   @override
   void initState() {
@@ -681,7 +713,10 @@ class _BbOperationState extends State<BbOperation> {
                   ),
                 ),
               if (_a.write && !_submitted) ...[
+                if (_a == BbAction.receive || _a == BbAction.donate)
+                  OutlinedButton.icon(onPressed: _busy || _s.writeBlocked ? null : _pickIntakeReference, icon: const Icon(Icons.search), label: Text(_a == BbAction.receive ? 'Find approved supplier' : 'Find donor')),
                 BbFields(
+                  key: ValueKey('intake-$_intakeRevision'),
                   fields: bbFields(_a),
                   values: _values,
                   enabled: !_busy && !_s.writeBlocked,
