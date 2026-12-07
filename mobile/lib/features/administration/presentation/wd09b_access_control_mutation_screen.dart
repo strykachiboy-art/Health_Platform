@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
+import 'package:clinic_system_pro/features/administration/presentation/operational_picker.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -120,6 +122,23 @@ class _Wd09bAccessControlMutationScreenState
         _message = 'User details unavailable or access denied by the server.';
       });
     }
+  }
+
+  Future<void> _findClinic() async {
+    final user = _user;
+    final source = widget.source;
+    final generation = _generation;
+    final revision = source.sessionNavigationGuard.revision;
+    if (user == null || user.role == 'patient' || user.role == 'super_admin' || _loading || _attempted || !_current(generation, revision, source)) {
+      return;
+    }
+    final selected = await pickTransferClinic(context,
+      SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.sessionNavigationGuard),
+      previousClinic: user.clinicId);
+    if (!mounted || selected == null || !_current(generation, revision, source) || _loading || _attempted || !identical(user, _user)) {
+      return;
+    }
+    setState(() => _clinic.text = '${selected.id}');
   }
 
   Future<void> _submit(Wd09bChangeKind kind) async {
@@ -317,8 +336,9 @@ class _Wd09bAccessControlMutationScreenState
                 controller: _clinic,
                 enabled: writable,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Destination clinic ID',
+                  suffixIcon: IconButton(tooltip: 'Search active clinics', onPressed: writable ? _findClinic : null, icon: const Icon(Icons.search)),
                 ),
               ),
               FilledButton(

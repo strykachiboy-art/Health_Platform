@@ -36,6 +36,8 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
   String? _action;
   Wd09AuditFilters? _filters;
   String? _filterError;
+  String _userSearch = '';
+  final _userSearchController = TextEditingController();
 
   void _clearFilters() {
     _userId.clear();
@@ -45,6 +47,8 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
     _action = null;
     _filters = null;
     _filterError = null;
+    _userSearch = '';
+    _userSearchController.clear();
   }
 
   int? _parseId(String raw) {
@@ -147,6 +151,7 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
     _generation++;
     widget.source.sessionNavigationGuard.removeListener(_changed);
     _userId.dispose();
+    _userSearchController.dispose();
     _patientId.dispose();
     _entityType.dispose();
     _entityId.dispose();
@@ -263,6 +268,10 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
         ),
         const SizedBox(height: 12),
         if (audit) _auditFilters(),
+        if (!audit && page != null)
+          TextField(controller: _userSearchController, enabled: !_busy,
+            decoration: const InputDecoration(labelText: 'Search current user page by name, email or #User ID'),
+            onChanged: (value) => setState(() { _userSearch = value.trim().toLowerCase(); _detail = null; })),
         if (_busy) const LinearProgressIndicator(key: ValueKey('wd09-loading')),
         if (_error != null) Text(_error!, key: const ValueKey('wd09-error')),
         if (!_busy && page == null)
@@ -277,6 +286,7 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
           ),
           if (page.items.isEmpty) const Text('No records found.'),
           for (final row in page.items)
+            if (audit || _userSearch.isEmpty || '${row.title} ${row.subtitle}'.toLowerCase().contains(_userSearch) || _userSearch == '#${row.id}')
             Card(
               child: ListTile(
                 key: ValueKey('wd09-item-${row.id}'),

@@ -153,7 +153,7 @@ class SpecializedPicker {
   final ApiClient api;
   final Future<AuthSessionState> Function() load;
   final SessionNavigationGuard guard;
-  Future<AuthTokenResponse> session(int revision, Set<String> roles) async {
+  Future<AuthTokenResponse> session(int revision, Set<String> roles, {bool platformRead = false}) async {
     final state = await load();
     final s = state.session;
     if (!guard.canAccessProtectedRoutes ||
@@ -161,7 +161,7 @@ class SpecializedPicker {
         state.disposition != AuthSessionDisposition.ready ||
         s == null ||
         s.userId <= 0 ||
-        (s.clinicContextId ?? 0) <= 0 ||
+        ((s.clinicContextId ?? 0) <= 0 && !(platformRead && s.role.trim().toLowerCase() == 'super_admin')) ||
         s.accessToken.trim().isEmpty ||
         !roles.contains(s.role.trim().toLowerCase())) {
       throw const FormatException('Session unavailable.');
@@ -193,12 +193,16 @@ class SpecializedPicker {
     bool excludeCurrent = false,
     bool transferScope = false,
     Future<SpecializedPage> Function(String, int)? customFetch,
+    bool platformRead = false,
   }) async {
     final revision = guard.revision;
     try {
-      final actor = await session(revision, roles);
+      if (platformRead && (customFetch == null || roles.length != 1 || !roles.contains('super_admin'))) {
+        throw const FormatException('Invalid platform selector.');
+      }
+      final actor = await session(revision, roles, platformRead: platformRead);
       Future<void> verify() async {
-        if (!same(actor, await session(revision, roles))) {
+        if (!same(actor, await session(revision, roles, platformRead: platformRead))) {
           throw const FormatException('Session changed.');
         }
       }

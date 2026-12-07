@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/features/billing/data/billing_payment_remote_data_source.dart';
+import 'package:clinic_system_pro/features/billing/presentation/billing_payment_screen.dart';
 import 'package:clinic_system_pro/features/administration/presentation/operational_picker.dart';
 import 'package:clinic_system_pro/features/administration/data/operational_selection.dart';
 import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
@@ -10,7 +12,8 @@ import 'package:clinic_system_pro/features/billing/data/models/outstanding_invoi
 
 /// P23I.S02 standalone read-only admin workspace; routing is a later gate.
 class BillingOutstandingScreen extends StatefulWidget {
-  const BillingOutstandingScreen({super.key, required this.dataSource});
+  const BillingOutstandingScreen({super.key, required this.dataSource, this.paymentSource});
+  final BillingPaymentRemoteDataSource Function(int invoiceId)? paymentSource;
 
   final BillingOutstandingRemoteDataSource dataSource;
 
@@ -23,6 +26,8 @@ class _BillingOutstandingScreenState extends State<BillingOutstandingScreen> {
   OutstandingInvoicePage? _snapshot;
   List<OutstandingInvoice> _items = const [];
   bool _loading = false;
+  bool _paymentOpen = false;
+  final _invoicePages = <int, int>{};
   String? _error;
   int _generation = 0;
 
@@ -58,6 +63,8 @@ class _BillingOutstandingScreenState extends State<BillingOutstandingScreen> {
   void _clear() {
     _snapshot = null;
     _items = const [];
+    _invoicePages.clear();
+    _paymentOpen = false;
   }
 
   void _onSessionChanged() {
@@ -94,7 +101,7 @@ class _BillingOutstandingScreenState extends State<BillingOutstandingScreen> {
   }
 
   Future<void> _load({bool more = false}) async {
-    if (_loading) return;
+    if (_loading || _paymentOpen) return;
     final previous = _snapshot;
     if (more && (previous == null || !previous.hasNext)) return;
     final source = widget.dataSource;
@@ -121,6 +128,7 @@ class _BillingOutstandingScreenState extends State<BillingOutstandingScreen> {
       setState(() {
         _items = List<OutstandingInvoice>.unmodifiable(combined);
         _snapshot = next;
+        for (final invoice in next.items) { _invoicePages[invoice.id] = next.page; }
         _loading = false;
       });
     } catch (failure) {
@@ -130,6 +138,88 @@ class _BillingOutstandingScreenState extends State<BillingOutstandingScreen> {
         _loading = false;
         _error = _safeError(failure);
       });
+    }
+  }
+
+  Future<void> _payInvoice(OutstandingInvoice invoice, int sourcePage, int perPage) async {
+    final factory = widget.paymentSource;
+    final source = widget.dataSource;
+    final generation = _generation;
+    final revision = source.sessionNavigationGuard.revision;
+    if (factory == null || _loading || _paymentOpen || !_current(source, generation, revision)) {
+      return;
+    }
+    setState(() => _paymentOpen = true);
+    var opened = false;
+    try {
+      final fresh = await source.fetchOutstanding(page: sourcePage, perPage: perPage);
+      if (!mounted || !_current(source, generation, revision)) {
+        return;
+      }
+      final matching = fresh.items.where((row) => row.id == invoice.id && row.patientId == invoice.patientId && row.clinicId == invoice.clinicId).toList();
+      if (matching.length != 1) {
+        throw const FormatException('Invoice changed or no longer outstanding.');
+      }
+      opened = true;
+      await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => BillingPaymentScreen(
+        source: factory(invoice.id), invoice: matching.single,
+        sourcePage: fresh.page, sourcePerPage: fresh.perPage)));
+    } on Object {
+      if (mounted && _current(source, generation, revision)) {
+        setState(() => _error = 'Payment evidence unavailable. No payment started.');
+      }
+    } finally {
+      if (mounted && _current(source, generation, revision)) {
+        setState(() => _paymentOpen = false);
+        if (opened) {
+          await _load();
+        }
+      }
+    }
+  }
+
+  Future<void> _searchPayment() async {
+    final source = widget.dataSource;
+    final generation = _generation;
+    final revision = source.sessionNavigationGuard.revision;
+    if (_loading || _paymentOpen || !_current(source, generation, revision)) {
+      return;
+    }
+    final picker = SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.sessionNavigationGuard);
+    final option = await pickOperational(context, picker,
+      const OperationalSelection('api/v1/billing/selection/invoices', {'admin'}, extra: {'operation': 'payment'}),
+      title: 'Search eligible invoices by patient name, number or invoice reference');
+    if (!mounted || option == null || !_current(source, generation, revision) || _loading || _paymentOpen) {
+      return;
+    }
+    setState(() => _paymentOpen = true);
+    try {
+      // B3 selector pages are not the original outstanding list pages.
+      // Locate the selected invoice using its existing authoritative reader.
+      for (var page = 1; page <= 100; page++) {
+        final fresh = await source.fetchOutstanding(page: page, perPage: 20);
+        if (!mounted || !_current(source, generation, revision)) {
+          return;
+        }
+        final matching = fresh.items.where((row) => row.id == option.id).toList();
+        if (matching.length == 1) {
+          setState(() => _paymentOpen = false);
+          await _payInvoice(matching.single, page, 20);
+          return;
+        }
+        if (!fresh.hasNext) {
+          break;
+        }
+      }
+      throw const FormatException('Invoice not found in bounded outstanding list.');
+    } on Object {
+      if (mounted && _current(source, generation, revision)) {
+        setState(() => _error = 'Selected invoice not verified in the first 100 outstanding pages. Browse the outstanding directory or refresh.');
+      }
+    } finally {
+      if (mounted && _current(source, generation, revision)) {
+        setState(() => _paymentOpen = false);
+      }
     }
   }
 
@@ -159,10 +249,12 @@ class _BillingOutstandingScreenState extends State<BillingOutstandingScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text(
-            'Admin-only, server-confirmed outstanding invoices. Read-only; no payment action.',
+          Text(
+            widget.paymentSource == null ? 'Admin-only, server-confirmed outstanding invoices. Read-only; no payment action.' : 'Admin-only, server-confirmed outstanding invoices. Select a record for the controlled payment workflow when available.',
           ),
           OutlinedButton.icon(onPressed: allowed && !_loading && page != null ? _browseBilling : null, icon: const Icon(Icons.search), label: const Text('Search invoice and payment references')),
+          if (widget.paymentSource != null)
+            OutlinedButton.icon(onPressed: allowed && !_loading && !_paymentOpen ? _searchPayment : null, icon: const Icon(Icons.search), label: const Text('Search outstanding invoice to pay')),
           if (_error != null)
             Text(_error!, key: const ValueKey('p23i-s02-error')),
           if (_loading && page == null)
@@ -189,6 +281,9 @@ class _BillingOutstandingScreenState extends State<BillingOutstandingScreen> {
                     'Due: ${invoice.dueDate ?? 'Not set'}',
                   ),
                   isThreeLine: true,
+                  trailing: widget.paymentSource != null ? TextButton(
+                    onPressed: allowed && !_loading && !_paymentOpen ? () => _payInvoice(invoice, _invoicePages[invoice.id]!, page.perPage) : null,
+                    child: const Text('Open payment')) : null,
                 ),
               ),
             if (page.hasNext && !_loading)

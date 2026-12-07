@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/administration/data/payroll_batch_draft.dart';
 import 'package:clinic_system_pro/features/administration/presentation/operational_picker.dart';
 import 'package:clinic_system_pro/features/administration/data/operational_selection.dart';
 import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
@@ -41,6 +42,8 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
   SaOperation _operation = SaOperation.operations;
   final _fields = <String, TextEditingController>{};
   final _choices = <String, String>{};
+  final _salaryDraft = PayrollBatchDraft();
+  final _salaryLabels = <int, String>{};
   SaReview? _review;
   SaResult? _result;
   String? _error;
@@ -85,6 +88,8 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       }
     }
     _choices.clear();
+    _salaryDraft.clear();
+    _salaryLabels.clear();
   }
 
   void _invalidate() {
@@ -204,7 +209,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
   Map<String, String> _values() => {
     for (final f in _visibleFields)
       f.key: widget.entryFields[f.key] ??
-          (f.kind == SaKind.choice
+          (f.kind == SaKind.salaries ? _salaryDraft.payload : f.kind == SaKind.choice
               ? _choices[f.key] ?? ''
               : _fields[f.key]?.text ?? ''),
   };
@@ -308,8 +313,9 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     if (session == null || session.clinic == null || field.kind != SaKind.id) { return null; }
     final values = _values();
     final maintenance = field.key == 'id' && OperationalSelection.maintenanceOperation(op);
+    final inactiveSupplier = field.key == 'id' && op == SaOperation.adminSupplierReactivate && OperationalSelection.inventoryRoles.contains(session.actor.role.trim().toLowerCase());
     final spec = OperationalSelection.sa(op, field.key, values);
-    if ((!maintenance && spec == null) || (spec != null && !spec.allows(session.actor.role)) ||
+    if ((!maintenance && !inactiveSupplier && spec == null) || (spec != null && !spec.allows(session.actor.role)) ||
         (maintenance && !OperationalSelection.assetRoles.contains(session.actor.role.trim().toLowerCase()))) { return null; }
     return IconButton(tooltip: 'Search ${field.label}', icon: const Icon(Icons.search),
       onPressed: _busy || _review != null ? null : () async {
@@ -324,8 +330,10 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             SaOperation.adminMaintenanceStart => 'scheduled', SaOperation.adminMaintenanceComplete => 'in_progress', _ => null,
           });
         }
-        if (target == null || !mounted) { return; }
-        final selected = await pickOperational(context, picker, target, title: 'Select ${field.label}');
+        if (!mounted || (target == null && !inactiveSupplier)) { return; }
+        final selected = inactiveSupplier
+            ? await pickInactiveSupplier(context, picker)
+            : await pickOperational(context, picker, target!, title: 'Select ${field.label}');
         if (selected == null || !_valid(generation, session) || !identical(source, widget.source) || op != _operation || _busy || _review != null ||
             _values().entries.any((e) => values[e.key] != e.value)) { return; }
         final controller = _fields[field.key];
@@ -346,8 +354,101 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     await pickOperational(context, picker, OperationalSelection.movements(item.id), title: 'Read-only movement references');
   }
 
+  Future<void> _addSalary() async {
+    final s = _session;
+    final source = widget.source;
+    final g = _generation;
+    if (s == null || !_valid(g, s) || _busy || _review != null ||
+        _operation != SaOperation.payrollGenerate) {
+      return;
+    }
+    final selected = await pickOperational(context,
+      SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.guard),
+      OperationalSelection.staff(active: true), title: 'Select active payroll staff');
+    if (!mounted || selected == null || !_valid(g, s) || !identical(source, widget.source) ||
+        _operation != SaOperation.payrollGenerate || _busy || _review != null) {
+      return;
+    }
+    try {
+      setState(() {
+        _salaryDraft.add(selected.id);
+        _salaryLabels[selected.id] = selected.label;
+        _error = null;
+        _result = null;
+      });
+    } on FormatException {
+      setState(() => _error = 'Choose a distinct active staff member; maximum 100.');
+    }
+  }
+
+  Widget _salaryEditor(bool enabled) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text('Select staff and enter approved exact base salaries. No payment is sent.'),
+      OutlinedButton.icon(key: const ValueKey('f3b-add-salary'), onPressed: enabled && _salaryDraft.entries.length < 100 ? _addSalary : null,
+        icon: const Icon(Icons.person_add), label: const Text('Add staff member')),
+      for (final entry in _salaryDraft.entries.entries)
+        Row(key: ValueKey('f3b-salary-${entry.key}'), children: [
+          Expanded(child: Text('${_salaryLabels[entry.key]} (Staff #${entry.key})')),
+          Expanded(child: TextFormField(key: ValueKey('f3b-amount-${entry.key}'), initialValue: entry.value,
+            enabled: enabled, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Exact salary'),
+            onChanged: (v) => setState(() => _salaryDraft.change(entry.key, v)))),
+          IconButton(tooltip: 'Remove staff', onPressed: enabled ? () => setState(() {
+            _salaryDraft.remove(entry.key); _salaryLabels.remove(entry.key);
+          }) : null, icon: const Icon(Icons.remove_circle_outline)),
+        ]),
+      Text('Selected: ${_salaryDraft.entries.length} | Base salary total: ${_choices['currency'] ?? 'Choose currency'} ${_salaryDraft.total ?? 'Enter valid amounts'}'),
+    ],
+  );
+
+  void _receiveRegisteredBatch(Map<String, dynamic> row) {
+    final s = _session;
+    final item = row['item_id'];
+    final batch = row['id'];
+    if (s == null || _busy || _review != null || !widget.source.current(s) ||
+        widget.entryOperation != null || _operation != SaOperation.adminBatchCreate ||
+        item is! int || item <= 0 || batch is! int || batch <= 0 ||
+        row['quantity_on_hand'] != 0 || !widget.source.allows(s, SaOperation.adminStockMovement)) {
+      return;
+    }
+    _select(SaOperation.adminStockMovement);
+    setState(() {
+      _fields.putIfAbsent('item_id', TextEditingController.new).text = '$item';
+      _fields.putIfAbsent('batch_id', TextEditingController.new).text = '$batch';
+      _choices['movement_type'] = 'restock';
+    });
+  }
+
+  SaOperation? _relatedDetail(SaOperation operation) => switch (operation) {
+    SaOperation.adminAssetAssignments => SaOperation.adminAssetAssignmentsDetail,
+    SaOperation.adminAssetHistory => SaOperation.adminAssetHistoryDetail,
+    SaOperation.adminAssetMaintenance => SaOperation.adminAssetMaintenanceDetail,
+    SaOperation.adminTransfers => SaOperation.adminTransferDetail,
+    SaOperation.adminSuppliers => SaOperation.adminSupplierDetail,
+    SaOperation.leaves => SaOperation.leaveDetail,
+    SaOperation.excuses => SaOperation.excuseDetail,
+    SaOperation.payroll => SaOperation.payrollDetail,
+    _ => null,
+  };
+
+  void _openRelated(SaOperation target, Map<String, dynamic> row) {
+    final s = _session;
+    final id = row['id'];
+    if (s == null || !widget.source.current(s) || _busy || _review != null ||
+        widget.entryOperation != null || _relatedDetail(_operation) != target ||
+        !widget.source.allows(s, target) || id is! int || id <= 0 || id > 2147483647) {
+      return;
+    }
+    _select(target);
+    setState(() => _fields.putIfAbsent('id', TextEditingController.new).text = '$id');
+  }
+
   Widget _field(SaField f) {
     final enabled = !_busy && _review == null;
+    if (f.kind == SaKind.salaries) {
+      return _salaryEditor(enabled);
+    }
     if (f.kind == SaKind.choice) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -553,6 +654,16 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             ),
           if (_operation == SaOperation.adminStockMovements && s.clinic != null)
             OutlinedButton.icon(onPressed: _busy || review != null ? null : _findMovement, icon: const Icon(Icons.search), label: const Text('Browse item movement references')),
+          if (widget.entryOperation == null && !_busy && review == null &&
+              available.any((op) => op == SaOperation.adminBatchCreate))
+            Wrap(spacing: 8, children: [
+              for (final op in const [SaOperation.adminSuppliers, SaOperation.adminSupplierCreate,
+                SaOperation.adminBatchCreate, SaOperation.adminStockMovement, SaOperation.adminStockMovements,
+                SaOperation.adminTransferCreate, SaOperation.adminTransfers, SaOperation.adminAssetMaintenance,
+                SaOperation.adminMaintenanceSchedule])
+                if (available.contains(op))
+                  ActionChip(label: Text(op.title), onPressed: () => _select(op)),
+            ]),
           for (final f in _visibleFields)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -605,6 +716,15 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
               const Text('No matching records returned.'),
             for (final row in result.rows) ...[
               _record(row),
+              if (!_busy && widget.entryOperation == null && _relatedDetail(_operation) != null &&
+                  widget.source.allows(s, _relatedDetail(_operation)!) && row['id'] is int)
+                OutlinedButton.icon(onPressed: () => _openRelated(_relatedDetail(_operation)!, row),
+                  icon: const Icon(Icons.open_in_new), label: const Text('Inspect this record')),
+              if (_operation == SaOperation.adminBatchCreate && !_busy &&
+                  widget.entryOperation == null && row['quantity_on_hand'] == 0 &&
+                  widget.source.allows(s, SaOperation.adminStockMovement))
+                OutlinedButton.icon(onPressed: () => _receiveRegisteredBatch(row),
+                  icon: const Icon(Icons.add_box_outlined), label: const Text('Receive stock into this batch')),
               if (const [
                 SaOperation.payroll,
                 SaOperation.payrollDetail,

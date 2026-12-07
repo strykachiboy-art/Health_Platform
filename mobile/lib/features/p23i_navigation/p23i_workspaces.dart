@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 // P23I.S09: guarded navigation entry only. Backend owns all write authority.
 // Mutation pages have no public GoRouter paths; entry requires this workspace.
 import 'dart:async';
@@ -215,47 +216,24 @@ class _P23IWorkspaceScreenState extends State<P23IWorkspaceScreen> {
       return;
     }
     final revision = widget.guard.revision;
-    String rawId = '';
-    final patientId = await showDialog<int>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Choose patient for invoice'),
-        content: TextField(
-          key: const ValueKey('p23i-patient-id'),
-          keyboardType: TextInputType.number,
-          onChanged: (value) => rawId = value.trim(),
-          decoration: const InputDecoration(labelText: 'Patient ID'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final id = int.tryParse(rawId);
-              if (id == null || id <= 0 || id > 2147483647) {
-                return;
-              }
-              Navigator.pop(dialog, id);
-            },
-            child: const Text('Continue'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted ||
-        !_authorized ||
-        widget.guard.revision != revision ||
-        patientId == null) {
+    final start = await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
+      title: const Text('Choose patient for invoice'),
+      content: const Text('Select the patient from the verified clinic directory.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Search patients')),
+      ],
+    ));
+    if (!mounted || start != true || !_authorized || _busy || widget.guard.revision != revision) {
       return;
     }
-    _open(
-      BillingInvoiceCreateScreen(
-        source: widget.invoiceCreationSource(patientId),
-        patientId: patientId,
-      ),
-    );
+    final source = widget.billingReader;
+    final selected = await SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.sessionNavigationGuard).choose(
+      context, title: 'Select patient for invoice', path: 'api/v1/patients', roles: const {'admin'}, patients: true);
+    if (!mounted || selected == null || !_authorized || _busy || widget.guard.revision != revision || !identical(source, widget.billingReader)) {
+      return;
+    }
+    await _open(BillingInvoiceCreateScreen(source: widget.invoiceCreationSource(selected.id), patientId: selected.id));
   }
 
   Future<void> _choosePayment() async {
@@ -388,7 +366,7 @@ class _P23IWorkspaceScreenState extends State<P23IWorkspaceScreen> {
               title: const Text('Outstanding invoices'),
               subtitle: const Text('Server-owned outstanding balances only'),
               onTap: () => _open(
-                BillingOutstandingScreen(dataSource: widget.billingReader),
+                BillingOutstandingScreen(dataSource: widget.billingReader, paymentSource: widget.paymentSource),
               ),
             ),
             ListTile(
