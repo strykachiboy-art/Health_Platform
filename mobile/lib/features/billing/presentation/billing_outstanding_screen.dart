@@ -1,3 +1,6 @@
+import 'package:clinic_system_pro/features/administration/presentation/operational_picker.dart';
+import 'package:clinic_system_pro/features/administration/data/operational_selection.dart';
+import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -130,6 +133,16 @@ class _BillingOutstandingScreenState extends State<BillingOutstandingScreen> {
     }
   }
 
+  Future<void> _browseBilling() async {
+    final source = widget.dataSource;
+    final generation = _generation;
+    final revision = source.sessionNavigationGuard.revision;
+    final picker = SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.sessionNavigationGuard);
+    final invoice = await pickOperational(context, picker, OperationalSelection.invoice, title: 'Find invoice (choose to browse payment records)');
+    if (invoice == null || !mounted || !_current(source, generation, revision) || _loading) { return; }
+    await pickOperational(context, picker, OperationalSelection.payments(invoice.id), title: 'Recorded payments for ${invoice.label} — read only');
+  }
+
   String _status(OutstandingInvoiceStatus status) => switch (status) {
     OutstandingInvoiceStatus.issued => 'Issued',
     OutstandingInvoiceStatus.partiallyPaid => 'Partially paid',
@@ -149,6 +162,7 @@ class _BillingOutstandingScreenState extends State<BillingOutstandingScreen> {
           const Text(
             'Admin-only, server-confirmed outstanding invoices. Read-only; no payment action.',
           ),
+          OutlinedButton.icon(onPressed: allowed && !_loading && page != null ? _browseBilling : null, icon: const Icon(Icons.search), label: const Text('Search invoice and payment references')),
           if (_error != null)
             Text(_error!, key: const ValueKey('p23i-s02-error')),
           if (_loading && page == null)

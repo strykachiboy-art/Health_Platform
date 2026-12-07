@@ -8,7 +8,8 @@ import 'package:clinic_system_pro/features/patients/data/models/patient_page.dar
 import 'package:clinic_system_pro/features/patients/data/models/patient_consultation.dart';
 
 class SpecializedOption {
-  const SpecializedOption(this.id, this.label, this.detail);
+  const SpecializedOption(this.id, this.label, this.detail, {this.relatedId, this.sourcePage});
+  final int? relatedId, sourcePage;
   final int id;
   final String label;
   final String detail;
@@ -18,6 +19,37 @@ class SpecializedPage {
   const SpecializedPage(this.items, this.hasNext);
   final List<SpecializedOption> items;
   final bool hasNext;
+  factory SpecializedPage.staff(Map<String, dynamic> json, {required int clinicId,
+    required int page, int? exactId, bool activeOnly = false}) {
+    final data = json['data'];
+    if ((json.containsKey('success') && json['success'] != true) || data is! Map<String, dynamic> || data['page'] != page || data['per_page'] != 25) {
+      throw const FormatException('Invalid staff directory.');
+    }
+    final total = data['total'];
+    final rows = data['items'];
+    if (total is! int || total < 0 || rows is! List || rows.length > 25 || rows.length > total || (exactId != null && total > 1)) {
+      throw const FormatException('Invalid staff page.');
+    }
+    final seen = <int>{};
+    final result = <SpecializedOption>[];
+    for (final row in rows) {
+      if (row is! Map<String, dynamic>) {
+        throw const FormatException('Invalid staff row.');
+      }
+      final id = row['id'];
+      final first = row['first_name'];
+      final last = row['last_name'];
+      final status = row['status'];
+      if (id is! int || id <= 0 || id > 2147483647 || !seen.add(id) || row['clinic_id'] != clinicId ||
+          (exactId != null && id != exactId) || first is! String || first.trim().isEmpty || last is! String || last.trim().isEmpty ||
+          !const {'active','on_leave','suspended','terminated'}.contains(status) || (activeOnly && status != 'active')) {
+        throw const FormatException('Staff scope mismatch.');
+      }
+      result.add(SpecializedOption(id, '$first $last', 'Staff ID: $id · $status'));
+    }
+    return SpecializedPage(List.unmodifiable(result), page * 25 < total);
+  }
+
   factory SpecializedPage.parse(
     Map<String, dynamic> json, {
     required int clinicId,
@@ -26,6 +58,10 @@ class SpecializedPage {
     bool shared = false,
     Map<String, int> parents = const {},
     bool inheritedClinic = false,
+    bool allowInactive = false,
+    String? relatedIdField,
+    bool excludeCurrent = false,
+    bool transferScope = false,
   }) {
     final data = json['data'];
     if (json['success'] != true ||
@@ -63,7 +99,9 @@ class SpecializedPage {
                   ((shared && row.containsKey('clinic_id')) ||
                       (inheritedClinic && !row.containsKey('clinic_id'))))) ||
           parents.entries.any((e) => row[e.key] != e.value) ||
-          row['is_active'] == false) {
+          (!allowInactive && row['is_active'] == false) ||
+          (excludeCurrent && id == clinicId) ||
+          (transferScope && (row['source_clinic_id'] is! int || row['destination_clinic_id'] is! int || row['source_clinic_id'] == row['destination_clinic_id'] || (row['source_clinic_id'] != clinicId && row['destination_clinic_id'] != clinicId)))) {
         throw const FormatException('Selection scope mismatch.');
       }
       final detail = <String>['ID: $id'];
@@ -77,6 +115,11 @@ class SpecializedPage {
         'remaining_quantity',
         'quantity_on_hand',
         'expiry_date',
+        'sku', 'barcode', 'unit', 'reorder_level', 'movement_type', 'direction', 'quantity',
+        'source_clinic_id', 'destination_clinic_id', 'currency', 'total_amount', 'amount_paid', 'balance',
+        'amount', 'method', 'staff_id', 'department_id', 'leave_type', 'excuse_type',
+        'start_date', 'end_date', 'pay_period_start', 'pay_period_end', 'net_pay',
+        'paid_at', 'asset_tag', 'condition', 'maintenance_status', 'scheduled_date',
       ]) {
         final value = row[key];
         if (value is String && value.isNotEmpty || value is int) {
@@ -87,7 +130,14 @@ class SpecializedPage {
       if (row['classification_review_required'] == true) {
         detail.add('Classification review required');
       }
-      result.add(SpecializedOption(id, label, detail.join(' · ')));
+      final related = relatedIdField == null ? null : row[relatedIdField];
+      if (relatedIdField != null && (related is! int || related <= 0 || related > 2147483647)) {
+        throw const FormatException('Related identity unavailable.');
+      }
+      if (row['is_active'] == false) {
+        detail.add('Inactive');
+      }
+      result.add(SpecializedOption(id, label, detail.join(' · '), relatedId: related as int?));
     }
     return SpecializedPage(List.unmodifiable(result), data['has_next'] as bool);
   }
@@ -137,6 +187,12 @@ class SpecializedPicker {
     Map<String, String> extra = const {},
     bool patients = false,
     int? consultationPatient,
+    bool staffDirectory = false,
+    bool allowInactive = false,
+    String? relatedIdField,
+    bool excludeCurrent = false,
+    bool transferScope = false,
+    Future<SpecializedPage> Function(String, int)? customFetch,
   }) async {
     final revision = guard.revision;
     try {
@@ -157,6 +213,11 @@ class SpecializedPicker {
           verify: verify,
           fetch: (term, page) async {
             await verify();
+            if (customFetch != null) {
+              final result = await customFetch(term, page);
+              await verify();
+              return result;
+            }
             final filters = clinicalSelectionQuery(term, maxLength: 150);
             if (consultationPatient != null && filters.containsKey('search')) {
               throw const FormatException('Browse or use #Consultation ID.');
@@ -170,7 +231,7 @@ class SpecializedPicker {
                   ...extra,
                   if (filters.containsKey('search') &&
                       consultationPatient == null)
-                    (patients ? 'search' : 'q'): filters['search']!,
+                    (patients || staffDirectory ? 'search' : 'q'): filters['search']!,
                   if (patients) 'active_only': 'true',
                   if (filters.containsKey('exact_id'))
                     'exact_id': filters['exact_id']!,
@@ -180,6 +241,9 @@ class SpecializedPicker {
             );
             await verify();
             final exact = int.tryParse(filters['exact_id'] ?? '');
+            if (staffDirectory) {
+              return SpecializedPage.staff(raw, clinicId: actor.clinicContextId!, page: page, exactId: exact, activeOnly: extra['status'] == 'active');
+            }
             if (patients) {
               final data = raw['data'];
               if (raw['success'] != true || data is! Map<String, dynamic>) {
@@ -237,6 +301,10 @@ class SpecializedPicker {
               shared: shared,
               inheritedClinic: inheritedClinic,
               parents: parents,
+              allowInactive: allowInactive,
+              relatedIdField: relatedIdField,
+              excludeCurrent: excludeCurrent,
+              transferScope: transferScope,
             );
           },
         ),

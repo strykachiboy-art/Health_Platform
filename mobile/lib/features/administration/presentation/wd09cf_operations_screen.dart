@@ -1,3 +1,6 @@
+import 'package:clinic_system_pro/features/administration/presentation/operational_picker.dart';
+import 'package:clinic_system_pro/features/administration/data/operational_selection.dart';
+import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 import 'package:clinic_system_pro/core/currency/currency_search.dart';
 
 import 'dart:async';
@@ -284,6 +287,24 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
     }
   }
 
+  Widget? _findButton(String key, TextEditingController controller) {
+    final action = _action;
+    final actor = _actor;
+    if (action == null || actor == null) { return null; }
+    final spec = OperationalSelection.wd(action, key);
+    if (spec == null || !spec.allows(actor.role)) { return null; }
+    return IconButton(tooltip: 'Search server records', icon: const Icon(Icons.search),
+      onPressed: _busy ? null : () async {
+        final source = widget.source;
+        final revision = source.sessionNavigationGuard.revision;
+        final generation = _generation;
+        final selected = await pickOperational(context, SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.sessionNavigationGuard), spec, title: 'Select ${key == 'record' ? action.title : 'staff member'}');
+        if (selected == null || !_current(generation, revision, source) || _busy || _action != action || !identical(_actor, actor) ||
+            (key != 'record' && !identical(_fields[key], controller))) { return; }
+        setState(() { controller.text = '${selected.id}'; _message = selected.label; _receipt = null; });
+      });
+  }
+
   Widget _entry(Wd09cfField field) {
     final controller = _fields[field.key]!;
     if (field.kind == Wd09cfInputKind.choice) {
@@ -354,6 +375,7 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
       decoration: InputDecoration(
         labelText: field.label,
         helperText: field.required ? 'Required' : 'Optional',
+        suffixIcon: _findButton(field.key, controller),
       ),
     );
   }
@@ -411,8 +433,9 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
               controller: _recordId,
               enabled: !_busy,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Existing record ID (from verified directory)',
+                suffixIcon: _findButton('record', _recordId),
               ),
             ),
           for (final field in action.fields) _entry(field),

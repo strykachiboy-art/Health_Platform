@@ -1,3 +1,6 @@
+import 'package:clinic_system_pro/features/administration/presentation/operational_picker.dart';
+import 'package:clinic_system_pro/features/administration/data/operational_selection.dart';
+import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 import 'package:clinic_system_pro/core/currency/currency_search.dart';
 
 import 'dart:async';
@@ -291,6 +294,58 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       ),
     ),
   );
+  void _clearDependent(String key) {
+    if (key == 'item_id') {
+      _fields['batch_id']?.clear();
+      if (const {SaOperation.adminBatchDetail, SaOperation.adminBatchUpdate}.contains(_operation)) { _fields['id']?.clear(); }
+    }
+    if (key == 'staff_id' && const {SaOperation.primaryMembership, SaOperation.endMembership}.contains(_operation)) { _fields['department_id']?.clear(); }
+  }
+
+  Widget? _findOperationalButton(SaField field) {
+    final session = _session;
+    final op = _operation;
+    if (session == null || session.clinic == null || field.kind != SaKind.id) { return null; }
+    final values = _values();
+    final maintenance = field.key == 'id' && OperationalSelection.maintenanceOperation(op);
+    final spec = OperationalSelection.sa(op, field.key, values);
+    if ((!maintenance && spec == null) || (spec != null && !spec.allows(session.actor.role)) ||
+        (maintenance && !OperationalSelection.assetRoles.contains(session.actor.role.trim().toLowerCase()))) { return null; }
+    return IconButton(tooltip: 'Search ${field.label}', icon: const Icon(Icons.search),
+      onPressed: _busy || _review != null ? null : () async {
+        final source = widget.source;
+        final generation = _generation;
+        final picker = SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.guard);
+        var target = spec;
+        if (maintenance) {
+          final asset = await pickOperational(context, picker, OperationalSelection.asset(), title: 'Select parent asset');
+          if (asset == null || !_valid(generation, session) || !identical(source, widget.source) || op != _operation || _busy || _review != null) { return; }
+          target = OperationalSelection.maintenance(asset.id, status: switch (op) {
+            SaOperation.adminMaintenanceStart => 'scheduled', SaOperation.adminMaintenanceComplete => 'in_progress', _ => null,
+          });
+        }
+        if (target == null || !mounted) { return; }
+        final selected = await pickOperational(context, picker, target, title: 'Select ${field.label}');
+        if (selected == null || !_valid(generation, session) || !identical(source, widget.source) || op != _operation || _busy || _review != null ||
+            _values().entries.any((e) => values[e.key] != e.value)) { return; }
+        final controller = _fields[field.key];
+        if (controller == null) { return; }
+        setState(() { controller.text = '${selected.relatedId ?? selected.id}'; _clearDependent(field.key); _result = null; _error = null; });
+      });
+  }
+
+  Future<void> _findMovement() async {
+    final session = _session;
+    final source = widget.source;
+    final generation = _generation;
+    if (session == null || _busy || _review != null || !OperationalSelection.inventoryRoles.contains(session.actor.role.trim().toLowerCase())) { return; }
+    final picker = SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.guard);
+    final item = await pickOperational(context, picker, OperationalSelection.item(activity: 'all'), title: 'Select inventory item');
+    if (item == null || !_valid(generation, session) || !identical(source, widget.source) || _operation != SaOperation.adminStockMovements || _busy || _review != null) { return; }
+    if (!mounted) { return; }
+    await pickOperational(context, picker, OperationalSelection.movements(item.id), title: 'Read-only movement references');
+  }
+
   Widget _field(SaField f) {
     final enabled = !_busy && _review == null;
     if (f.kind == SaKind.choice) {
@@ -326,7 +381,12 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
                 DropdownMenuItem(value: option, child: Text(option)),
             ],
             onChanged: enabled
-                ? (v) => setState(() => _choices[f.key] = v ?? '')
+                ? (v) => setState(() {
+                    _choices[f.key] = v ?? '';
+                    if (f.key == 'movement_type') {
+                      _fields['batch_id']?.clear();
+                    }
+                  })
                 : null,
           ),
         ],
@@ -341,8 +401,14 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       key: ValueKey('sa-field-${f.key}'),
       controller: c,
       enabled: enabled,
+      onChanged: (_) {
+        if (const {'item_id', 'staff_id'}.contains(f.key)) {
+          setState(() => _clearDependent(f.key));
+        }
+      },
       decoration: InputDecoration(
         labelText: f.label,
+        suffixIcon: fixed == null ? _findOperationalButton(f) : null,
         helperText: f.required ? 'Required' : null,
       ),
       maxLines: f.kind == SaKind.object || f.kind == SaKind.salaries ? 4 : 1,
@@ -485,6 +551,8 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             const Text(
               'Staging only. Enter approved exact salary amounts. Existing records may be skipped; this does not send payments.',
             ),
+          if (_operation == SaOperation.adminStockMovements && s.clinic != null)
+            OutlinedButton.icon(onPressed: _busy || review != null ? null : _findMovement, icon: const Icon(Icons.search), label: const Text('Browse item movement references')),
           for (final f in _visibleFields)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
