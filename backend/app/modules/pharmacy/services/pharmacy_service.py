@@ -350,6 +350,8 @@ def _validate_active_drug(
         raise ValidationError(
             f"Drug {drug.id} is inactive"
         )
+    if getattr(getattr(drug, 'category', None), 'value', getattr(drug, 'category', None)) == 'controlled_substance' and not getattr(drug, 'is_controlled', False):
+        raise ValidationError('Drug controlled-substance classification requires review')
 
 
 def _validate_staff_for_pharmacy(
@@ -769,6 +771,9 @@ def create_drug(
             "is_controlled must be a boolean"
         )
 
+    if getattr(category, 'value', category) == 'controlled_substance' and not is_controlled:
+        raise ValidationError('Controlled substance category requires controlled flag')
+
     if barcode is not None:
         if not isinstance(barcode, str):
             raise ValidationError(
@@ -916,6 +921,12 @@ def update_drug(
             raise ValidationError(
                 "is_controlled must be a boolean"
             )
+
+    if 'category' in updates or 'is_controlled' in updates:
+        selected_category = updates.get('category', drug.category)
+        selected_flag = updates.get('is_controlled', drug.is_controlled)
+        if getattr(selected_category, 'value', selected_category) == 'controlled_substance' and not selected_flag:
+            raise ValidationError('Controlled substance category requires controlled flag')
 
     if "barcode" in updates:
         barcode = updates["barcode"]

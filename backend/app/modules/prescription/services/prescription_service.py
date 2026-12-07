@@ -865,6 +865,8 @@ def _validate_items(
             drug_id=drug_id,
             clinic_id=clinic_id,
         )
+        if getattr(getattr(drug, 'category', None), 'value', getattr(drug, 'category', None)) == 'controlled_substance' and not getattr(drug, 'is_controlled', False):
+            raise ValidationError('Drug controlled-substance classification requires review')
 
         seen_drug_ids.add(
             drug_id

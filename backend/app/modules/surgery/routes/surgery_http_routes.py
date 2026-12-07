@@ -534,3 +534,36 @@ def report_signatures_status_http(report_id: int):
     signatures = reports.list_operative_signatures(report_id=report_id, clinic_id=clinic)
     fields = ("id", "clinic_id", "report_id", "signer_kind", "signed_at", "document_sha256")
     return _reply({"report_id": report_id, "items": [_serialize(x, *fields) for x in signatures]})
+
+# SELECT01 B2: respect the canonical surgery read-model visibility scope.
+@surgery_http_bp.get('/selection/patients/<int:patient_id>/cases')
+@role_required(Role.ADMIN,Role.DOCTOR,Role.NURSE)
+@active_staff_required
+def select01_surgical_cases(patient_id):
+    from app.core.utils import specialized_selection as selection
+    from app.modules.surgery.models.surgical_case_model import SurgicalCase
+    clinic_id,user=_reader(); selection.patient(clinic_id,patient_id)
+    role,staff_id=read._viewer(actor_user_id=user.id,clinic_id=clinic_id)
+    allowed=read._case_scope(clinic_id=clinic_id,role=role,staff_id=staff_id)
+    stmt=select(SurgicalCase).where(SurgicalCase.id.in_(allowed),SurgicalCase.patient_id==patient_id)
+    return selection.response(clinic_id,stmt,SurgicalCase,(),lambda r:{**selection.fields(r,'id','clinic_id','patient_id','admission_id','procedure_order_id','status','version'),'label':f'Surgical case #{r.id}'},order=(SurgicalCase.id.desc(),),status_filter=(SurgicalCase.status,('planned','on_hold','cancelled')))
+
+
+@surgery_http_bp.get('/selection/theatres')
+@role_required(Role.DOCTOR,Role.ADMIN)
+@active_staff_required
+def select01_theatres():
+    from app.core.utils import specialized_selection as selection
+    from app.modules.surgery.models.theatre_model import OperatingTheatre,TheatreBooking
+    from datetime import datetime
+    clinic_id,staff=_actor((Role.DOCTOR,Role.ADMIN))
+    opts=selection.query(('starts_at','ends_at'))
+    start_raw=request.args.get('starts_at');end_raw=request.args.get('ends_at')
+    stmt=select(OperatingTheatre).where(OperatingTheatre.clinic_id==clinic_id,OperatingTheatre.is_active.is_(True))
+    if start_raw is not None or end_raw is not None:
+        try:
+            if not start_raw or not end_raw or len(start_raw)>40 or len(end_raw)>40: raise ValueError()
+            start,end=booking._interval(datetime.fromisoformat(start_raw),datetime.fromisoformat(end_raw))
+        except (ValueError,TypeError) as exc: raise ValidationError('Valid timezone-aware theatre interval required') from exc
+        stmt=stmt.where(~select(TheatreBooking.id).where(TheatreBooking.theatre_id==OperatingTheatre.id,TheatreBooking.status=='scheduled',TheatreBooking.starts_at<end,TheatreBooking.ends_at>start).exists())
+    return selection.response(clinic_id,stmt,OperatingTheatre,(OperatingTheatre.display_name,OperatingTheatre.code),lambda r:{**selection.fields(r,'id','clinic_id','code','display_name','is_active'),'label':r.display_name,'interval_checked':start_raw is not None},options=opts,order=(OperatingTheatre.display_name.asc(),OperatingTheatre.id.asc()))

@@ -312,3 +312,47 @@ def close_partial(order_id):
 
 # Register additional routes after all shared helpers are defined.
 from app.modules.blood_bank.routes import acceptance_routes  # noqa: E402,F401
+
+# SELECT01 B2: documentary candidates only; the existing closed-loop policy remains mandatory.
+@blood_bank_bp.get('/selection/donors')
+@role_required(*INTAKE)
+def select01_blood_donors():
+    from app.core.utils import specialized_selection as selection
+    from app.modules.blood_bank.models.blood_bank_model import BloodDonor
+    from app.core.enums.blood_bank_enums import DonorDeferralStatus
+    c=ctx(INTAKE,'donor_intake_staff_ids'); clinic_id=c['clinic_id']
+    return selection.response(clinic_id,select(BloodDonor).where(BloodDonor.clinic_id==clinic_id),BloodDonor,
+        (BloodDonor.full_name,BloodDonor.donor_code),lambda r:{**selection.fields(r,'id','clinic_id','donor_code','full_name','blood_type','deferral_status','version'),'label':r.full_name},order=(BloodDonor.full_name.asc(),BloodDonor.id.asc()),status_filter=(BloodDonor.deferral_status,DonorDeferralStatus))
+
+
+@blood_bank_bp.get('/selection/donors/<int:donor_id>/donations')
+@role_required(Role.LAB_TECHNICIAN,Role.NURSE)
+def select01_blood_donations(donor_id):
+    from app.core.utils import specialized_selection as selection
+    from app.modules.blood_bank.models.blood_bank_model import BloodDonor,BloodDonation
+    from app.core.enums.blood_bank_enums import DonationStatus
+    c=ctx((Role.LAB_TECHNICIAN,Role.NURSE),'donor_intake_staff_ids'); clinic_id=c['clinic_id']
+    loop.scoped(BloodDonor,clinic_id,donor_id)
+    return selection.response(clinic_id,select(BloodDonation).where(BloodDonation.clinic_id==clinic_id,BloodDonation.donor_id==donor_id),BloodDonation,
+        (BloodDonation.donation_number,),lambda r:{**selection.fields(r,'id','clinic_id','donor_id','donation_number','status','tti_screening_status','version'),'label':r.donation_number},order=(BloodDonation.id.desc(),),status_filter=(BloodDonation.status,DonationStatus))
+
+
+@blood_bank_bp.get('/selection/units')
+@role_required(Role.LAB_TECHNICIAN,Role.ADMIN)
+def select01_blood_units():
+    from app.core.utils import specialized_selection as selection
+    from app.modules.blood_bank.models.blood_bank_model import BloodUnit
+    from app.core.enums.blood_bank_enums import BloodUnitStatus
+    c=ctx((Role.LAB_TECHNICIAN,Role.ADMIN)); clinic_id=c['clinic_id']
+    # This is stock discovery, NOT a compatibility, release or transfusion selector.
+    return selection.response(clinic_id,select(BloodUnit).where(BloodUnit.clinic_id==clinic_id),BloodUnit,
+        (BloodUnit.unit_barcode,BloodUnit.din,BloodUnit.product_identifier),lambda r:{**selection.fields(r,'id','clinic_id','unit_barcode','din','product_type','blood_type','status','expires_at','recall_blocked','version'),'label':r.unit_barcode},status_filter=(BloodUnit.status,BloodUnitStatus))
+
+
+@blood_bank_bp.get('/selection/suppliers')
+@role_required(Role.ADMIN,Role.LAB_TECHNICIAN)
+def select01_blood_suppliers():
+    from app.core.utils import specialized_selection as selection
+    c=ctx((Role.ADMIN,Role.LAB_TECHNICIAN)); clinic_id=c['clinic_id']
+    return selection.response(clinic_id,select(BloodSupplier).where(BloodSupplier.clinic_id==clinic_id,BloodSupplier.active.is_(True)),BloodSupplier,
+        (BloodSupplier.name,BloodSupplier.supplier_code),lambda r:{**selection.fields(r,'id','clinic_id','name','supplier_code','active'),'label':r.name},order=(BloodSupplier.name.asc(),BloodSupplier.id.asc()))

@@ -701,3 +701,11 @@ def create_drug_interaction_route():
             ),
         }
     ), 201
+
+# SELECT01 B2: minimal doctor catalogue, not pharmacy stock access.
+@prescription_bp.get('/selection/drugs')
+@role_required(Role.DOCTOR)
+@active_staff_required
+def select01_prescribing_drugs():
+    from app.core.utils import specialized_selection as selection
+    return selection.drugs(_get_current_clinic_id(), prescribing=True)

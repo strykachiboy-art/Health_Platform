@@ -390,3 +390,20 @@ def staged_patient_report_pdf(exam_id):
     except PrintDenied:
         abort(404)
     return Response(data,mimetype='application/pdf',headers={'X-Content-Type-Options':'nosniff','X-Source-SHA256':doc.source_digest,'X-Radiology-Scope':'synthetic-nondiagnostic-only','Content-Disposition':'attachment; filename="staged-radiology-copy.pdf"'})
+
+# SELECT01 B2: use the same ordering-clinician authority as RAD1 by-order/detail.
+@radiology_bp.get('/selection/patients/<int:patient_id>/exams')
+@role_required(Role.DOCTOR)
+@active_staff_required
+def select01_ris_exams(patient_id):
+    from app.core.utils import specialized_selection as selection
+    from app.modules.radiology.models.ris_model import RadiologyExam
+    from app.modules.clinical_orders.models.imaging_order_model import ImagingOrder
+    clinic_id, staff_id = _actor()
+    selection.patient(clinic_id,patient_id)
+    stmt = select(RadiologyExam).join(ImagingOrder,ImagingOrder.id==RadiologyExam.imaging_order_id).where(
+        ImagingOrder.clinic_id==clinic_id,ImagingOrder.patient_id==patient_id,ImagingOrder.ordered_by_staff_id==staff_id)
+    def serialize(row):
+        evidence=ris.get_exam(exam_id=row.id,clinic_id=clinic_id,actor_staff_id=staff_id)
+        return {'id':row.id,'label':row.accession_number,'patient_id':patient_id,**evidence}
+    return selection.response(clinic_id,stmt,RadiologyExam,(RadiologyExam.accession_number,),serialize,status_filter=(RadiologyExam.status,('planned','scheduled','cancelled')))

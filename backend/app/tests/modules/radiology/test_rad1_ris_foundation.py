@@ -69,7 +69,8 @@ def test_app_registers_only_inert_rad1_routes(app):
     assert ('/api/v1/radiology/me/staged-reports', 'GET') in api
     assert ('/api/v1/radiology/me/staged-reports/<int:exam_id>', 'GET') in api
     assert ('/api/v1/radiology/me/staged-reports/<int:exam_id>/pdf', 'GET') in api
-    assert len(api) == 25, api
+    assert ('/api/v1/radiology/selection/patients/<int:patient_id>/exams', 'GET') in api
+    assert len(api) == 26, api
     assert not any(any(x in route.lower() for x in (
         'final', 'sign', 'archive', 'dicom', 'ingest', 'critical', 'execute', 'release'
     )) for route, _ in api)

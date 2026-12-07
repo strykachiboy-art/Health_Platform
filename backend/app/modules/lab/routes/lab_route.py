@@ -1068,3 +1068,27 @@ def released_lab_pdf_route(order_id):
     response.headers['X-Source-SHA256']=doc.source_digest
     response.headers['X-Clinical-Release']='patient-copy'
     return response
+
+# SELECT01 B2: strict, bounded selection without result content or emergency grant expansion.
+@lab_bp.get('/selection/tests')
+@role_required(*LAB_VIEW_ROLES)
+@active_staff_required
+def select01_lab_catalogue():
+    from app.core.utils import specialized_selection as selection
+    return selection.lab_tests(_get_current_clinic_id())
+
+
+@lab_bp.get('/selection/patients/<int:patient_id>/orders')
+@role_required(Role.DOCTOR, Role.NURSE, Role.LAB_TECHNICIAN)
+@active_staff_required
+def select01_patient_lab_orders(patient_id):
+    from app.core.utils import specialized_selection as selection
+    return selection.lab_orders(_get_current_clinic_id(), patient_id)
+
+
+@lab_bp.get('/selection/orders/<int:order_id>/items')
+@role_required(Role.DOCTOR, Role.NURSE, Role.LAB_TECHNICIAN)
+@active_staff_required
+def select01_lab_order_items(order_id):
+    from app.core.utils import specialized_selection as selection
+    return selection.lab_items(_get_current_clinic_id(), order_id)

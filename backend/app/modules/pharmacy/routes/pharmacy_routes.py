@@ -819,3 +819,43 @@ def cancel_dispense_record_route(
             ),
         }
     ), 200
+
+# SELECT01 B2: separate documentary selection surfaces, existing roles intact.
+@pharmacy_bp.get('/selection/drugs')
+@role_required(Role.ADMIN, Role.PHARMACIST)
+@active_staff_required
+def select01_pharmacy_drugs():
+    from app.core.utils import specialized_selection as selection
+    return selection.drugs(_get_current_clinic_id())
+
+
+@pharmacy_bp.get('/selection/suppliers')
+@role_required(*PHARMACY_OPERATION_ROLES)
+@active_staff_required
+def select01_pharmacy_suppliers():
+    from app.core.utils import specialized_selection as selection
+    return selection.suppliers(_get_current_clinic_id())
+
+
+@pharmacy_bp.get('/selection/patients/<int:patient_id>/prescriptions')
+@role_required(*PHARMACY_OPERATION_ROLES)
+@active_staff_required
+def select01_pending_prescriptions(patient_id):
+    from app.core.utils import specialized_selection as selection
+    return selection.prescriptions(_get_current_clinic_id(), patient_id)
+
+
+@pharmacy_bp.get('/selection/prescriptions/<int:prescription_id>/items')
+@role_required(*PHARMACY_OPERATION_ROLES)
+@active_staff_required
+def select01_pending_prescription_items(prescription_id):
+    from app.core.utils import specialized_selection as selection
+    return selection.prescription_items(_get_current_clinic_id(), prescription_id)
+
+
+@pharmacy_bp.get('/selection/prescriptions/<int:prescription_id>/items/<int:item_id>/batches')
+@role_required(*PHARMACY_OPERATION_ROLES)
+@active_staff_required
+def select01_eligible_batches(prescription_id, item_id):
+    from app.core.utils import specialized_selection as selection
+    return selection.batches(_get_current_clinic_id(), prescription_id, item_id)
