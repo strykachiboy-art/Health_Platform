@@ -313,7 +313,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     if (session == null || session.clinic == null || field.kind != SaKind.id) { return null; }
     final values = _values();
     final maintenance = field.key == 'id' && OperationalSelection.maintenanceOperation(op);
-    final inactiveSupplier = field.key == 'id' && op == SaOperation.adminSupplierReactivate && OperationalSelection.inventoryRoles.contains(session.actor.role.trim().toLowerCase());
+    final inactiveSupplier = field.key == 'id' && op == SaOperation.adminSupplierReactivate && session.actor.role.trim().toLowerCase() == 'admin';
     final spec = OperationalSelection.sa(op, field.key, values);
     if ((!maintenance && !inactiveSupplier && spec == null) || (spec != null && !spec.allows(session.actor.role)) ||
         (maintenance && !OperationalSelection.assetRoles.contains(session.actor.role.trim().toLowerCase()))) { return null; }

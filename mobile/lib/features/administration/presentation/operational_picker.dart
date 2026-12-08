@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/nursing/data/selection_query.dart';
 import 'package:clinic_system_pro/features/administration/data/wd13_clinic_management_remote_data_source.dart';
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/features/administration/data/operational_selection.dart';
@@ -63,20 +64,60 @@ Future<SpecializedOption?> pickOutstandingInvoice(
       },
     );
 
-/// Existing full supplier directory includes inactive local records. Filter
-/// only the current server page and never offer shared records for writes.
-Future<SpecializedOption?> pickInactiveSupplier(BuildContext context, SpecializedPicker picker) => picker.choose(
-  context, title: 'Inactive clinic suppliers - search current page or browse',
-  path: 'api/v1/inventory/suppliers', roles: OperationalSelection.inventoryRoles,
-  customFetch: (term, page) async {
-    final revision = picker.guard.revision;
-    final actor = await picker.session(revision, OperationalSelection.inventoryRoles);
-    final raw = await picker.api.getJson('api/v1/inventory/suppliers?page=$page&per_page=25&include_inactive=true', bearerToken: actor.accessToken);
-    if (!SpecializedPicker.same(actor, await picker.session(revision, OperationalSelection.inventoryRoles))) {
-      throw const FormatException('Session changed.');
+/// New strict server-side candidates. No broad client-side directory scan.
+SpecializedPage strictCloseSelectionPage(Map<String, dynamic> raw, {
+  required int clinicId, required int page, required bool linkedUsers,
+  int? exactId,
+}) {
+  final data = raw['data'];
+  if (data is! Map<String, dynamic> || data['items'] is! List) {
+    throw const FormatException('Invalid selection page.');
+  }
+  for (final row in data['items'] as List) {
+    if (row is! Map<String, dynamic> || row['is_active'] != linkedUsers ||
+        (linkedUsers && (row['role'] is! String ||
+          !const {'admin','doctor','nurse','pharmacist','lab_technician','receptionist',
+            'accountant','paramedic','emt','driver','ambulance_dispatcher',
+            'ambulance_coordinator','other'}.contains(row['role'])))) {
+      throw const FormatException('Candidate eligibility mismatch.');
     }
-    return inactiveSupplierPage(raw, clinicId: actor.clinicContextId!, page: page, term: term);
-  });
+  }
+  return SpecializedPage.parse(raw, clinicId: clinicId, page: page,
+      exactId: exactId, allowInactive: !linkedUsers);
+}
+
+Future<SpecializedOption?> _pickCloseSelection(BuildContext context,
+    SpecializedPicker picker, {required bool linkedUsers}) {
+  final path = linkedUsers ? 'api/v1/staff/selection/linked-users'
+      : 'api/v1/inventory/selection/inactive-suppliers';
+  final roles = linkedUsers ? OperationalSelection.managerRoles : const {'admin'};
+  return picker.choose(context, title: linkedUsers ? 'Select eligible unlinked clinic user'
+      : 'Select inactive clinic supplier', path: path, roles: roles,
+    customFetch: (term, page) async {
+      final revision = picker.guard.revision;
+      final actor = await picker.session(revision, roles);
+      final filters = clinicalSelectionQuery(term, maxLength: 150);
+      final raw = await picker.api.getJson(Uri(path: path, queryParameters: {
+        'page': '$page', 'per_page': '25',
+        if (filters.containsKey('search')) 'q': filters['search']!,
+        if (filters.containsKey('exact_id')) 'exact_id': filters['exact_id']!,
+      }).toString(), bearerToken: actor.accessToken);
+      if (!SpecializedPicker.same(actor, await picker.session(revision, roles))) {
+        throw const FormatException('Session changed.');
+      }
+      return strictCloseSelectionPage(raw, clinicId: actor.clinicContextId!,
+        page: page, linkedUsers: linkedUsers,
+        exactId: int.tryParse(filters['exact_id'] ?? ''));
+    });
+}
+
+Future<SpecializedOption?> pickInactiveSupplier(BuildContext context, SpecializedPicker picker) =>
+    _pickCloseSelection(context, picker, linkedUsers: false);
+
+Future<SpecializedOption?> pickEligibleLinkedUser(BuildContext context, SpecializedPicker picker) =>
+    _pickCloseSelection(context, picker, linkedUsers: true);
+
+/// Retained legacy parser for compatibility evidence; no longer used by reactivation picker.
 
 SpecializedPage inactiveSupplierPage(Map<String, dynamic> raw, {required int clinicId, required int page, required String term}) {
   final data = raw['data'];

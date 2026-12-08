@@ -292,13 +292,18 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
     final actor = _actor;
     if (action == null || actor == null) { return null; }
     final spec = OperationalSelection.wd(action, key);
-    if (spec == null || !spec.allows(actor.role)) { return null; }
+    final linkedUser = action == Wd09cfAction.staffCreate && key == 'user_id' &&
+        wd09cfManagerRoles.contains(actor.role.trim().toLowerCase());
+    if (!linkedUser && (spec == null || !spec.allows(actor.role))) { return null; }
     return IconButton(tooltip: 'Search server records', icon: const Icon(Icons.search),
       onPressed: _busy ? null : () async {
         final source = widget.source;
         final revision = source.sessionNavigationGuard.revision;
         final generation = _generation;
-        final selected = await pickOperational(context, SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.sessionNavigationGuard), spec, title: 'Select ${key == 'record' ? action.title : 'staff member'}');
+        final picker = SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.sessionNavigationGuard);
+        final selected = linkedUser
+            ? await pickEligibleLinkedUser(context, picker)
+            : await pickOperational(context, picker, spec!, title: 'Select ${key == 'record' ? action.title : 'staff member'}');
         if (selected == null || !_current(generation, revision, source) || _busy || _action != action || !identical(_actor, actor) ||
             (key != 'record' && !identical(_fields[key], controller))) { return; }
         setState(() { controller.text = '${selected.id}'; _message = selected.label; _receipt = null; });

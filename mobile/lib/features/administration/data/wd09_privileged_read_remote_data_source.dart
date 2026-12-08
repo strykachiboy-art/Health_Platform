@@ -229,6 +229,19 @@ class Wd09PrivilegedReadRemoteDataSource {
     int perPage = 20,
   }) => _loadPage(kind: kind, page: page, perPage: perPage);
 
+  Future<Wd09ReadPage> loadUserSearchPage({required String term, int page = 1,
+    int perPage = 20}) {
+    final value = term.trim();
+    final exact = value.startsWith('#') ? int.tryParse(value.substring(1)) : null;
+    if (value.length > 120 || value.codeUnits.any((c) => c < 32 || c == 127) ||
+        (value.startsWith('#') && (exact == null || exact < 1 || exact > 2147483647 ||
+         !RegExp(r'^#[0-9]+$').hasMatch(value)))) {
+      throw ArgumentError('Use an email or positive #User ID.');
+    }
+    return _loadPage(kind: Wd09ReadKind.users, page: page, perPage: perPage,
+      userSearch: exact == null ? value : '', exactUserId: exact);
+  }
+
   Future<Wd09ReadPage> loadFilteredAuditPage({
     required Wd09AuditFilters filters,
     int page = 1,
@@ -240,11 +253,15 @@ class Wd09PrivilegedReadRemoteDataSource {
     required int page,
     required int perPage,
     Wd09AuditFilters? filters,
+    String userSearch = '',
+    int? exactUserId,
   }) async {
     final query = Uri(queryParameters: {
       'page': '$page',
       'per_page': '$perPage',
       if (filters != null) ...filters.query,
+      if (userSearch.isNotEmpty) 'search': userSearch,
+      if (exactUserId != null) 'exact_id': '$exactUserId',
     }).query;
     if (page < 1 || page > 100000 || perPage < 1 || perPage > 100) {
       throw ArgumentError('Invalid privileged pagination.');
@@ -279,10 +296,17 @@ class Wd09PrivilegedReadRemoteDataSource {
         (rawItems.length > (metadata['total'] as int))) {
       throw const FormatException('Invalid privileged pagination contract.');
     }
+    if (exactUserId != null && (metadata['total'] as int) > 1) {
+      throw const FormatException('User search count mismatch.');
+    }
     final items = <Wd09ReadItem>[];
     final ids = <int>{};
     for (final value in rawItems) {
       final parsed = _parseRecord(value, kind, before);
+      if ((exactUserId != null && (parsed.id != exactUserId || metadata['total'] != 1)) ||
+          (userSearch.isNotEmpty && !parsed.title.toLowerCase().contains(userSearch.toLowerCase()))) {
+        throw const FormatException('User search identity mismatch.');
+      }
       if (!ids.add(parsed.id)) {
         throw const FormatException('Duplicate privileged record.');
       }

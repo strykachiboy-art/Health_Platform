@@ -182,6 +182,7 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
       source.sessionNavigationGuard.revision == revision;
 
   static String _message(Object error) {
+    if (error is ArgumentError) return 'Use an email or positive #User ID.';
     if (error is Wd09ReadUnavailable) {
       return 'Access unavailable. Sign in with the authorized role.';
     }
@@ -207,7 +208,9 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
       final filters = _filters;
       final result = widget.kind == Wd09ReadKind.auditLogs && filters != null
           ? await source.loadFilteredAuditPage(filters: filters, page: page)
-          : await source.loadPage(kind: widget.kind, page: page);
+          : widget.kind == Wd09ReadKind.users && _userSearch.isNotEmpty
+            ? await source.loadUserSearchPage(term: _userSearch, page: page)
+            : await source.loadPage(kind: widget.kind, page: page);
       if (!_current(generation, revision, source)) return;
       setState(() {
         _page = result;
@@ -268,10 +271,14 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
         ),
         const SizedBox(height: 12),
         if (audit) _auditFilters(),
-        if (!audit && page != null)
-          TextField(controller: _userSearchController, enabled: !_busy,
-            decoration: const InputDecoration(labelText: 'Search current user page by name, email or #User ID'),
-            onChanged: (value) => setState(() { _userSearch = value.trim().toLowerCase(); _detail = null; })),
+        if (!audit) ...[
+          TextField(controller: _userSearchController, enabled: !_busy, maxLength: 120,
+            decoration: const InputDecoration(labelText: 'Search all authorized accounts by email or #User ID'),
+            onChanged: (value) => setState(() { _userSearch = value.trim(); _page = null; _detail = null; _error = null; }),
+            onSubmitted: (_) => unawaited(_load())),
+          OutlinedButton(onPressed: _busy ? null : () => unawaited(_load()),
+            child: const Text('Search accounts')),
+        ],
         if (_busy) const LinearProgressIndicator(key: ValueKey('wd09-loading')),
         if (_error != null) Text(_error!, key: const ValueKey('wd09-error')),
         if (!_busy && page == null)
@@ -286,7 +293,6 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
           ),
           if (page.items.isEmpty) const Text('No records found.'),
           for (final row in page.items)
-            if (audit || _userSearch.isEmpty || '${row.title} ${row.subtitle}'.toLowerCase().contains(_userSearch) || _userSearch == '#${row.id}')
             Card(
               child: ListTile(
                 key: ValueKey('wd09-item-${row.id}'),
