@@ -281,3 +281,57 @@ def transfer_user_clinic_route(
             ),
         }
     ), 200
+
+# RBAC-PROFILE-01 B2: staged route consumers; no widening of existing role gates.
+from app.modules.access_control import support_profile_policy as _support_policy
+from app.core.utils.decorators import transactional as _support_transactional
+
+
+def _support_body(keys):
+    body = _json_body()
+    if set(body) != set(keys):
+        raise ValidationError('Exact support profile fields required')
+    return body
+
+
+@access_control_bp.get('/support-profile/catalogue')
+@role_required(Role.ADMIN)
+def support_catalogue_route():
+    ctx = _support_policy._context()
+    actor, cid, _, version = ctx
+    _support_policy._check_version(_support_policy._eligible(actor, cid, 'admin'), version)
+    return jsonify({'success': True, 'data': _support_policy.catalogue()})
+
+
+@access_control_bp.get('/support-profile/staff/<int:staff_id>')
+@role_required(Role.ADMIN)
+def support_staff_policy_route(staff_id):
+    return jsonify({'success': True, 'data': _support_policy.inspect_staff(staff_id)})
+
+
+@access_control_bp.post('/support-profile/staff/<int:staff_id>/classification')
+@role_required(Role.ADMIN)
+@_support_transactional
+def support_classify_route(staff_id):
+    body = _support_body(('department_id','designation','reason'))
+    return jsonify({'success': True, 'data': _support_policy.classify(staff_id, **body)}), 201
+
+
+@access_control_bp.put('/support-profile/staff/<int:staff_id>/policy')
+@role_required(Role.ADMIN)
+@_support_transactional
+def support_replace_policy_route(staff_id):
+    body = _support_body(('review_id','expected_token_version','items','reason'))
+    return jsonify({'success': True, 'data': _support_policy.replace_policy(staff_id, **body)})
+
+
+@access_control_bp.get('/support-profile/me')
+@role_required('support_staff')
+def support_workspace_route():
+    return jsonify({'success': True, 'data': _support_policy.workspace()})
+
+
+@access_control_bp.get('/support-profile/records/<capability>/<int:record_id>')
+@role_required('support_staff')
+def support_record_route(capability, record_id):
+    return jsonify({'success': True, 'data': _support_policy.read_record(capability, record_id)})

@@ -514,3 +514,13 @@ __all__ += ["MediaAttendance"]
 
 from app.modules.printing.services.verification import PrintIssuance
 __all__.append("PrintIssuance")
+
+
+# RBAC-PROFILE-01 B1: inert evidence schema, no grant consumer.
+from app.modules.access_control.support_profile_foundation import register_review_table
+from app.extensions import db as _rbac_profile_db
+register_review_table(_rbac_profile_db.metadata)
+
+# RBAC-PROFILE-01 B2: staged policy schema, no role conversion.
+from app.modules.access_control.support_profile_policy import register_policy_tables
+register_policy_tables(_rbac_profile_db.metadata)
