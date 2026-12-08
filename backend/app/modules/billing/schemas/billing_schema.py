@@ -284,6 +284,8 @@ class OutstandingInvoiceResponse(BaseModel):
 
 
 class OutstandingInvoiceQuery(BaseModel):
+    exact_id: StrictInt | None = Field(default=None, ge=1, le=2147483647)
+
     page: StrictInt = Field(
         default=DEFAULT_PAGE,
         gt=0,

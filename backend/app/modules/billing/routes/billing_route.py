@@ -403,6 +403,7 @@ def get_outstanding_invoices_route():
             clinic_id=clinic_id,
             page=payload.page,
             per_page=payload.per_page,
+            **({"exact_id": payload.exact_id} if payload.exact_id is not None else {}),
         )
 
         return (

@@ -204,3 +204,20 @@ def eligible_linked_users(cid):
     return response(cid, stmt, User, (User.email,),
         lambda r: {**fields(r, 'id', 'clinic_id', 'is_active', 'role'), 'label': r.email},
         order=(User.email.asc(), User.id.asc()))
+
+
+def doctor_department_staff(cid, department_id):
+    from app.core.enums.staff_department_enums import StaffDepartmentStatus
+    ensure_clinic_active(cid)
+    dept = require(Department, cid, department_id)
+    membership = select(StaffDepartment.id).where(
+        StaffDepartment.clinic_id == cid,
+        StaffDepartment.department_id == dept.id,
+        StaffDepartment.staff_id == Staff.id,
+        StaffDepartment.status == StaffDepartmentStatus.ACTIVE,
+    ).correlate(Staff).exists()
+    stmt = select(Staff).where(Staff.clinic_id == cid, membership)
+    return response(cid, stmt, Staff, (Staff.first_name, Staff.last_name, Staff.first_name + ' ' + Staff.last_name),
+        lambda r: {**fields(r, 'id', 'clinic_id', 'status'), 'department_id': dept.id,
+                   'label': r.first_name + ' ' + r.last_name},
+        order=(Staff.last_name.asc(), Staff.first_name.asc(), Staff.id.asc()))

@@ -377,3 +377,10 @@ def remove_staff_department_route(
 def b3_staff_memberships(staff_id):
     from app.core.utils import administrative_selection as b3_selection
     return b3_selection.staff_memberships(get_administrative_clinic_id(required=True), staff_id)
+
+
+@staff_department_bp.get('/selection/department/<int:department_id>')
+@role_required(Role.DOCTOR)
+def select01_doctor_department_staff(department_id):
+    from app.core.utils.administrative_selection import doctor_department_staff
+    return doctor_department_staff(get_administrative_clinic_id(required=True), department_id)

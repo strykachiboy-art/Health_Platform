@@ -1073,6 +1073,8 @@ def get_outstanding_invoices(
     clinic_id=None,
     page=DEFAULT_PAGE,
     per_page=DEFAULT_PER_PAGE,
+    *,
+    exact_id=None,
 ):
     _validate_pagination(
         page,
@@ -1098,6 +1100,15 @@ def get_outstanding_invoices(
         query = query.filter(
             Invoice.clinic_id == clinic_id
         )
+
+    if exact_id is not None:
+        _validate_positive_id(exact_id, "Invoice ID")
+        if type(exact_id) is not int or exact_id > 2147483647 or clinic_id is None or page != 1:
+            raise ValidationError("Exact outstanding lookup requires clinic and page one")
+        query = query.filter(Invoice.id == exact_id)
+        # Also fail closed if a historical inconsistency links another clinic's patient.
+        from app.modules.patient.models.patient_model import Patient
+        query = query.join(Patient, Patient.id == Invoice.patient_id).filter(Patient.clinic_id == clinic_id)
 
     return (
         query
