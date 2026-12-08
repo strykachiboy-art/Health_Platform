@@ -30,6 +30,8 @@ class _DoctorDirectoryScreenState extends State<DoctorDirectoryScreen> {
   bool _uncertain = false;
   int _generation = 0;
   String? _message;
+  final _staffSearch = TextEditingController();
+  bool _staffMode = false;
   final _first = TextEditingController();
   final _last = TextEditingController();
   final _phone = TextEditingController();
@@ -54,6 +56,7 @@ class _DoctorDirectoryScreenState extends State<DoctorDirectoryScreen> {
       return;
     }
     ++_generation;
+    _staffSearch.clear();
     setState(() { _locked = true; _session = null; _patients = null; _staff = null;
       _staffId = null; _consultations = null; _clearProfile(); _message = null; _busy = false; });
   }
@@ -62,6 +65,7 @@ class _DoctorDirectoryScreenState extends State<DoctorDirectoryScreen> {
   void dispose() {
     ++_generation;
     widget.source.reader.sessionNavigationGuard.removeListener(_invalidate);
+    _staffSearch.dispose();
     for (final controller in [_first, _last, _phone, _specialty]) {
       controller.dispose();
     }
@@ -125,7 +129,7 @@ class _DoctorDirectoryScreenState extends State<DoctorDirectoryScreen> {
 
   Future<void> _loadPatients({int page = 1}) => _run(
     (session) => widget.source.myPatients(session, page: page), (data) => _patients = data,
-    clear: () { _patients = null; _staff = null; _staffId = null; _consultations = null; });
+    clear: () { _staffMode = false; _staffSearch.clear(); _patients = null; _staff = null; _staffId = null; _consultations = null; });
 
   Future<void> _openPatient(int id, int page) async {
     final generation = _generation;
@@ -135,9 +139,23 @@ class _DoctorDirectoryScreenState extends State<DoctorDirectoryScreen> {
     await _loadPatients(page: page);
   }
 
-  Future<void> _loadStaff({int page = 1}) => _run(
-    (session) => widget.source.staffDirectory(session, page: page), (data) => _staff = data,
-    clear: () { _patients = null; _staff = null; _staffId = null; _consultations = null; });
+  Future<void> _loadStaff({int page = 1}) async {
+    if (_busy || _locked || _session == null) return;
+    final term = _staffSearch.text.trim();
+    final byId = term.startsWith('#');
+    final exactId = byId ? int.tryParse(term.substring(1)) : null;
+    if (term.length > 100 || (byId && (exactId == null || exactId < 1 ||
+        exactId > 2147483647))) {
+      setState(() { _staffMode = true; _staff = null; _staffId = null;
+        _consultations = null; _message = 'Enter a staff name or #Staff ID (for example #123).'; });
+      return;
+    }
+    await _run(
+      (session) => widget.source.staffDirectory(session, page: page,
+        search: byId ? '' : term, exactId: exactId), (data) => _staff = data,
+      clear: () { _staffMode = true; _patients = null; _staff = null;
+        _staffId = null; _consultations = null; });
+  }
 
   Future<void> _loadConsultations(int id, {int page = 1}) => _run(
     (session) => widget.source.staffHistory(session, id, page: page), (data) { _consultations = data; _staffId = id; },
@@ -266,7 +284,17 @@ class _DoctorDirectoryScreenState extends State<DoctorDirectoryScreen> {
               onTap: _busy ? null : () => _openPatient(patient.id, patients.page)),
             ..._paging(patients.page, 20, patients.total, (page) => _loadPatients(page: page)),
           ],
+          if (_staffMode) ...[
+            TextField(controller: _staffSearch, enabled: !_busy, maxLength: 100,
+              decoration: const InputDecoration(labelText: 'Search clinic staff by name or #Staff ID'),
+              onChanged: (_) => setState(() { _staff = null; _staffId = null;
+                _consultations = null; _message = null; }),
+              onSubmitted: (_) => _loadStaff()),
+            OutlinedButton(onPressed: _busy ? null : () => _loadStaff(),
+              child: const Text('Search staff')),
+          ],
           if (staff != null) ...[
+            if (staff.items.isEmpty) const Text('No matching staff.'),
             for (final item in staff.items) ListTile(title: Text(item.title), subtitle: Text(item.description),
               onTap: _busy ? null : () => _loadConsultations(item.id)),
             ..._paging(staff.page, staff.perPage, staff.total, (page) => _loadStaff(page: page)),

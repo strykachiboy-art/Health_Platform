@@ -117,11 +117,11 @@ extension DoctorDirectoryProfile on DoctorObservationSource {
     return DoctorDirectoryPage(rows.map(_map).toList(), page, total);
   }
 
-  Future<Wd05AdministrationReadPage> staffDirectory(DoctorDirectorySession session, {int page = 1}) async {
+  Future<Wd05AdministrationReadPage> staffDirectory(DoctorDirectorySession session, {int page = 1, String search = '', int? exactId}) async {
     await _check(session._actor, session.revision);
     final source = Wd05AdministrationReadRemoteDataSource(apiClient: reader.apiClient,
       loadSession: reader.loadSession, sessionNavigationGuard: reader.sessionNavigationGuard);
-    final rows = await source.load(section: Wd05AdministrationSection.staff, page: page, perPage: 20);
+    final rows = await source.load(section: Wd05AdministrationSection.staff, page: page, perPage: 20, search: search, exactId: exactId);
     await _check(session._actor, session.revision);
     return rows;
   }

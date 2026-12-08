@@ -91,7 +91,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
     final value = search.substring(3).trim();
     final id = int.tryParse(value);
     if (!RegExp(r'^[0-9]{1,18}$').hasMatch(value) || id == null || id <= 0) {
-      throw const FormatException('Invalid clinical Patient ID.');
+      throw const _InvalidPatientSearchId();
     }
     final rows = <Patient>[];
     try {
@@ -234,6 +234,9 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
         ApiFailureKind.invalidResponse =>
           'The backend returned an invalid response. Retry or contact support.',
       };
+    }
+    if (error is _InvalidPatientSearchId) {
+      return 'Enter a valid clinical Patient ID, for example id:123.';
     }
     if (error is FormatException) {
       return 'The backend returned incomplete or malformed patient data.';
@@ -487,4 +490,8 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
       ),
     );
   }
+}
+
+class _InvalidPatientSearchId implements Exception {
+  const _InvalidPatientSearchId();
 }

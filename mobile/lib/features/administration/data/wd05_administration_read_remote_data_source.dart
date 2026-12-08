@@ -318,6 +318,8 @@ class Wd05AdministrationReadRemoteDataSource {
     required Wd05AdministrationSection section,
     int page = 1,
     int perPage = 20,
+    String search = '',
+    int? exactId,
   }) async {
     if (page < 1 ||
         perPage < 1 ||
@@ -327,7 +329,22 @@ class Wd05AdministrationReadRemoteDataSource {
     }
     final revision = sessionNavigationGuard.revision;
     final before = await _authorized(section, revision);
-    final query = section.paged ? '?page=$page&per_page=$perPage' : '';
+    final term = search.trim();
+    if ((term.isNotEmpty || exactId != null) &&
+        section != Wd05AdministrationSection.staff) {
+      throw ArgumentError('Search is supported only for staff.');
+    }
+    if (term.length > 100 || (exactId != null &&
+        (exactId < 1 || exactId > 2147483647 || term.isNotEmpty))) {
+      throw ArgumentError('Invalid staff search.');
+    }
+    final query = section.paged
+        ? '?${Uri(queryParameters: {
+            'page': '$page', 'per_page': '$perPage',
+            if (term.isNotEmpty) 'search': term,
+            if (exactId != null) 'exact_id': '$exactId',
+          }).query}'
+        : '';
     final response = await apiClient.getJson(
       '${section.path}$query',
       bearerToken: before.accessToken,
@@ -336,6 +353,11 @@ class Wd05AdministrationReadRemoteDataSource {
     if (!_current(revision) || !_same(before, after)) {
       throw const Wd05AdministrationReadUnavailable();
     }
-    return _parse(section, response, before.clinicContextId!, page, perPage);
+    final result = _parse(section, response, before.clinicContextId!, page, perPage);
+    if (exactId != null && (result.total > 1 ||
+        result.items.any((item) => item.id != exactId))) {
+      throw const FormatException('Staff search identity mismatch.');
+    }
+    return result;
   }
 }
