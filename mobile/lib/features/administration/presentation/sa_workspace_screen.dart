@@ -1,5 +1,6 @@
 import 'package:clinic_system_pro/features/administration/data/payroll_batch_draft.dart';
 import 'package:clinic_system_pro/features/administration/presentation/operational_picker.dart';
+import 'package:clinic_system_pro/features/administration/presentation/admin_ward_picker.dart';
 import 'package:clinic_system_pro/features/administration/data/operational_selection.dart';
 import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 import 'package:clinic_system_pro/core/currency/currency_search.dart';
@@ -300,6 +301,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     ),
   );
   void _clearDependent(String key) {
+    if (key == 'ward_id' && _operation == SaOperation.adminBedMaintenance) { _fields['id']?.clear(); }
     if (key == 'item_id') {
       _fields['batch_id']?.clear();
       if (const {SaOperation.adminBatchDetail, SaOperation.adminBatchUpdate}.contains(_operation)) { _fields['id']?.clear(); }
@@ -315,7 +317,11 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     final maintenance = field.key == 'id' && OperationalSelection.maintenanceOperation(op);
     final inactiveSupplier = field.key == 'id' && op == SaOperation.adminSupplierReactivate && session.actor.role.trim().toLowerCase() == 'admin';
     final spec = OperationalSelection.sa(op, field.key, values);
-    if ((!maintenance && !inactiveSupplier && spec == null) || (spec != null && !spec.allows(session.actor.role)) ||
+    final wardField = session.actor.role.trim().toLowerCase() == 'admin' ? adminWardField(op, field.key) : null;
+    final parentWard = int.tryParse(values['ward_id'] ?? '');
+    final maintenanceValue = values['under_maintenance'];
+    if (wardField == AdminWardField.maintenanceBed && (parentWard == null || parentWard <= 0 || parentWard > 2147483647 || !const {'true', 'false'}.contains(maintenanceValue))) { return null; }
+    if ((!maintenance && !inactiveSupplier && spec == null && wardField == null) || (spec != null && !spec.allows(session.actor.role)) ||
         (maintenance && !OperationalSelection.assetRoles.contains(session.actor.role.trim().toLowerCase()))) { return null; }
     return IconButton(tooltip: 'Search ${field.label}', icon: const Icon(Icons.search),
       onPressed: _busy || _review != null ? null : () async {
@@ -330,8 +336,12 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             SaOperation.adminMaintenanceStart => 'scheduled', SaOperation.adminMaintenanceComplete => 'in_progress', _ => null,
           });
         }
-        if (!mounted || (target == null && !inactiveSupplier)) { return; }
-        final selected = inactiveSupplier
+        if (!mounted || (target == null && !inactiveSupplier && wardField == null)) { return; }
+        final selected = wardField != null
+            ? await pickAdminWardResource(context, picker, wardField,
+                wardId: wardField == AdminWardField.maintenanceBed ? parentWard : null,
+                underMaintenance: wardField == AdminWardField.maintenanceBed ? maintenanceValue == 'true' : null)
+            : inactiveSupplier
             ? await pickInactiveSupplier(context, picker)
             : await pickOperational(context, picker, target!, title: 'Select ${field.label}');
         if (selected == null || !_valid(generation, session) || !identical(source, widget.source) || op != _operation || _busy || _review != null ||
@@ -484,6 +494,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             onChanged: enabled
                 ? (v) => setState(() {
                     _choices[f.key] = v ?? '';
+                    if (f.key == 'under_maintenance' && _operation == SaOperation.adminBedMaintenance) { _fields['id']?.clear(); }
                     if (f.key == 'movement_type') {
                       _fields['batch_id']?.clear();
                     }
@@ -503,7 +514,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       controller: c,
       enabled: enabled,
       onChanged: (_) {
-        if (const {'item_id', 'staff_id'}.contains(f.key)) {
+        if (const {'item_id', 'staff_id', 'ward_id'}.contains(f.key)) {
           setState(() => _clearDependent(f.key));
         }
       },
