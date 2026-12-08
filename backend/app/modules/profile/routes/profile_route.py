@@ -324,3 +324,39 @@ def win09_avatar_delete():
         return _win09_response(_win09_avatar.remove(_current_user_id(), _win09_claims()))
     except _Win09DomainError as exc:
         return _win09_failure(exc)
+
+# STAFF-WORKSPACE-01: scoped professional directory; never an HR permission grant.
+from app.modules.profile.services import staff_directory_service as _staff_directory
+
+@profile_bp.get('/staff-directory')
+@role_required(*_staff_directory.ROLES)
+def staff_directory_list():
+    try:
+        return _win09_response(_staff_directory.directory())
+    except _Win09DomainError as exc:
+        return _win09_failure(exc)
+
+@profile_bp.get('/staff-directory/<int:staff_id>')
+@role_required(*_staff_directory.ROLES)
+def staff_directory_profile(staff_id):
+    try:
+        return _win09_response(_staff_directory.profile(staff_id))
+    except _Win09DomainError as exc:
+        return _win09_failure(exc)
+
+@profile_bp.patch('/staff-directory/<int:staff_id>')
+@role_required(*_staff_directory.ROLES)
+def staff_directory_edit_self(staff_id):
+    try:
+        return _win09_response(_staff_directory.edit(staff_id))
+    except _Win09DomainError as exc:
+        return _win09_failure(exc)
+
+@profile_bp.get('/staff-directory/<int:staff_id>/avatar')
+@role_required(*_staff_directory.ROLES)
+def staff_directory_avatar(staff_id):
+    try:
+        raw = _staff_directory.picture(staff_id)
+        return _Win09Response(raw, mimetype='image/png', headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','Content-Security-Policy':'sandbox'})
+    except _Win09DomainError as exc:
+        return _win09_failure(exc)

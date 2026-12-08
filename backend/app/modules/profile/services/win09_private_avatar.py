@@ -59,8 +59,13 @@ def status(uid, claims):
 
 
 def read(uid, claims):
+    return _read_authorized_user(_user(uid, claims))
+
+
+def _read_authorized_user(u):
+    # Callers must independently establish target authorization first.
     root, cipher, _ = _configured()
-    u = _user(uid, claims)
+    uid = u.id
     path = _path(root, uid, u.profile_image_storage_key)
     try:
         with path.open('rb') as f:
