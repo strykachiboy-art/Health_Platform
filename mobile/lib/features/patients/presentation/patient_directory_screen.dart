@@ -35,6 +35,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
   bool _refreshing = false;
   bool _resultsStale = false;
   bool _invalidated = false;
+  bool _includeInactive = false;
   String? _errorMessage;
   Object? _lastError;
 
@@ -60,6 +61,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
     _requestGeneration++;
     setState(() {
       _invalidated = true;
+      _includeInactive = false;
       _patients = <Patient>[];
       _total = null;
       _loadingInitial = false;
@@ -85,7 +87,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
     final search = _searchController.text.trim();
     if (!search.toLowerCase().startsWith('id:')) {
       return widget.dataSource.fetchPatients(
-        search: search, page: page, perPage: _pageSize, activeOnly: true,
+        search: search, page: page, perPage: _pageSize, activeOnly: !_includeInactive,
       );
     }
     final value = search.substring(3).trim();
@@ -99,7 +101,9 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
       if (patient.id != id) {
         throw const PatientReadScopeViolationException();
       }
-      if (patient.isActive) rows.add(patient);
+      if (patient.isActive || _includeInactive) {
+        rows.add(patient);
+      }
     } on ApiException catch (error) {
       if (error.statusCode != 404) rethrow;
     }
@@ -303,13 +307,23 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
                 ),
               ),
             ),
+            SwitchListTile(
+              key: const ValueKey('patient-include-inactive'),
+              title: const Text('Include inactive patient records'),
+              subtitle: const Text('Directory discovery only; clinical eligibility is unchanged.'),
+              value: _includeInactive,
+              onChanged: _canUseDirectory ? (value) {
+                setState(() => _includeInactive = value);
+                _onSearchChanged(_searchController.text);
+              } : null,
+            ),
             if (_total != null && _errorMessage == null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    '$_total active patient${_total == 1 ? '' : 's'}',
+                    '$_total ${_includeInactive ? 'matching' : 'active'} patient${_total == 1 ? '' : 's'}',
                   ),
                 ),
               ),
@@ -472,6 +486,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
               children: [
                 Text('Patient no. ${patient.patientNumber}'),
                 Text('Clinical Patient ID: ${patient.id}'),
+                if (!patient.isActive) const Text('Inactive — historical record'),
               ],
             ),
             trailing: IconButton(

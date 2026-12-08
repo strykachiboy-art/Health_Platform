@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/administration/presentation/admin_record_picker.dart';
 import 'package:clinic_system_pro/features/administration/data/payroll_batch_draft.dart';
 import 'package:clinic_system_pro/features/administration/presentation/operational_picker.dart';
 import 'package:clinic_system_pro/features/administration/presentation/admin_ward_picker.dart';
@@ -301,6 +302,11 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     ),
   );
   void _clearDependent(String key) {
+    if (key == 'patient_id' && adminPatientChildOperation(_operation)) {
+      _fields['id']?.clear();
+      _fields['lookup_page']?.clear();
+      _fields['related_patient_id']?.clear();
+    }
     if (key == 'ward_id' && _operation == SaOperation.adminBedMaintenance) { _fields['id']?.clear(); }
     if (key == 'item_id') {
       _fields['batch_id']?.clear();
@@ -318,10 +324,12 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     final inactiveSupplier = field.key == 'id' && op == SaOperation.adminSupplierReactivate && session.actor.role.trim().toLowerCase() == 'admin';
     final spec = OperationalSelection.sa(op, field.key, values);
     final wardField = session.actor.role.trim().toLowerCase() == 'admin' ? adminWardField(op, field.key) : null;
+    final recordField = session.actor.role.trim().toLowerCase() == 'admin'
+        ? adminRecordField(op, field.key, values) : null;
     final parentWard = int.tryParse(values['ward_id'] ?? '');
     final maintenanceValue = values['under_maintenance'];
     if (wardField == AdminWardField.maintenanceBed && (parentWard == null || parentWard <= 0 || parentWard > 2147483647 || !const {'true', 'false'}.contains(maintenanceValue))) { return null; }
-    if ((!maintenance && !inactiveSupplier && spec == null && wardField == null) || (spec != null && !spec.allows(session.actor.role)) ||
+    if ((!maintenance && !inactiveSupplier && spec == null && wardField == null && recordField == null) || (spec != null && !spec.allows(session.actor.role)) ||
         (maintenance && !OperationalSelection.assetRoles.contains(session.actor.role.trim().toLowerCase()))) { return null; }
     return IconButton(tooltip: 'Search ${field.label}', icon: const Icon(Icons.search),
       onPressed: _busy || _review != null ? null : () async {
@@ -336,8 +344,10 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             SaOperation.adminMaintenanceStart => 'scheduled', SaOperation.adminMaintenanceComplete => 'in_progress', _ => null,
           });
         }
-        if (!mounted || (target == null && !inactiveSupplier && wardField == null)) { return; }
-        final selected = wardField != null
+        if (!mounted || (target == null && !inactiveSupplier && wardField == null && recordField == null)) { return; }
+        final selected = recordField != null
+            ? await pickAdminRecord(context, picker, recordField, values, operation: op)
+            : wardField != null
             ? await pickAdminWardResource(context, picker, wardField,
                 wardId: wardField == AdminWardField.maintenanceBed ? parentWard : null,
                 underMaintenance: wardField == AdminWardField.maintenanceBed ? maintenanceValue == 'true' : null)
@@ -348,7 +358,15 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             _values().entries.any((e) => values[e.key] != e.value)) { return; }
         final controller = _fields[field.key];
         if (controller == null) { return; }
-        setState(() { controller.text = '${selected.relatedId ?? selected.id}'; _clearDependent(field.key); _result = null; _error = null; });
+        setState(() {
+          controller.text = '${recordField == null ? selected.relatedId ?? selected.id : selected.id}';
+          _clearDependent(field.key);
+          if (recordField != null && selected.sourcePage != null && _fields.containsKey('lookup_page') && !widget.entryFields.containsKey('lookup_page')) {
+            _fields['lookup_page']!.text = '${selected.sourcePage}';
+          }
+          _result = null;
+          _error = null;
+        });
       });
   }
 
@@ -514,7 +532,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       controller: c,
       enabled: enabled,
       onChanged: (_) {
-        if (const {'item_id', 'staff_id', 'ward_id'}.contains(f.key)) {
+        if (const {'item_id', 'staff_id', 'ward_id', 'patient_id'}.contains(f.key)) {
           setState(() => _clearDependent(f.key));
         }
       },

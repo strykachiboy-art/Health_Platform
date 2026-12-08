@@ -60,15 +60,19 @@ class BillingOutstandingRemoteDataSource {
   Future<OutstandingInvoicePage> fetchOutstanding({
     int page = 1,
     int perPage = 20,
+    int? exactId,
   }) async {
     if (page < 1 || perPage < 1 || perPage > 100) {
       throw ArgumentError('Invalid outstanding-invoice pagination.');
+    }
+    if (exactId != null && (exactId <= 0 || exactId > 2147483647 || page != 1)) {
+      throw ArgumentError('Invalid exact invoice lookup.');
     }
     final revision = sessionNavigationGuard.revision;
     final before = await _requireAdmin(revision);
     final path =
         'api/v1/billing/invoices/outstanding'
-        '?page=$page&per_page=$perPage';
+        '?page=$page&per_page=$perPage${exactId == null ? '' : '&exact_id=$exactId'}';
     final envelope = await apiClient.getJson(
       path,
       bearerToken: before.accessToken,
@@ -77,11 +81,15 @@ class BillingOutstandingRemoteDataSource {
     if (!_same(before, after) || !_current(revision)) {
       throw const BillingReadSessionUnavailable();
     }
-    return OutstandingInvoicePage.fromEnvelope(
+    final result = OutstandingInvoicePage.fromEnvelope(
       envelope,
       expectedClinicId: before.clinicContextId!,
       requestedPage: page,
       requestedPerPage: perPage,
     );
+    if (exactId != null && (result.total > 1 || result.hasNext || result.items.any((row) => row.id != exactId))) {
+      throw const FormatException('Exact outstanding invoice mismatch.');
+    }
+    return result;
   }
 }

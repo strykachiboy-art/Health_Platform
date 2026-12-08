@@ -141,7 +141,7 @@ class _BillingOutstandingScreenState extends State<BillingOutstandingScreen> {
     }
   }
 
-  Future<void> _payInvoice(OutstandingInvoice invoice, int sourcePage, int perPage) async {
+  Future<void> _payInvoice(OutstandingInvoice invoice, int sourcePage, int perPage, {bool exactLookup = false}) async {
     final factory = widget.paymentSource;
     final source = widget.dataSource;
     final generation = _generation;
@@ -152,7 +152,7 @@ class _BillingOutstandingScreenState extends State<BillingOutstandingScreen> {
     setState(() => _paymentOpen = true);
     var opened = false;
     try {
-      final fresh = await source.fetchOutstanding(page: sourcePage, perPage: perPage);
+      final fresh = await source.fetchOutstanding(page: sourcePage, perPage: perPage, exactId: exactLookup ? invoice.id : null);
       if (!mounted || !_current(source, generation, revision)) {
         return;
       }
@@ -163,7 +163,7 @@ class _BillingOutstandingScreenState extends State<BillingOutstandingScreen> {
       opened = true;
       await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => BillingPaymentScreen(
         source: factory(invoice.id), invoice: matching.single,
-        sourcePage: fresh.page, sourcePerPage: fresh.perPage)));
+        sourcePage: fresh.page, sourcePerPage: fresh.perPage, exactLookup: exactLookup)));
     } on Object {
       if (mounted && _current(source, generation, revision)) {
         setState(() => _error = 'Payment evidence unavailable. No payment started.');
@@ -194,27 +194,18 @@ class _BillingOutstandingScreenState extends State<BillingOutstandingScreen> {
     }
     setState(() => _paymentOpen = true);
     try {
-      // B3 selector pages are not the original outstanding list pages.
-      // Locate the selected invoice using its existing authoritative reader.
-      for (var page = 1; page <= 100; page++) {
-        final fresh = await source.fetchOutstanding(page: page, perPage: 20);
-        if (!mounted || !_current(source, generation, revision)) {
-          return;
-        }
-        final matching = fresh.items.where((row) => row.id == option.id).toList();
-        if (matching.length == 1) {
-          setState(() => _paymentOpen = false);
-          await _payInvoice(matching.single, page, 20);
-          return;
-        }
-        if (!fresh.hasNext) {
-          break;
-        }
+      final fresh = await source.fetchOutstanding(page: 1, perPage: 20, exactId: option.id);
+      if (!mounted || !_current(source, generation, revision)) {
+        return;
       }
-      throw const FormatException('Invoice not found in bounded outstanding list.');
+      if (fresh.items.length != 1 || fresh.items.single.id != option.id) {
+        throw const FormatException('Selected invoice is no longer outstanding.');
+      }
+      setState(() => _paymentOpen = false);
+      await _payInvoice(fresh.items.single, 1, 20, exactLookup: true);
     } on Object {
       if (mounted && _current(source, generation, revision)) {
-        setState(() => _error = 'Selected invoice not verified in the first 100 outstanding pages. Browse the outstanding directory or refresh.');
+        setState(() => _error = 'Selected invoice is no longer verified as outstanding. Refresh before any payment.');
       }
     } finally {
       if (mounted && _current(source, generation, revision)) {

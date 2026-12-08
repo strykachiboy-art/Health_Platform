@@ -71,6 +71,7 @@ class BillingPaymentRemoteDataSource {
     required String idempotencyKey,
     required int sourcePage,
     required int sourcePerPage,
+    bool exactLookup = false,
   }) async {
     if (_reserved || _writeAttempted) {
       throw const BillingPaymentAlreadyAttempted();
@@ -98,6 +99,7 @@ class BillingPaymentRemoteDataSource {
       final page = await reader.fetchOutstanding(
         page: sourcePage,
         perPage: sourcePerPage,
+        exactId: exactLookup ? draft.invoice.id : null,
       );
       OutstandingInvoice? fresh;
       for (final row in page.items) {

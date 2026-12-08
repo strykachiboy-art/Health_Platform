@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/features/administration/presentation/admin_record_picker.dart';
+import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -157,6 +159,21 @@ class _DoctorDirectoryScreenState extends State<DoctorDirectoryScreen> {
         _staffId = null; _consultations = null; });
   }
 
+  Future<void> _chooseDepartmentStaff() async {
+    final session = _session;
+    final generation = _generation;
+    if (_busy || session == null || !_current(generation)) {
+      return;
+    }
+    final reader = widget.source.reader;
+    final selected = await pickDoctorDepartmentStaff(context, SpecializedPicker(
+      api: reader.apiClient, load: reader.loadSession, guard: reader.sessionNavigationGuard));
+    if (selected == null || !_current(generation) || _busy) {
+      return;
+    }
+    await _loadConsultations(selected.id);
+  }
+
   Future<void> _loadConsultations(int id, {int page = 1}) => _run(
     (session) => widget.source.staffHistory(session, id, page: page), (data) { _consultations = data; _staffId = id; },
     clear: () { _consultations = null; _staffId = null; });
@@ -272,6 +289,7 @@ class _DoctorDirectoryScreenState extends State<DoctorDirectoryScreen> {
         ] else if (_session != null) ...[
           OutlinedButton(onPressed: _busy ? null : () => _loadPatients(), child: const Text('My previously seen patients')),
           OutlinedButton(onPressed: _busy ? null : () => _loadStaff(), child: const Text('Consultations by clinic staff')),
+          OutlinedButton(onPressed: _busy ? null : _chooseDepartmentStaff, child: const Text('Search staff by department')),
           if (patients != null) ...[
             if (patients.items.isEmpty) const Text('No patients returned.'),
             for (final patient in patients.items) ListTile(title: Text(patient.fullName),

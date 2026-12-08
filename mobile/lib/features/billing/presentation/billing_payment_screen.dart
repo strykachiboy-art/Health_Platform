@@ -18,6 +18,7 @@ class BillingPaymentScreen extends StatefulWidget {
     required this.invoice,
     required this.sourcePage,
     required this.sourcePerPage,
+    this.exactLookup = false,
   }) : assert(sourcePage > 0),
        assert(sourcePerPage > 0);
 
@@ -25,6 +26,7 @@ class BillingPaymentScreen extends StatefulWidget {
   final OutstandingInvoice invoice;
   final int sourcePage;
   final int sourcePerPage;
+  final bool exactLookup;
 
   @override
   State<BillingPaymentScreen> createState() => _BillingPaymentScreenState();
@@ -60,7 +62,7 @@ class _BillingPaymentScreenState extends State<BillingPaymentScreen> {
         oldWidget.invoice.clinicId != widget.invoice.clinicId ||
         oldWidget.invoice.patientId != widget.invoice.patientId ||
         oldWidget.sourcePage != widget.sourcePage ||
-        oldWidget.sourcePerPage != widget.sourcePerPage) {
+        oldWidget.sourcePerPage != widget.sourcePerPage || oldWidget.exactLookup != widget.exactLookup) {
       oldWidget.source.reader.sessionNavigationGuard.removeListener(
         _sessionChanged,
       );
@@ -140,6 +142,7 @@ class _BillingPaymentScreenState extends State<BillingPaymentScreen> {
     final invoiceId = widget.invoice.id;
     final sourcePage = widget.sourcePage;
     final sourcePerPage = widget.sourcePerPage;
+    final exactLookup = widget.exactLookup;
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
@@ -172,7 +175,7 @@ class _BillingPaymentScreenState extends State<BillingPaymentScreen> {
         !identical(widget.source, currentSource) ||
         widget.invoice.id != invoiceId ||
         widget.sourcePage != sourcePage ||
-        widget.sourcePerPage != sourcePerPage) {
+        widget.sourcePerPage != sourcePerPage || widget.exactLookup != exactLookup) {
       return;
     }
     try {
@@ -196,6 +199,7 @@ class _BillingPaymentScreenState extends State<BillingPaymentScreen> {
         idempotencyKey: const Uuid().v4(),
         sourcePage: sourcePage,
         sourcePerPage: sourcePerPage,
+        exactLookup: exactLookup,
       );
       if (!mounted || !_current) return;
       setState(() {
