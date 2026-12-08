@@ -765,6 +765,7 @@ def set_active_status(
     patient_id: int,
     is_active: bool,
     actor_id: Optional[int] = None,
+    reason: Optional[str] = None,
 ) -> Patient:
     patient = _get_patient_or_404(
         patient_id
@@ -778,6 +779,12 @@ def set_active_status(
         raise ValidationError(
             "is_active must be a boolean"
         )
+
+    if reason is not None:
+        if (not isinstance(reason, str) or not reason.strip() or len(reason) > 255
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in reason)):
+            raise ValidationError("Invalid patient status reason")
+        reason = reason.strip()
 
     if patient.is_active == is_active:
         return patient
@@ -799,6 +806,7 @@ def set_active_status(
         ),
         changes={
             "clinic_id": patient.clinic_id,
+            **({"reason": reason} if reason is not None else {}),
             "is_active": {
                 "old": old_status,
                 "new": is_active,

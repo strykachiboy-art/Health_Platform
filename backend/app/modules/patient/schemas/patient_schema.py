@@ -165,6 +165,7 @@ class PatientUpdateSchema(BaseModel):
 
 class PatientStatusUpdateSchema(BaseModel):
     is_active: bool
+    reason: Optional[str] = Field(default=None, min_length=1, max_length=255)
 
     model_config = REQUEST_CONFIG
 

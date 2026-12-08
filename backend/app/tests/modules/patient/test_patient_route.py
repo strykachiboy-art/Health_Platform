@@ -698,7 +698,7 @@ class TestPatientRoutes:
         headers = _headers(
             make_authenticated_staff,
             clinic,
-            Role.RECEPTIONIST,
+            Role.ADMIN,
         )
 
         response = client.patch(
@@ -732,7 +732,7 @@ class TestPatientRoutes:
         headers = _headers(
             make_authenticated_staff,
             clinic,
-            Role.RECEPTIONIST,
+            Role.ADMIN,
         )
 
         response = client.patch(

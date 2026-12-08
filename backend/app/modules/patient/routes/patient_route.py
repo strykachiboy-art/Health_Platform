@@ -558,10 +558,7 @@ def update_patient_route(
 
 
 @patient_bp.patch("/<int:patient_id>/status")
-@role_required(
-    Role.ADMIN,
-    Role.RECEPTIONIST,
-)
+@role_required(Role.ADMIN)
 @active_staff_required
 def set_patient_status_route(
     patient_id: int,
@@ -581,6 +578,7 @@ def set_patient_status_route(
             patient_id=patient.id,
             is_active=data.is_active,
             actor_id=user.id,
+            **({"reason": data.reason} if data.reason is not None else {}),
         )
 
         return jsonify(
