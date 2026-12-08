@@ -98,10 +98,10 @@ class ApiClient {
     final path = uri.path;
     final method = request.method;
     final mime = request.headers['Content-Type'];
-    final read = method == 'GET' && const {
+    final read = method == 'GET' && (const {
       '/api/v1/profile/me/avatar-status', '/api/v1/profile/me/avatar',
       '/api/v1/profile/me/patient-enrollment',
-    }.contains(path) && request.bodyBytes.isEmpty;
+    }.contains(path) || RegExp(r'^/api/v1/profile/staff-directory/[1-9][0-9]{0,9}/avatar$').hasMatch(path)) && request.bodyBytes.isEmpty;
     final delete = method == 'DELETE' && path == '/api/v1/profile/me/avatar' && request.bodyBytes.isEmpty;
     final upload = method == 'POST' && path == '/api/v1/profile/me/avatar' &&
         const {'image/jpeg','image/png'}.contains(mime) &&

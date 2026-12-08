@@ -18,6 +18,8 @@ import 'package:clinic_system_pro/features/auth/data/clinic_context_switch_coord
 import 'package:clinic_system_pro/features/auth/data/authenticated_sign_out_coordinator.dart';
 import 'package:clinic_system_pro/features/profile/data/profile_remote_data_source.dart';
 import 'package:clinic_system_pro/features/profile/presentation/account_clinic_screen.dart';
+import 'package:clinic_system_pro/features/profile/data/staff_directory_remote.dart';
+import 'package:clinic_system_pro/features/profile/presentation/staff_directory_screen.dart';
 import 'package:clinic_system_pro/features/home/presentation/authenticated_home_screen.dart';
 import 'package:clinic_system_pro/features/home/presentation/wd04_clinical_workflow_hub.dart';
 import 'package:clinic_system_pro/features/administration/presentation/wd05_administration_hub.dart';
@@ -1074,6 +1076,23 @@ GoRouter createAppRouter({
             name: 'p23i-ambulance-workspace',
             builder: (context, state) =>
                 p23iWorkspace(P23IWorkspaceMode.ambulance),
+          ),
+          GoRoute(
+            path: '/staff-directory',
+            name: 'staff-workspace-directory',
+            builder: (context, state) {
+              final guard = sessionNavigationGuard;
+              final dashboard = dashboardDataSource;
+              if (guard == null || dashboard == null || !guard.canAccessProtectedRoutes || !identical(dashboard.sessionNavigationGuard, guard)) {
+                return const Scaffold(body: Center(child: Text('Staff directory unavailable.')));
+              }
+              final raw = state.uri.queryParameters['staff_id'];
+              final id = raw == null ? null : int.tryParse(raw);
+              if (raw != null && (id == null || !StaffDirectoryRemote.validId(id))) {
+                return const Scaffold(body: Center(child: Text('Invalid staff reference.')));
+              }
+              return StaffDirectoryScreen(key: ValueKey('staff-directory-$id'), source: StaffDirectoryRemote(dashboard.apiClient,dashboard.loadSession,guard),initialStaffId:id);
+            },
           ),
           GoRoute(
             path: '/account',
@@ -2227,7 +2246,7 @@ GoRouter createAppRouter({
                   body: Center(child: Text('Doctor workspace unavailable.')),
                 );
               }
-              return DoctorDirectoryScreen(source: source);
+              return DoctorDirectoryScreen(source: source, initialStaffId: int.tryParse(state.uri.queryParameters['staff_id'] ?? ''));
             },
           ),
           GoRoute(

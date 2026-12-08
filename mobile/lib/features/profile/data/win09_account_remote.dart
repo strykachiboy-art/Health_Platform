@@ -201,6 +201,20 @@ class Win09AccountRemote {
     return raw;
   }
 
+  Future<Uint8List> colleagueAvatar(int staffId) async {
+    if (staffId <= 0 || staffId > 2147483647) {
+      throw const FormatException('Invalid staff reference.');
+    }
+    final result = await _request('GET', 'api/v1/profile/staff-directory/$staffId/avatar', limit:maxImage,imageResponse:true);
+    final raw = result.body;
+    const signature = [137,80,78,71,13,10,26,10];
+    if (raw.length < 24 || !signature.asMap().entries.every((e)=>raw[e.key]==e.value)) {
+      raw.fillRange(0,raw.length,0);
+      throw const FormatException('Invalid avatar image.');
+    }
+    return raw;
+  }
+
   Future<void> putAvatar(Uint8List bytes, String mime) async {
     if (bytes.isEmpty || bytes.length > maxImage || !const {'image/jpeg','image/png'}.contains(mime)) {
       throw const FormatException('Choose a JPEG or PNG up to 5 MB.');

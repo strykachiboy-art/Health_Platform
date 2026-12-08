@@ -13,6 +13,7 @@ import 'package:clinic_system_pro/features/administration/presentation/wd05_admi
 import 'package:clinic_system_pro/features/coordination/presentation/wd06_coordination_hub.dart';
 import 'package:clinic_system_pro/features/hie/data/hie_remote_data_source.dart';
 import 'package:clinic_system_pro/features/unified_search/data/search_source.dart';
+import 'package:clinic_system_pro/features/profile/data/staff_directory_remote.dart';
 
 /// Navigation suggestions, never authorization grants. The backend enforces
 /// identity, clinic and role for every requested resource.
@@ -531,6 +532,9 @@ List<HomeDestination> homeDestinationsFor({
     } else if (normalizedRole == 'patient') {
       destinations.add(const HomeDestination('my_transfusions', 'My transfusions', '/blood-bank', Icons.bloodtype_outlined));
     }
+  }
+  if ((clinicContextId ?? 0) > 0 && staffDirectoryRoles.contains(normalizedRole)) {
+    destinations.add(const HomeDestination('staff_directory', 'Staff directory', '/staff-directory', Icons.groups_outlined));
   }
   return List<HomeDestination>.unmodifiable(destinations);
 }
