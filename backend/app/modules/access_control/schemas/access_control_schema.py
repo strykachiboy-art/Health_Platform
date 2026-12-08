@@ -7,6 +7,7 @@ from pydantic import (
     Field,
     StrictBool,
     StrictInt,
+    model_validator,
 )
 
 from app.core.enums.role_enums import Role
@@ -124,6 +125,19 @@ class AccessControlUserListQuerySchema(BaseModel):
     )
     role: Role | None = None
     is_active: StrictBool | None = None
+    search: str | None = Field(default=None, max_length=120)
+    exact_id: StrictInt | None = Field(default=None, ge=1, le=2147483647)
+
+    @model_validator(mode="after")
+    def validate_directory_search(self):
+        from unicodedata import category
+        if self.search is not None:
+            if any(category(c).startswith("C") for c in self.search):
+                raise ValueError("Invalid account search")
+            self.search = self.search.strip() or None
+        if self.search and self.exact_id is not None:
+            raise ValueError("Choose email search or exact ID")
+        return self
 
     model_config = ConfigDict(
         extra="forbid",

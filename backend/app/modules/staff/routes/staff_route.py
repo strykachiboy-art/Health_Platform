@@ -1522,3 +1522,10 @@ def b3_staff_excuses():
 def b3_staff_payroll():
     from app.core.utils import administrative_selection as b3_selection
     return b3_selection.hr_records(_current_clinic_id(), 'payroll')
+
+
+@staff_bp.get('/selection/linked-users')
+@role_required(*MANAGEMENT_ROLES)
+def select01_close_linked_users():
+    from app.core.utils.administrative_selection import eligible_linked_users
+    return eligible_linked_users(_current_clinic_id(_current_user()))

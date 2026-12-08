@@ -180,3 +180,27 @@ def assets(cid):
 def maintenance(cid,asset_id):
     require(Asset,cid,asset_id);M=AssetMaintenance
     return response(cid,select(M).where(M.clinic_id==cid,M.asset_id==asset_id),M,(),lambda r:{**fields(r,'id','clinic_id','asset_id','status','scheduled_date'),'label':f'Maintenance {r.id}'},status_filter=(M.status,MaintenanceStatus),order=(M.id.desc(),))
+
+
+def inactive_local_suppliers(cid):
+    from app.modules.inventory.models.inventory_model import InventorySupplier
+    ensure_clinic_active(cid)
+    stmt = select(InventorySupplier).where(InventorySupplier.clinic_id == cid,
+                                          InventorySupplier.is_active.is_(False))
+    return response(cid, stmt, InventorySupplier, (InventorySupplier.name,),
+        lambda r: {**fields(r, 'id', 'clinic_id', 'name', 'is_active'), 'label': r.name},
+        order=(InventorySupplier.name.asc(), InventorySupplier.id.asc()))
+
+
+def eligible_linked_users(cid):
+    from app.core.auth.user.models.user_model import User
+    from app.core.enums.role_enums import Role
+    ensure_clinic_active(cid)
+    # Candidate discovery is narrower than the legacy optional ID writer:
+    # do not expose patient accounts or platform administrators in a staff picker.
+    stmt = select(User).where(User.clinic_id == cid, User.is_active.is_(True),
+        User.role.notin_((Role.PATIENT, Role.SUPER_ADMIN)),
+        ~select(Staff.id).where(Staff.user_id == User.id).correlate(User).exists())
+    return response(cid, stmt, User, (User.email,),
+        lambda r: {**fields(r, 'id', 'clinic_id', 'is_active', 'role'), 'label': r.email},
+        order=(User.email.asc(), User.id.asc()))

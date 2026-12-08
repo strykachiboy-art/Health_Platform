@@ -1523,3 +1523,10 @@ def b3_inventory_transfers():
         raise ValidationError('Active staff required for transfer selection')
     from app.core.utils import administrative_selection as b3_selection
     return b3_selection.transfers(_get_current_clinic_id(), staff.id)
+
+
+@inventory_bp.get('/selection/inactive-suppliers')
+@role_required(Role.ADMIN)
+def select01_close_inactive_suppliers():
+    from app.core.utils.administrative_selection import inactive_local_suppliers
+    return inactive_local_suppliers(_get_current_clinic_id())

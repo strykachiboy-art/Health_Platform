@@ -264,6 +264,11 @@ def list_access_control_users(
             User.is_active == query.is_active
         )
 
+    if query.search:
+        filters.append(func.lower(User.email).contains(query.search.lower(), autoescape=True))
+    if query.exact_id is not None:
+        filters.append(User.id == query.exact_id)
+
     count_statement = select(
         func.count(User.id)
     )
