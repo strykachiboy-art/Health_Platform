@@ -21,7 +21,7 @@ from app.modules.department.models.department_model import Department
 from app.modules.profile.services import win09_private_avatar as avatar
 from app.modules.profile.services.profile_service import update_profile
 
-ROLES = tuple(r for r in Role if r not in (Role.PATIENT, Role.SUPER_ADMIN, Role.OTHER))
+ROLES = tuple(r for r in Role if r not in (Role.PATIENT, Role.SUPER_ADMIN, Role.OTHER, Role.SUPPORT_STAFF))
 
 
 def scope(cid):

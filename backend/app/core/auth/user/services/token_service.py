@@ -212,6 +212,15 @@ def is_token_revoked(
     if user.token_version != token_version:
         return True
 
+    # B3: support users cannot inherit any unreviewed JWT consumer.
+    if user.role.value == 'support_staff':
+        try:
+            from app.modules.access_control.support_role_transition import support_session_allowed
+            if not support_session_allowed(user):
+                return True
+        except Exception:
+            return True
+
     # Protect every jwt_required() route, including refresh, context switch,
     # and restored sessions. Role promotion and MFA factor rotation invalidate
     # older privileged credentials without trusting the Flutter client.

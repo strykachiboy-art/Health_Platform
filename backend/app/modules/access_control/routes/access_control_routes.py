@@ -335,3 +335,12 @@ def support_workspace_route():
 @role_required('support_staff')
 def support_record_route(capability, record_id):
     return jsonify({'success': True, 'data': _support_policy.read_record(capability, record_id)})
+
+
+@access_control_bp.post('/users/<int:user_id>/support-transition')
+@role_required(Role.SUPER_ADMIN)
+@_support_transactional
+def support_transition_route(user_id):
+    from app.modules.access_control.support_role_transition import convert
+    body = _support_body(('expected_token_version','reason'))
+    return jsonify({'success': True, 'data': convert(user_id, **body)})

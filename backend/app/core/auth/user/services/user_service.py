@@ -87,6 +87,9 @@ def register_user(
             "Invalid user role"
         )
 
+    if role is Role.SUPPORT_STAFF:
+        raise ValidationError('Support role requires reviewed account transition')
+
     email = email.lower().strip()
 
     if get_user_by_email(email):

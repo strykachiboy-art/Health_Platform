@@ -22,3 +22,4 @@ class Role(str, Enum):
     AMBULANCE_COORDINATOR = "ambulance_coordinator"
 
     OTHER = "other"
+    SUPPORT_STAFF = "support_staff"

@@ -165,7 +165,12 @@ def _context(actor_id=None, clinic_id=None):
 
 
 def _eligible(uid, clinic_id, role):
-    t = _tables(); u, c, cm, tm = (t[n] for n in ('users','clinics','clinic_memberships','tenant_memberships'))
+    t = _tables()
+    if role == 'support_staff':
+        e = t['support_role_conversions']
+        if _one(sa.select(e.c.user_id).where(e.c.user_id == uid, e.c.clinic_id == clinic_id).with_for_update()) is None:
+            return None
+    u, c, cm, tm = (t[n] for n in ('users','clinics','clinic_memberships','tenant_memberships'))
     stmt = sa.select(u.c.id.label('user_id'), u.c.token_version, cm.c.id.label('clinic_membership_id'), tm.c.id.label('tenant_membership_id')).select_from(
         u.join(cm, cm.c.user_id == u.c.id).join(c, sa.and_(c.c.id == cm.c.clinic_id, c.c.organization_id == cm.c.organization_id))
          .join(tm, sa.and_(tm.c.user_id == u.c.id, tm.c.organization_id == c.c.organization_id))

@@ -338,6 +338,9 @@ def change_user_role(
         new_role,
     )
 
+    if new_role is Role.SUPPORT_STAFF or target.role is Role.SUPPORT_STAFF:
+        raise ConflictError('Support role requires the reviewed transition workflow')
+
     previous_role = target.role
 
     if previous_role is new_role:

@@ -524,3 +524,7 @@ register_review_table(_rbac_profile_db.metadata)
 # RBAC-PROFILE-01 B2: staged policy schema, no role conversion.
 from app.modules.access_control.support_profile_policy import register_policy_tables
 register_policy_tables(_rbac_profile_db.metadata)
+
+# RBAC-PROFILE-01 B3: reviewed conversion receipt.
+from app.modules.access_control.support_role_transition import register_conversion_table
+register_conversion_table(_rbac_profile_db.metadata)
