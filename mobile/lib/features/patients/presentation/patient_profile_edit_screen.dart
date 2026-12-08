@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/patients/presentation/patient_mutation_gate.dart';
 import 'package:flutter/material.dart';
 
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
@@ -345,6 +346,7 @@ class _PatientProfileEditScreenState extends State<PatientProfileEditScreen> {
     try {
       final updated = await widget.dataSource.updatePatient(
         patientId: widget.patient.id,
+        expectedClinicId: widget.patient.clinicId,
         updates: updates,
       );
       if (!mounted) return;
@@ -404,7 +406,13 @@ class _PatientProfileEditScreenState extends State<PatientProfileEditScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PatientMutationGate(
+    source: widget.dataSource,
+    clinicId: widget.patient.clinicId,
+    builder: _buildAuthorized,
+  );
+
+  Widget _buildAuthorized(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Edit patient')),

@@ -1,5 +1,6 @@
 // ignore_for_file: prefer_initializing_formals
 
+import 'package:clinic_system_pro/features/patients/data/patient_workspace_policy.dart';
 import 'package:clinic_system_pro/core/networking/api_client.dart';
 import 'package:clinic_system_pro/core/session/authenticated_session_access.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
@@ -46,6 +47,30 @@ class PatientRemoteDataSource {
   /// The same guard used to scope patient reads. The chart clears on revision changes.
   SessionNavigationGuard? get sessionNavigationGuard => _sessionNavigationGuard;
 
+  /// Legacy read-only adapters may omit both dependencies. No mutation or
+  /// privileged presentation is permitted through that seam.
+  bool get hasWorkspaceSession =>
+      _sessionNavigationGuard != null || _loadSession != null;
+
+  Future<String?> workspaceRole({int? clinicId}) async {
+    final guard = _sessionNavigationGuard;
+    final loader = _loadSession;
+    if (guard == null && loader == null) {
+      return null;
+    }
+    if (guard == null || loader == null || !guard.canAccessProtectedRoutes) {
+      throw const PatientReadSessionMismatchException();
+    }
+    final revision = guard.revision;
+    final actor = await _requireReadSession(loader);
+    if (!guard.canAccessProtectedRoutes ||
+        guard.revision != revision ||
+        (clinicId != null && actor.clinicContextId != clinicId)) {
+      throw const PatientReadSessionMismatchException();
+    }
+    return actor.role.trim().toLowerCase();
+  }
+
   static bool _sameSession(AuthTokenResponse before, AuthTokenResponse after) =>
       before.userId == after.userId &&
       before.clinicContextId == after.clinicContextId &&
@@ -81,11 +106,16 @@ class PatientRemoteDataSource {
   Future<T> _scopedRead<T>(
     Future<T> Function(String bearerToken) request, {
     void Function(T result, int expectedClinicId)? validate,
+    Set<String>? allowedRoles,
+    int? requiredClinicId,
   }) async {
     final guard = _sessionNavigationGuard;
     final loader = _loadSession;
     if (guard == null && loader == null) {
       // Existing test/legacy adapter seam; production always injects both.
+      if (allowedRoles != null) {
+        throw const PatientReadSessionMismatchException();
+      }
       return request(await _loadAccessToken());
     }
     if (guard == null || loader == null) {
@@ -97,6 +127,12 @@ class PatientRemoteDataSource {
     }
     final before = await _requireReadSession(loader);
     if (!guard.canAccessProtectedRoutes || guard.revision != revision) {
+      throw const PatientReadSessionMismatchException();
+    }
+    if ((allowedRoles != null &&
+            !PatientWorkspacePolicy(before.role).permits(allowedRoles)) ||
+        (requiredClinicId != null &&
+            before.clinicContextId != requiredClinicId)) {
       throw const PatientReadSessionMismatchException();
     }
     final result = await request(before.accessToken);
@@ -132,8 +168,10 @@ class PatientRemoteDataSource {
     }
 
     final normalizedSearch = search?.trim();
-    if (exactId != null && (exactId <= 0 || exactId > 2147483647 ||
-        (normalizedSearch != null && normalizedSearch.isNotEmpty))) {
+    if (exactId != null &&
+        (exactId <= 0 ||
+            exactId > 2147483647 ||
+            (normalizedSearch != null && normalizedSearch.isNotEmpty))) {
       throw ArgumentError.value(exactId, 'exactId');
     }
     if (normalizedSearch != null && normalizedSearch.length > 255) {
@@ -169,7 +207,9 @@ class PatientRemoteDataSource {
         if (result.page != page ||
             result.perPage != perPage ||
             result.items.any((patient) => patient.clinicId != clinicId) ||
-            (exactId != null && (result.total > 1 || result.items.any((patient) => patient.id != exactId)))) {
+            (exactId != null &&
+                (result.total > 1 ||
+                    result.items.any((patient) => patient.id != exactId)))) {
           throw const PatientReadScopeViolationException();
         }
       },
@@ -217,19 +257,41 @@ class PatientRemoteDataSource {
   Future<Patient> setPatientStatus({
     required int patientId,
     required bool isActive,
+    String? reason,
+    int? expectedClinicId,
   }) async {
     if (patientId <= 0) {
       throw ArgumentError('patientId must be positive.');
     }
 
-    final bearerToken = await _loadAccessToken();
-    final envelope = await _apiClient.patchJson(
-      'api/v1/patients/$patientId/status',
-      body: <String, dynamic>{'is_active': isActive},
-      bearerToken: bearerToken,
+    if (reason != null &&
+        (reason.trim().isEmpty ||
+            reason.length > 255 ||
+            reason.codeUnits.any((c) => c < 32 || c == 127))) {
+      throw ArgumentError('Invalid status reason.');
+    }
+    return _scopedRead<Patient>(
+      (token) async {
+        final envelope = await _apiClient.patchJson(
+          'api/v1/patients/$patientId/status',
+          body: <String, dynamic>{
+            'is_active': isActive,
+            if (reason != null) 'reason': reason.trim(),
+          },
+          bearerToken: token,
+        );
+        return Patient.fromJson(_dataFromEnvelope(envelope));
+      },
+      allowedRoles: PatientWorkspacePolicy.status,
+      requiredClinicId: expectedClinicId,
+      validate: (result, clinic) {
+        if (result.id != patientId ||
+            result.clinicId != clinic ||
+            result.isActive != isActive) {
+          throw const PatientReadScopeViolationException();
+        }
+      },
     );
-    final data = _dataFromEnvelope(envelope);
-    return Patient.fromJson(data);
   }
 
   Future<Patient> createPatient({
@@ -310,14 +372,22 @@ class PatientRemoteDataSource {
     _addOptionalString(body, 'emirates_id', emiratesId, maxLength: 50);
     _addOptionalString(body, 'umrn', umrn, maxLength: 50);
 
-    final bearerToken = await _loadAccessToken();
-    final envelope = await _apiClient.postJson(
-      'api/v1/patients',
-      body: body,
-      bearerToken: bearerToken,
+    return _scopedRead<Patient>(
+      (token) async {
+        final envelope = await _apiClient.postJson(
+          'api/v1/patients',
+          body: body,
+          bearerToken: token,
+        );
+        return Patient.fromJson(_dataFromEnvelope(envelope));
+      },
+      allowedRoles: PatientWorkspacePolicy.demographics,
+      validate: (result, clinic) {
+        if (result.clinicId != clinic) {
+          throw const PatientReadScopeViolationException();
+        }
+      },
     );
-
-    return Patient.fromJson(_dataFromEnvelope(envelope));
   }
 
   static void _addOptionalString(
@@ -343,6 +413,7 @@ class PatientRemoteDataSource {
   Future<Patient> updatePatient({
     required int patientId,
     required Map<String, dynamic> updates,
+    int? expectedClinicId,
   }) async {
     if (patientId <= 0) {
       throw ArgumentError('patientId must be positive.');
@@ -477,13 +548,23 @@ class PatientRemoteDataSource {
       body[field] = normalized.isEmpty ? null : normalized;
     }
 
-    final bearerToken = await _loadAccessToken();
-    final envelope = await _apiClient.patchJson(
-      'api/v1/patients/$patientId',
-      body: body,
-      bearerToken: bearerToken,
+    return _scopedRead<Patient>(
+      (token) async {
+        final envelope = await _apiClient.patchJson(
+          'api/v1/patients/$patientId',
+          body: body,
+          bearerToken: token,
+        );
+        return Patient.fromJson(_dataFromEnvelope(envelope));
+      },
+      allowedRoles: PatientWorkspacePolicy.demographics,
+      requiredClinicId: expectedClinicId,
+      validate: (result, clinic) {
+        if (result.id != patientId || result.clinicId != clinic) {
+          throw const PatientReadScopeViolationException();
+        }
+      },
     );
-    return Patient.fromJson(_dataFromEnvelope(envelope));
   }
 
   static String _dateOnly(DateTime value) {

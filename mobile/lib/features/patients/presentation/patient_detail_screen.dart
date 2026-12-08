@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/patients/data/patient_workspace_policy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:clinic_system_pro/features/problems/data/problem_source.dart';
@@ -102,7 +103,22 @@ class PatientDetailScreen extends StatefulWidget {
 
 class _PatientDetailScreenState extends State<PatientDetailScreen> {
   Patient? _patient;
-  _WorkspaceSection _sectionSelection = _WorkspaceSection.all;
+  String? _role;
+  PatientWorkspacePolicy get _policy => PatientWorkspacePolicy(_role);
+  bool get _normal => _emergencyBoundGrantId == null;
+  bool get _canEdit => _normal && _policy.canEdit;
+  bool get _canStatus => _normal && _policy.canSetStatus;
+  bool _view(Set<String> roles) =>
+      _policy.permits(roles) ||
+      (!widget.dataSource.hasWorkspaceSession && _role == null);
+  bool _write(Set<String> roles) =>
+      _policy.canWrite(
+        roles,
+        active: _patient?.isActive == true,
+        emergency: !_normal,
+      ) &&
+      !_patientSnapshotStale;
+  _WorkspaceSection _sectionSelection = _WorkspaceSection.overview;
   Object? _lastError;
   String? _errorMessage;
   bool _loading = true;
@@ -121,7 +137,9 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
   void initState() {
     super.initState();
     widget.emergencyAccessContext?.addListener(_onEmergencyAccessChanged);
-    widget.dataSource.sessionNavigationGuard?.addListener(_onWorkspaceSessionChanged);
+    widget.dataSource.sessionNavigationGuard?.addListener(
+      _onWorkspaceSessionChanged,
+    );
     unawaited(_loadPatient());
   }
 
@@ -146,13 +164,18 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
     }
 
     if (patientSourceChanged) {
-      oldWidget.dataSource.sessionNavigationGuard?.removeListener(_onWorkspaceSessionChanged);
-      widget.dataSource.sessionNavigationGuard?.addListener(_onWorkspaceSessionChanged);
-      _sectionSelection = _WorkspaceSection.all;
+      oldWidget.dataSource.sessionNavigationGuard?.removeListener(
+        _onWorkspaceSessionChanged,
+      );
+      widget.dataSource.sessionNavigationGuard?.addListener(
+        _onWorkspaceSessionChanged,
+      );
+      _sectionSelection = _WorkspaceSection.overview;
       // A reused State object must never retain another patient's PHI.
       _requestGeneration++;
       _emergencyBoundGrantId = null;
       _patient = null;
+      _role = null;
       _lastError = null;
       _errorMessage = null;
       _loading = true;
@@ -180,7 +203,9 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
   void dispose() {
     _requestGeneration++;
     widget.emergencyAccessContext?.removeListener(_onEmergencyAccessChanged);
-    widget.dataSource.sessionNavigationGuard?.removeListener(_onWorkspaceSessionChanged);
+    widget.dataSource.sessionNavigationGuard?.removeListener(
+      _onWorkspaceSessionChanged,
+    );
     super.dispose();
   }
 
@@ -193,21 +218,39 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
   }
 
   bool _shows(_WorkspaceSection section) =>
-      _sectionSelection == _WorkspaceSection.all || _sectionSelection == section;
+      _sectionSelection == _WorkspaceSection.all ||
+      _sectionSelection == section;
 
   List<_WorkspaceSection> get _sections => [
-    _WorkspaceSection.all,
     _WorkspaceSection.overview,
-    if (widget.timelineSource != null) _WorkspaceSection.timeline,
-    if (widget.vitalsDataSource != null) _WorkspaceSection.vitals,
-    if (widget.problemSource != null || widget.consultationDataSource != null)
+    if (_normal &&
+        _view(PatientWorkspacePolicy.timeline) &&
+        widget.timelineSource != null)
+      _WorkspaceSection.timeline,
+    if (_view(PatientWorkspacePolicy.vitals) &&
+            widget.vitalsDataSource != null ||
+        _write(const {'doctor'}) && widget.doctorObservationSource != null)
+      _WorkspaceSection.vitals,
+    if (_view(PatientWorkspacePolicy.timeline) &&
+            widget.problemSource != null ||
+        _view(PatientWorkspacePolicy.consultations) &&
+            widget.consultationDataSource != null)
       _WorkspaceSection.problems,
-    if (widget.prescriptionDataSource != null || widget.onEmarRequested != null ||
-        widget.onMedicationReconciliationRequested != null || widget.onPharmacyStockRequested != null)
+    if (_view(PatientWorkspacePolicy.prescriptions) &&
+            widget.prescriptionDataSource != null ||
+        _write(PatientWorkspacePolicy.timeline) &&
+            widget.onEmarRequested != null ||
+        _write(PatientWorkspacePolicy.medrec) &&
+            widget.onMedicationReconciliationRequested != null)
       _WorkspaceSection.medications,
-    if (widget.onLabOrdersRequested != null || widget.onClinicalActionsRequested != null)
+    if (_view(PatientWorkspacePolicy.labs) &&
+            widget.onLabOrdersRequested != null ||
+        _write(PatientWorkspacePolicy.actions) &&
+            widget.onClinicalActionsRequested != null)
       _WorkspaceSection.orders,
-    if (widget.admissionDataSource != null) _WorkspaceSection.care,
+    if (_view(PatientWorkspacePolicy.admission) &&
+        widget.admissionDataSource != null)
+      _WorkspaceSection.care,
   ];
 
   void _onEmergencyAccessChanged() {
@@ -228,9 +271,10 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
     // This helper may run during didUpdateWidget, where build follows
     // automatically; do not call setState from the helper itself.
     _requestGeneration++;
-    _sectionSelection = _WorkspaceSection.all;
+    _sectionSelection = _WorkspaceSection.overview;
     _emergencyBoundGrantId = null;
     _patient = null;
+    _role = null;
     _loading = false;
     _lastError = null;
     _errorMessage =
@@ -255,16 +299,23 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
         ?.emergencyAccessIdForPatient(widget.patientId);
     _emergencyBoundGrantId = emergencyAccessId;
     if (emergencyAccessId != null) {
-      _sectionSelection = _WorkspaceSection.all;
+      _sectionSelection = _WorkspaceSection.overview;
     }
 
     try {
+      final role = await widget.dataSource.workspaceRole();
       final patient = await widget.dataSource.fetchPatient(
         patientId: widget.patientId,
         emergencyAccessId: emergencyAccessId,
       );
       if (patient.id != widget.patientId) {
         throw const FormatException('Patient identity mismatch.');
+      }
+      final confirmedRole = await widget.dataSource.workspaceRole(
+        clinicId: patient.clinicId,
+      );
+      if (role != confirmedRole) {
+        throw const PatientReadSessionMismatchException();
       }
 
       // A grant can expire without emitting a context notification.
@@ -283,6 +334,13 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
       if (!mounted || generation != _requestGeneration) return;
       setState(() {
         _patient = patient;
+        _role = confirmedRole;
+        if (!widget.dataSource.hasWorkspaceSession ||
+            emergencyAccessId != null) {
+          _sectionSelection = _WorkspaceSection.all;
+        } else if (!_sections.contains(_sectionSelection)) {
+          _sectionSelection = _WorkspaceSection.overview;
+        }
         _loading = false;
       });
     } catch (error) {
@@ -295,7 +353,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
       }
 
       setState(() {
-        _sectionSelection = _WorkspaceSection.all;
+        _sectionSelection = _WorkspaceSection.overview;
         _lastError = error;
         _errorMessage = _messageFor(error);
         _loading = false;
@@ -307,6 +365,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
           // Do not keep showing a snapshot after access is rejected or
           // the backend reports that this patient is no longer available.
           _patient = null;
+          _role = null;
         }
       });
     }
@@ -367,7 +426,13 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
 
   Future<void> _openEditPatient() async {
     final patient = _patient;
-    if (patient == null || _loading || _patientSnapshotStale) return;
+    if (patient == null ||
+        _loading ||
+        _patientSnapshotStale ||
+        !_canEdit ||
+        _statusUpdating) {
+      return;
+    }
     final generation = _requestGeneration;
 
     final updated = await Navigator.of(context).push<Patient>(
@@ -401,27 +466,38 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
       appBar: AppBar(
         title: const Text('Patient details'),
         actions: [
-          if (_patient != null && !_loading && !_patientSnapshotStale &&
-              _emergencyBoundGrantId == null && _sections.length > 2)
+          if (_patient != null &&
+              !_loading &&
+              !_patientSnapshotStale &&
+              _emergencyBoundGrantId == null &&
+              _sections.length > 1)
             PopupMenuButton<_WorkspaceSection>(
               key: const ValueKey('clinical-workspace-sections'),
               tooltip: 'Patient workspace sections',
               icon: const Icon(Icons.view_list_outlined),
               initialValue: _sectionSelection,
-              onSelected: (section) => setState(() => _sectionSelection = section),
+              onSelected: (section) =>
+                  setState(() => _sectionSelection = section),
               itemBuilder: (_) => [
                 for (final section in _sections)
                   PopupMenuItem(value: section, child: Text(section.label)),
               ],
             ),
-          if (_patient != null && !_loading && !_statusOutcomeUnknown)
+          if (_patient != null &&
+              !_loading &&
+              !_statusOutcomeUnknown &&
+              !_statusUpdating)
             IconButton(
               key: const ValueKey('patient-detail-refresh-button'),
               tooltip: 'Refresh patient details',
               icon: const Icon(Icons.refresh),
               onPressed: () => unawaited(_loadPatient()),
             ),
-          if (_patient != null && !_loading && !_patientSnapshotStale)
+          if (_patient != null &&
+              !_loading &&
+              !_patientSnapshotStale &&
+              _canEdit &&
+              !_statusUpdating)
             IconButton(
               key: const ValueKey('patient-detail-edit-button'),
               tooltip: 'Edit patient',
@@ -480,108 +556,120 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
       );
     }
 
-    return ListView(
+    final content = ListView(
       key: ValueKey(_sectionSelection),
       padding: const EdgeInsets.all(16),
       children: [
         if (_patientSnapshotStale) _buildStalePatientNotice(),
-        if (_sectionSelection != _WorkspaceSection.all && !_patientSnapshotStale) ...[
-          Text(_sectionSelection.label, key: const ValueKey('clinical-workspace-current-section'),
-            style: Theme.of(context).textTheme.titleMedium),
+        if (_sectionSelection != _WorkspaceSection.all &&
+            !_patientSnapshotStale) ...[
+          Text(
+            _sectionSelection.label,
+            key: const ValueKey('clinical-workspace-current-section'),
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
           if (_sectionSelection != _WorkspaceSection.overview)
             TextButton.icon(
               key: const ValueKey('clinical-workspace-safety-overview'),
-              onPressed: () => setState(() => _sectionSelection = _WorkspaceSection.overview),
+              onPressed: () => setState(
+                () => _sectionSelection = _WorkspaceSection.overview,
+              ),
               icon: const Icon(Icons.health_and_safety_outlined),
               label: const Text('Review allergies and clinical safety'),
             ),
         ],
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    CircleAvatar(
-                      radius: 28,
-                      child: Text(patient.firstName[0].toUpperCase()),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            patient.fullName,
-                            key: const ValueKey('patient-detail-name'),
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 4),
-                          Text('Patient no. ${patient.patientNumber}'),
-                          Wrap(
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Text('Clinical Patient ID: ${patient.id}'),
-                              IconButton(
-                                key: const ValueKey('copy-detail-patient-id'),
-                                tooltip: 'Copy clinical Patient ID',
-                                icon: const Icon(Icons.copy_outlined),
-                                onPressed: _patientSnapshotStale || _emergencyBoundGrantId != null
-                                    ? null
-                                    : () => Clipboard.setData(ClipboardData(text: '${patient.id}')),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Chip(
-                            label: Text(
-                              patient.isActive ? 'Active' : 'Inactive',
-                            ),
-                            avatar: Icon(
-                              patient.isActive
-                                  ? Icons.check_circle_outline
-                                  : Icons.pause_circle_outline,
-                              size: 18,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+        const SizedBox(height: 12),
+        if (_shows(_WorkspaceSection.overview) &&
+            _normal &&
+            !_patientSnapshotStale &&
+            patient.isActive &&
+            _sections.length > 1)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Your workspace',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final section in _sections.where(
+                        (s) => s != _WorkspaceSection.overview,
+                      ))
+                        OutlinedButton(
+                          onPressed: () =>
+                              setState(() => _sectionSelection = section),
+                          child: Text(section.label),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
+        if (_shows(_WorkspaceSection.overview) && _canStatus)
+          _statusManagementCard(patient),
         const SizedBox(height: 12),
-        if (_shows(_WorkspaceSection.overview)) _statusManagementCard(patient),
-        const SizedBox(height: 12),
-        if (_shows(_WorkspaceSection.overview)) _section('Patient information', [
-          _detail('Date of birth', _dateOnly(patient.dateOfBirth)),
-          _detail('Gender', patient.gender),
-          _detail('Blood type', patient.bloodType),
-          _detail('Phone', patient.phone),
-          _detail('Email', patient.email),
-          _detail('Address', patient.address),
-          _detail('Age (years)', _age(patient.dateOfBirth)),
-        ]),
-        if (_shows(_WorkspaceSection.overview)) _section('Clinical information', [
-          _detail('Legacy allergy notes (not verified)', patient.allergies),
-          _detail('Legacy chronic condition notes (not confirmed coded problems)', patient.chronicConditions),
-        ]),
-        if (_sectionSelection == _WorkspaceSection.overview && !_patientSnapshotStale && _emergencyBoundGrantId == null) ...[
-          if (widget.timelineSource != null && identical(widget.timelineSource!.guard, widget.dataSource.sessionNavigationGuard))
-            PatientClinicalHighlights(key: ValueKey('clinical-highlights-${patient.id}'),
-              source: widget.timelineSource!, patientId: patient.id, clinicId: patient.clinicId,
-              labSource: widget.labSummarySource, ordersSource: widget.orderSummarySource),
-          if (widget.hieSource != null && identical(widget.hieSource!.guard, widget.dataSource.sessionNavigationGuard))
-            FhirExportPanel(key: ValueKey('fhir-patient-preview-${patient.id}'),
-              source: widget.hieSource!, patientId: patient.id, clinicId: patient.clinicId),
+        if (_shows(_WorkspaceSection.overview))
+          _section('Patient information', [
+            _detail('Date of birth', _dateOnly(patient.dateOfBirth)),
+            _detail('Gender', patient.gender),
+            _detail('Blood type', patient.bloodType),
+            _detail('Phone', patient.phone),
+            _detail('Email', patient.email),
+            _detail('Address', patient.address),
+            _detail('Age (years)', _age(patient.dateOfBirth)),
+          ]),
+        if (_shows(_WorkspaceSection.overview) &&
+            _view(PatientWorkspacePolicy.directory))
+          _section('Clinical information', [
+            _detail('Legacy allergy notes (not verified)', patient.allergies),
+            _detail(
+              'Legacy chronic condition notes (not confirmed coded problems)',
+              patient.chronicConditions,
+            ),
+          ]),
+        if (_sectionSelection == _WorkspaceSection.overview &&
+            !_patientSnapshotStale &&
+            _emergencyBoundGrantId == null) ...[
+          if (_view(PatientWorkspacePolicy.timeline) &&
+              widget.timelineSource != null &&
+              identical(
+                widget.timelineSource!.guard,
+                widget.dataSource.sessionNavigationGuard,
+              ))
+            PatientClinicalHighlights(
+              key: ValueKey('clinical-highlights-${patient.id}'),
+              source: widget.timelineSource!,
+              patientId: patient.id,
+              clinicId: patient.clinicId,
+              labSource: widget.labSummarySource,
+              ordersSource: widget.orderSummarySource,
+            ),
+          if (_policy.permits(const {'doctor'}) &&
+              widget.hieSource != null &&
+              identical(
+                widget.hieSource!.guard,
+                widget.dataSource.sessionNavigationGuard,
+              ))
+            FhirExportPanel(
+              key: ValueKey('fhir-patient-preview-${patient.id}'),
+              source: widget.hieSource!,
+              patientId: patient.id,
+              clinicId: patient.clinicId,
+            ),
         ],
-        if (_shows(_WorkspaceSection.timeline) && widget.timelineSource != null && !_patientSnapshotStale && _emergencyBoundGrantId == null)
+        if (_view(PatientWorkspacePolicy.timeline) &&
+            _shows(_WorkspaceSection.timeline) &&
+            widget.timelineSource != null &&
+            !_patientSnapshotStale &&
+            _emergencyBoundGrantId == null)
           TimelineEntry(
             key: ValueKey('clinical-timeline-entry-${patient.id}'),
             source: widget.timelineSource!,
@@ -589,22 +677,33 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
             patientId: patient.id,
             clinicId: patient.clinicId,
           ),
-        if ((_shows(_WorkspaceSection.problems) || _sectionSelection == _WorkspaceSection.overview) && widget.problemSource != null && !_patientSnapshotStale && _emergencyBoundGrantId == null)
+        if (_view(PatientWorkspacePolicy.timeline) &&
+            _shows(_WorkspaceSection.problems) &&
+            widget.problemSource != null &&
+            !_patientSnapshotStale &&
+            _emergencyBoundGrantId == null)
           ProblemWorkspaceEntry(
             key: ValueKey('problem-entry-patient-${patient.id}'),
-            source: widget.problemSource!, patientId: patient.id,
-            allowWrite: patient.isActive,
+            source: widget.problemSource!,
+            patientId: patient.id,
+            allowWrite: _write(const {'doctor'}),
           ),
-        if ((_shows(_WorkspaceSection.overview) || _shows(_WorkspaceSection.vitals)) &&
-            widget.doctorObservationSource != null && !_patientSnapshotStale &&
-            _emergencyBoundGrantId == null && patient.isActive)
+        if (_write(const {'doctor'}) &&
+            _shows(_WorkspaceSection.vitals) &&
+            widget.doctorObservationSource != null &&
+            !_patientSnapshotStale &&
+            _emergencyBoundGrantId == null &&
+            patient.isActive)
           DoctorObservationEntry(
             key: ValueKey('doctor-observation-entry-${patient.id}'),
             source: widget.doctorObservationSource!,
             patientId: patient.id,
             clinicId: patient.clinicId,
           ),
-        if (_shows(_WorkspaceSection.overview) && widget.allergyDataSource != null && !_patientSnapshotStale) ...[
+        if (_view(PatientWorkspacePolicy.directory) &&
+            _shows(_WorkspaceSection.overview) &&
+            widget.allergyDataSource != null &&
+            !_patientSnapshotStale) ...[
           const SizedBox(height: 12),
           PatientStructuredAllergiesCard(
             key: ValueKey('patient-structured-allergies-for-${patient.id}'),
@@ -614,7 +713,10 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
         ],
         // Clinical history is mounted only after the patient ID has
         // been verified and the patient snapshot is current.
-        if ((_shows(_WorkspaceSection.vitals) || _sectionSelection == _WorkspaceSection.overview) && widget.vitalsDataSource != null && !_patientSnapshotStale) ...[
+        if (_view(PatientWorkspacePolicy.vitals) &&
+            _shows(_WorkspaceSection.vitals) &&
+            widget.vitalsDataSource != null &&
+            !_patientSnapshotStale) ...[
           const SizedBox(height: 12),
           PatientVitalsHistoryCard(
             key: ValueKey('patient-vitals-for-${patient.id}'),
@@ -622,17 +724,25 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
             dataSource: widget.vitalsDataSource!,
           ),
         ],
-        if ((_shows(_WorkspaceSection.care) || _sectionSelection == _WorkspaceSection.overview) && widget.admissionDataSource != null && !_patientSnapshotStale) ...[
+        if (_view(PatientWorkspacePolicy.admission) &&
+            _shows(_WorkspaceSection.care) &&
+            widget.admissionDataSource != null &&
+            !_patientSnapshotStale) ...[
           const SizedBox(height: 12),
           PatientAdmissionHistoryCard(
             key: ValueKey('patient-admissions-for-${patient.id}'),
-            problemSource: _emergencyBoundGrantId == null ? widget.problemSource : null,
+            problemSource: _normal && _view(PatientWorkspacePolicy.timeline)
+                ? widget.problemSource
+                : null,
             patientId: patient.id,
             dataSource: widget.admissionDataSource!,
           ),
         ],
-        if (_shows(_WorkspaceSection.medications) && widget.admissionDataSource != null && !_patientSnapshotStale) ...[
-          if (widget.onEmarRequested != null)
+        if (_shows(_WorkspaceSection.medications) &&
+            widget.admissionDataSource != null &&
+            !_patientSnapshotStale) ...[
+          if (_write(PatientWorkspacePolicy.timeline) &&
+              widget.onEmarRequested != null)
             ListTile(
               key: ValueKey('p23f-s03c-patient-emar-${patient.id}'),
               leading: const Icon(Icons.medication_outlined),
@@ -642,7 +752,8 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
               ),
               onTap: widget.onEmarRequested,
             ),
-          if (widget.onMedicationReconciliationRequested != null)
+          if (_write(PatientWorkspacePolicy.medrec) &&
+              widget.onMedicationReconciliationRequested != null)
             ListTile(
               key: ValueKey('p23g-patient-medrec-${patient.id}'),
               leading: const Icon(Icons.medical_information_outlined),
@@ -655,21 +766,19 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
         ],
         // Only present these entry points after the patient profile is fresh.
         // Backend role and clinic checks remain authoritative.
-        if (_shows(_WorkspaceSection.orders) && !_patientSnapshotStale && widget.onLabOrdersRequested != null)
+        if (_view(PatientWorkspacePolicy.labs) &&
+            _shows(_WorkspaceSection.orders) &&
+            !_patientSnapshotStale &&
+            widget.onLabOrdersRequested != null)
           ListTile(
             key: ValueKey('p23h-patient-lab-orders-${patient.id}'),
             leading: const Icon(Icons.science_outlined),
             title: const Text('Laboratory orders and results'),
             onTap: widget.onLabOrdersRequested,
           ),
-        if (_shows(_WorkspaceSection.medications) && !_patientSnapshotStale && widget.onPharmacyStockRequested != null)
-          ListTile(
-            key: ValueKey('p23h-pharmacy-stock-${patient.id}'),
-            leading: const Icon(Icons.inventory_2_outlined),
-            title: const Text('Pharmacy stock (authorized staff)'),
-            onTap: widget.onPharmacyStockRequested,
-          ),
-        if (_shows(_WorkspaceSection.orders) && !_patientSnapshotStale && widget.onClinicalActionsRequested != null)
+        if (_write(PatientWorkspacePolicy.actions) &&
+            _shows(_WorkspaceSection.orders) &&
+            widget.onClinicalActionsRequested != null)
           ListTile(
             key: ValueKey('p23h-clinical-actions-${patient.id}'),
             leading: const Icon(Icons.fact_check_outlined),
@@ -679,7 +788,9 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
             ),
             onTap: widget.onClinicalActionsRequested,
           ),
-        if ((_shows(_WorkspaceSection.problems) || _sectionSelection == _WorkspaceSection.overview) && widget.consultationDataSource != null &&
+        if (_view(PatientWorkspacePolicy.consultations) &&
+            _shows(_WorkspaceSection.problems) &&
+            widget.consultationDataSource != null &&
             !_patientSnapshotStale) ...[
           const SizedBox(height: 12),
           PatientConsultationHistoryCard(
@@ -690,7 +801,9 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
         ],
         // These read-only panels require the verified current patient
         // snapshot. Backend authorization remains authoritative.
-        if ((_shows(_WorkspaceSection.medications) || _sectionSelection == _WorkspaceSection.overview) && widget.prescriptionDataSource != null &&
+        if (_view(PatientWorkspacePolicy.prescriptions) &&
+            _shows(_WorkspaceSection.medications) &&
+            widget.prescriptionDataSource != null &&
             !_patientSnapshotStale) ...[
           const SizedBox(height: 12),
           PatientPrescriptionHistoryCard(
@@ -698,10 +811,12 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
             patientId: patient.id,
             dataSource: widget.prescriptionDataSource!,
             onPrescriptionDetailRequested: widget.onPrescriptionDetailRequested,
-            allowCreate: _emergencyBoundGrantId == null && patient.isActive,
+            allowCreate: _write(const {'doctor'}),
           ),
         ],
-        if (_shows(_WorkspaceSection.overview) && widget.clinicalAlertDataSource != null &&
+        if (_view(PatientWorkspacePolicy.alerts) &&
+            _shows(_WorkspaceSection.overview) &&
+            widget.clinicalAlertDataSource != null &&
             !_patientSnapshotStale) ...[
           const SizedBox(height: 12),
           PatientClinicalAlertsCard(
@@ -710,11 +825,212 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
             dataSource: widget.clinicalAlertDataSource!,
           ),
         ],
-        if (_shows(_WorkspaceSection.overview)) _section('Identifiers', [
-          _detail('Emirates ID', patient.emiratesId),
-          _detail('UMRN', patient.umrn),
-        ]),
+        if (_shows(_WorkspaceSection.overview))
+          _section('Identifiers', [
+            _detail('Emirates ID', patient.emiratesId),
+            _detail('UMRN', patient.umrn),
+          ]),
       ],
+    );
+    final identity = Card(
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CircleAvatar(
+                  radius: 22,
+                  child: Text(patient.firstName[0].toUpperCase()),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        patient.fullName,
+                        key: const ValueKey('patient-detail-name'),
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 4),
+                      Text('Patient no. ${patient.patientNumber}'),
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text('Clinical Patient ID: ${patient.id}'),
+                          IconButton(
+                            key: const ValueKey('copy-detail-patient-id'),
+                            tooltip: 'Copy clinical Patient ID',
+                            icon: const Icon(Icons.copy_outlined),
+                            onPressed:
+                                _patientSnapshotStale ||
+                                    _emergencyBoundGrantId != null
+                                ? null
+                                : () => Clipboard.setData(
+                                    ClipboardData(text: '${patient.id}'),
+                                  ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Chip(
+                        backgroundColor: patient.isActive
+                            ? Theme.of(context).colorScheme.primaryContainer
+                            : Theme.of(context).colorScheme.secondaryContainer,
+                        label: Text(patient.isActive ? 'Active' : 'Inactive'),
+                        avatar: Icon(
+                          patient.isActive
+                              ? Icons.check_circle_outline
+                              : Icons.pause_circle_outline,
+                          size: 18,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 1000;
+        final navigation =
+            widget.dataSource.hasWorkspaceSession &&
+            _normal &&
+            !_patientSnapshotStale &&
+            _sections.length > 1;
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: constraints.maxHeight >= 380
+                  ? identity
+                  : ListTile(
+                      title: Text(
+                        patient.fullName,
+                        key: const ValueKey('patient-detail-name'),
+                      ),
+                      subtitle: Text('Clinical Patient ID: ${patient.id}'),
+                      trailing: Text(patient.isActive ? 'Active' : 'Inactive'),
+                    ),
+            ),
+            if (!patient.isActive)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Text(
+                  'Historical record — new clinical actions are restricted.',
+                  key: ValueKey('patient-historical-banner'),
+                ),
+              ),
+            if (_normal &&
+                _view(PatientWorkspacePolicy.timeline) &&
+                widget.allergyDataSource != null &&
+                !_patientSnapshotStale)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.health_and_safety_outlined,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Clinical safety: review verified allergies and alerts.',
+                      ),
+                    ),
+                    if (_sectionSelection != _WorkspaceSection.overview)
+                      TextButton(
+                        onPressed: () => setState(
+                          () => _sectionSelection = _WorkspaceSection.overview,
+                        ),
+                        child: const Text('Review'),
+                      ),
+                  ],
+                ),
+              ),
+            if (!wide && navigation)
+              SizedBox(
+                height: 52,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  children: [
+                    for (final section in _sections)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(section.label),
+                          selected: section == _sectionSelection,
+                          onSelected: (_) =>
+                              setState(() => _sectionSelection = section),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: wide && navigation
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          width: 240,
+                          child: ListView(
+                            padding: const EdgeInsets.all(12),
+                            children: [
+                              Text(
+                                'PATIENT CHART',
+                                style: Theme.of(context).textTheme.labelMedium,
+                              ),
+                              for (final section in _sections)
+                                ListTile(
+                                  selected: section == _sectionSelection,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  leading: Icon(switch (section) {
+                                    _WorkspaceSection.overview =>
+                                      Icons.dashboard_outlined,
+                                    _WorkspaceSection.timeline =>
+                                      Icons.timeline,
+                                    _WorkspaceSection.vitals =>
+                                      Icons.monitor_heart_outlined,
+                                    _WorkspaceSection.problems =>
+                                      Icons.medical_services_outlined,
+                                    _WorkspaceSection.medications =>
+                                      Icons.medication_outlined,
+                                    _WorkspaceSection.orders =>
+                                      Icons.science_outlined,
+                                    _WorkspaceSection.care =>
+                                      Icons.bed_outlined,
+                                    _ => Icons.list_alt,
+                                  }),
+                                  title: Text(section.label),
+                                  onTap: () => setState(
+                                    () => _sectionSelection = section,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const VerticalDivider(width: 1),
+                        Expanded(child: content),
+                      ],
+                    )
+                  : content,
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -848,7 +1164,8 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
   }
 
   Future<void> _confirmPatientStatusChange(Patient patient) async {
-    if (_statusUpdating ||
+    if (!_canStatus ||
+        _statusUpdating ||
         _patientSnapshotStale ||
         _statusOutcomeUnknown ||
         _statusPermissionDenied ||
@@ -865,30 +1182,58 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
         ? 'This will mark the patient as active and include them in active-only patient lists.'
         : 'This will mark the patient as inactive and remove them from active-only patient lists. You can reactivate them later.';
 
+    var reason = '';
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        key: const ValueKey('patient-status-confirmation-dialog'),
-        title: Text(
-          desiredStatus ? 'Activate this patient?' : 'Deactivate this patient?',
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          key: const ValueKey('patient-status-confirmation-dialog'),
+          title: Text(
+            desiredStatus
+                ? 'Activate this patient?'
+                : 'Deactivate this patient?',
+          ),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(explanation),
+              const SizedBox(height: 12),
+              const Text(
+                'This changes the clinical record, not the login account.',
+              ),
+              TextField(
+                key: const ValueKey('patient-status-reason'),
+                maxLength: 255,
+                decoration: const InputDecoration(labelText: 'Audit reason'),
+                onChanged: (value) => refresh(() => reason = value),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              key: const ValueKey('patient-status-cancel-button'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('patient-status-confirm-button'),
+              onPressed: reason.trim().isEmpty
+                  ? null
+                  : () => Navigator.of(dialogContext).pop(true),
+              child: Text(actionLabel),
+            ),
+          ],
         ),
-        content: Text(explanation),
-        actions: [
-          TextButton(
-            key: const ValueKey('patient-status-cancel-button'),
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const ValueKey('patient-status-confirm-button'),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(actionLabel),
-          ),
-        ],
       ),
     );
 
-    if (!mounted || confirmed != true || generation != _requestGeneration) {
+    if (!mounted ||
+        confirmed != true ||
+        generation != _requestGeneration ||
+        !_canStatus ||
+        _statusUpdating ||
+        _patient?.isActive != patient.isActive) {
       return;
     }
 
@@ -901,6 +1246,8 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
       final updated = await widget.dataSource.setPatientStatus(
         patientId: patient.id,
         isActive: desiredStatus,
+        reason: reason.trim(),
+        expectedClinicId: patient.clinicId,
       );
 
       if (!mounted || generation != _requestGeneration) return;
@@ -999,7 +1346,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
   }
 
   Future<void> _reconcilePatientStatus() async {
-    if (_statusUpdating || !_statusOutcomeUnknown) return;
+    if (!_canStatus || _statusUpdating || !_statusOutcomeUnknown) return;
     final generation = _requestGeneration;
     setState(() => _statusUpdating = true);
 
@@ -1040,6 +1387,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
           _lastError = error;
           _errorMessage = _messageFor(error);
           _patient = null;
+          _role = null;
         }
         _statusMessage = needsSignIn
             ? 'Your session is no longer authorized. Sign in again to view current patient status.'

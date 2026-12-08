@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
+import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
+import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -44,6 +47,16 @@ PatientRemoteDataSource _dataSource(
     requestTimeout: requestTimeout,
   ),
   loadAccessToken: () async => 'test-token',
+  loadSession: () async => AuthSessionState.ready(
+    AuthTokenResponse(
+      accessToken: 'test-token',
+      refreshToken: 'fixture-refresh',
+      userId: 42,
+      role: 'admin',
+      clinicContextId: 3,
+    ),
+  ),
+  sessionNavigationGuard: SessionNavigationGuard()..markSessionAvailable(),
 );
 
 void main() {
@@ -107,7 +120,10 @@ void main() {
       expect(find.text('Grace Lovelace'), findsOneWidget);
       expect(find.text('Patient no. PT-0007'), findsOneWidget);
       expect(find.text('Clinical Patient ID: 7'), findsOneWidget);
-      expect(find.byKey(const ValueKey('copy-detail-patient-id')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('copy-detail-patient-id')),
+        findsOneWidget,
+      );
     },
   );
 
@@ -376,7 +392,10 @@ void main() {
       if (request.method == 'PATCH' &&
           request.url.path == '/api/v1/patients/7/status') {
         expect(request.headers['authorization'], 'Bearer test-token');
-        expect(jsonDecode(request.body), {'is_active': false});
+        expect(jsonDecode(request.body), {
+          'is_active': false,
+          'reason': 'Synthetic status review',
+        });
         final updated = _patientJson()..['is_active'] = false;
         return http.Response(
           jsonEncode({'success': true, 'data': updated}),
@@ -400,6 +419,11 @@ void main() {
       find.byKey(const ValueKey('patient-status-action-button')),
     );
     await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('patient-status-reason')),
+      'Synthetic status review',
+    );
+    await tester.pump();
     await tester.tap(
       find.byKey(const ValueKey('patient-status-confirm-button')),
     );
@@ -434,7 +458,10 @@ void main() {
       if (request.method == 'PATCH' &&
           request.url.path == '/api/v1/patients/7/status') {
         expect(request.headers['authorization'], 'Bearer test-token');
-        expect(jsonDecode(request.body), {'is_active': true});
+        expect(jsonDecode(request.body), {
+          'is_active': true,
+          'reason': 'Synthetic status review',
+        });
         final updated = _patientJson()..['is_active'] = true;
         return http.Response(
           jsonEncode({'success': true, 'data': updated}),
@@ -460,6 +487,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Activate this patient?'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('patient-status-reason')),
+      'Synthetic status review',
+    );
+    await tester.pump();
     await tester.tap(
       find.byKey(const ValueKey('patient-status-confirm-button')),
     );
@@ -510,6 +542,11 @@ void main() {
         find.byKey(const ValueKey('patient-status-action-button')),
       );
       await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('patient-status-reason')),
+        'Synthetic status review',
+      );
+      await tester.pump();
       await tester.tap(
         find.byKey(const ValueKey('patient-status-confirm-button')),
       );
@@ -548,7 +585,10 @@ void main() {
           );
         }
         if (request.method == 'PATCH') {
-          expect(jsonDecode(request.body), {'is_active': false});
+          expect(jsonDecode(request.body), {
+            'is_active': false,
+            'reason': 'Synthetic status review',
+          });
           // The test deliberately cannot know if the server applied the change.
           return http.Response(jsonEncode({'success': false}), 503);
         }
@@ -569,6 +609,11 @@ void main() {
         find.byKey(const ValueKey('patient-status-action-button')),
       );
       await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('patient-status-reason')),
+        'Synthetic status review',
+      );
+      await tester.pump();
       await tester.tap(
         find.byKey(const ValueKey('patient-status-confirm-button')),
       );
@@ -602,8 +647,10 @@ void main() {
       await tester.tap(reconcile);
       await tester.pumpAndSettle();
       // Return to the patient header before asserting the updated status.
-      tester.state<ScrollableState>(find.byType(Scrollable).first)
-          .position.jumpTo(0);
+      tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .jumpTo(0);
       await tester.pumpAndSettle();
 
       expect(find.text('Inactive'), findsOneWidget);

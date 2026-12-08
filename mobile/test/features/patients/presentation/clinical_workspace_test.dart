@@ -165,7 +165,12 @@ void main() {
         find.byKey(const ValueKey('clinical-workspace-sections')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Orders and clinical actions'));
+      await tester.tap(
+        find.descendant(
+          of: find.byWidgetPredicate((w) => w is PopupMenuItem),
+          matching: find.text('Orders and clinical actions'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('patient-detail-name')), findsOneWidget);
       final orders = find.byKey(const ValueKey('p23h-patient-lab-orders-7'));

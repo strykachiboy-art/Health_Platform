@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/patients/data/patient_workspace_policy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -36,6 +37,13 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
   bool _resultsStale = false;
   bool _invalidated = false;
   bool _includeInactive = false;
+  String? _role;
+  bool get _canRegister =>
+      _canUseDirectory &&
+      !_loadingInitial &&
+      !_refreshing &&
+      !_resultsStale &&
+      PatientWorkspacePolicy(_role).canEdit;
   String? _errorMessage;
   Object? _lastError;
 
@@ -55,12 +63,24 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(covariant PatientDirectoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.dataSource, widget.dataSource)) {
+      oldWidget.dataSource.sessionNavigationGuard?.removeListener(_invalidate);
+      widget.dataSource.sessionNavigationGuard?.addListener(_invalidate);
+      _invalidate();
+    }
+  }
+
   void _invalidate() {
     if (!mounted) return;
+    _searchController.clear();
     _searchDebounce?.cancel();
     _requestGeneration++;
     setState(() {
       _invalidated = true;
+      _role = null;
       _includeInactive = false;
       _patients = <Patient>[];
       _total = null;
@@ -68,15 +88,20 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
       _loadingMore = false;
       _refreshing = false;
       _resultsStale = false;
-      _errorMessage = 'Session changed. Reopen the authorized patient directory.';
+      _errorMessage =
+          'Session or clinic changed. Reopen the authorized patient directory.';
     });
   }
 
-  bool get _canUseDirectory => !_invalidated &&
-      widget.dataSource.sessionNavigationGuard?.canAccessProtectedRoutes != false;
+  bool get _canUseDirectory =>
+      !_invalidated &&
+      widget.dataSource.sessionNavigationGuard?.canAccessProtectedRoutes !=
+          false;
 
   Future<void> _openAndRefresh(String path) async {
-    if (!_canUseDirectory) return;
+    if (!_canUseDirectory || (path == '/patients/register' && !_canRegister)) {
+      return;
+    }
     await context.push<void>(path);
     if (!mounted || !_canUseDirectory) return;
     _searchDebounce?.cancel();
@@ -87,7 +112,10 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
     final search = _searchController.text.trim();
     if (!search.toLowerCase().startsWith('id:')) {
       return widget.dataSource.fetchPatients(
-        search: search, page: page, perPage: _pageSize, activeOnly: !_includeInactive,
+        search: search,
+        page: page,
+        perPage: _pageSize,
+        activeOnly: !_includeInactive,
       );
     }
     final value = search.substring(3).trim();
@@ -107,26 +135,37 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
     } on ApiException catch (error) {
       if (error.statusCode != 404) rethrow;
     }
-    return PatientPage(items: rows, total: rows.length, page: 1, perPage: _pageSize);
+    return PatientPage(
+      items: rows,
+      total: rows.length,
+      page: 1,
+      perPage: _pageSize,
+    );
   }
 
-  void _onSearchChanged(String _) {
+  void _onSearchChanged(String query, {bool clearResults = false}) {
     _searchDebounce?.cancel();
 
     // Invalidate an in-flight request for the previous query immediately,
     // before the debounce timer allows the next query to be requested.
     _requestGeneration++;
 
+    final retain =
+        !clearResults &&
+        !query.trim().toLowerCase().startsWith('id:') &&
+        _patients.isNotEmpty;
     setState(() {
-      _patients = <Patient>[];
+      if (!retain) {
+        _patients = <Patient>[];
+      }
       _page = 0;
       _total = null;
       _errorMessage = null;
       _lastError = null;
-      _loadingInitial = true;
+      _loadingInitial = !retain;
       _loadingMore = false;
-      _refreshing = false;
-      _resultsStale = false;
+      _refreshing = retain;
+      _resultsStale = retain;
     });
 
     _searchDebounce = Timer(
@@ -150,8 +189,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
       _errorMessage = null;
       _lastError = null;
       if (reset) {
-        // Keep same-query results visible while refreshing them. Search
-        // changes clear the old query immediately in _onSearchChanged.
+        // Retained snapshots are visibly stale and noninteractive until confirmed.
         _loadingInitial = !hasExistingResults;
         _loadingMore = false;
         _refreshing = hasExistingResults;
@@ -161,10 +199,16 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
     });
 
     try {
+      final role = await widget.dataSource.workspaceRole();
       final result = await _readPage(requestedPage);
+      final confirmedRole = await widget.dataSource.workspaceRole();
+      if (role != confirmedRole) {
+        throw const PatientReadSessionMismatchException();
+      }
 
       if (!mounted || generation != _requestGeneration) return;
       setState(() {
+        _role = confirmedRole;
         _patients = reset
             ? result.items
             : <Patient>[..._patients, ...result.items];
@@ -193,6 +237,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
         _refreshing = false;
 
         if (accessRejected) {
+          _role = null;
           // Never retain a displayed directory after authentication or
           // authorization has been rejected by the backend.
           _patients = <Patient>[];
@@ -263,127 +308,186 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
         appBar: AppBar(
           title: const Text('Patient directory'),
           actions: [
-            IconButton(
-              key: const ValueKey('patient-register-button'),
-              tooltip: 'Register patient',
-              icon: const Icon(Icons.person_add_alt_1),
-              onPressed: _canUseDirectory
-                  ? () => unawaited(_openAndRefresh('/patients/register'))
-                  : null,
-            ),
+            if (_canRegister)
+              IconButton(
+                key: const ValueKey('patient-register-button'),
+                tooltip: 'Register patient',
+                icon: const Icon(Icons.person_add_alt_1),
+                onPressed: _canRegister
+                    ? () => unawaited(_openAndRefresh('/patients/register'))
+                    : null,
+              ),
           ],
         ),
-        body: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: TextField(
-                key: const ValueKey('patient-search-field'),
-                controller: _searchController,
-                enabled: _canUseDirectory,
-                focusNode: _searchFocusNode,
-                onChanged: _onSearchChanged,
-                onSubmitted: (_) {
-                  _searchDebounce?.cancel();
-                  unawaited(_loadPage(reset: true));
-                },
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  labelText: 'Search patients',
-                  hintText: 'Name, patient number, or id:123',
-                  prefixIcon: const Icon(Icons.search),
-                  suffixIcon: _searchController.text.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: 'Clear search',
-                          icon: const Icon(Icons.clear),
-                          onPressed: () {
-                            _searchController.clear();
-                            _onSearchChanged('');
-                            setState(() {});
-                          },
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1320),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.folder_shared_outlined,
+                        color: Theme.of(context).colorScheme.primary,
+                        size: 28,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Patient records',
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                            const Text(
+                              'Search verified identities in your selected clinic.',
+                            ),
+                          ],
                         ),
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-            ),
-            SwitchListTile(
-              key: const ValueKey('patient-include-inactive'),
-              title: const Text('Include inactive patient records'),
-              subtitle: const Text('Directory discovery only; clinical eligibility is unchanged.'),
-              value: _includeInactive,
-              onChanged: _canUseDirectory ? (value) {
-                setState(() => _includeInactive = value);
-                _onSearchChanged(_searchController.text);
-              } : null,
-            ),
-            if (_total != null && _errorMessage == null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    '$_total ${_includeInactive ? 'matching' : 'active'} patient${_total == 1 ? '' : 's'}',
+                      ),
+                    ],
                   ),
                 ),
-              ),
-            Expanded(child: _buildResults()),
-            if (_patients.isNotEmpty &&
-                (_errorMessage != null || _resultsStale || _refreshing))
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                child: Column(
-                  children: [
-                    if (_resultsStale)
-                      const Text(
-                        'Showing previously loaded patients. These results may be out of date.',
-                        textAlign: TextAlign.center,
-                      ),
-                    if (_errorMessage != null)
-                      Text(_errorMessage!, textAlign: TextAlign.center),
-                    TextButton(
-                      onPressed: _refreshing
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  child: TextField(
+                    key: const ValueKey('patient-search-field'),
+                    controller: _searchController,
+                    enabled: _canUseDirectory,
+                    focusNode: _searchFocusNode,
+                    onChanged: _onSearchChanged,
+                    onSubmitted: (_) {
+                      _searchDebounce?.cancel();
+                      unawaited(_loadPage(reset: true));
+                    },
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      labelText: 'Search patients',
+                      hintText: 'Name, patient number, or id:123',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: _searchController.text.isEmpty
                           ? null
-                          : () => unawaited(_loadPage(reset: !_needsSignIn)),
+                          : IconButton(
+                              tooltip: 'Clear search',
+                              icon: const Icon(Icons.clear),
+                              onPressed: () {
+                                _searchController.clear();
+                                _onSearchChanged('');
+                                setState(() {});
+                              },
+                            ),
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                SwitchListTile(
+                  key: const ValueKey('patient-include-inactive'),
+                  title: const Text('Include inactive patient records'),
+                  subtitle: const Text(
+                    'Directory discovery only; clinical eligibility is unchanged.',
+                  ),
+                  value: _includeInactive,
+                  onChanged: _canUseDirectory
+                      ? (value) {
+                          setState(() => _includeInactive = value);
+                          _onSearchChanged(
+                            _searchController.text,
+                            clearResults: true,
+                          );
+                        }
+                      : null,
+                ),
+                if (_refreshing && _resultsStale)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16),
+                    child: Text(
+                      'Previous results — selection disabled while searching.',
+                    ),
+                  ),
+                if (_total != null && _errorMessage == null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
                       child: Text(
-                        _refreshing
-                            ? 'Refreshing...'
-                            : (_needsSignIn ? 'Return to sign in' : 'Retry'),
+                        '$_total ${_includeInactive ? 'matching' : 'active'} patient${_total == 1 ? '' : 's'}',
                       ),
                     ),
-                  ],
-                ),
-              ),
-            if (_patients.isNotEmpty &&
-                _total != null &&
-                _patients.length < _total! &&
-                _errorMessage == null &&
-                !_resultsStale &&
-                !_refreshing)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('patient-load-more-button'),
-                    onPressed: _loadingMore
-                        ? null
-                        : () => unawaited(_loadPage(reset: false)),
-                    icon: _loadingMore
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.expand_more),
-                    label: Text(_loadingMore ? 'Loading...' : 'Load more'),
+                  ),
+                if (_loadingInitial || _refreshing)
+                  const LinearProgressIndicator(minHeight: 2),
+                Expanded(
+                  child: Opacity(
+                    opacity: _resultsStale || _refreshing ? 0.55 : 1,
+                    child: _buildResults(),
                   ),
                 ),
-              ),
-          ],
+                if (_patients.isNotEmpty &&
+                    (_errorMessage != null || _resultsStale || _refreshing))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    child: Column(
+                      children: [
+                        if (_resultsStale)
+                          const Text(
+                            'Showing previously loaded patients. These results may be out of date.',
+                            textAlign: TextAlign.center,
+                          ),
+                        if (_errorMessage != null)
+                          Text(_errorMessage!, textAlign: TextAlign.center),
+                        TextButton(
+                          onPressed: _refreshing
+                              ? null
+                              : () =>
+                                    unawaited(_loadPage(reset: !_needsSignIn)),
+                          child: Text(
+                            _refreshing
+                                ? 'Refreshing...'
+                                : (_needsSignIn
+                                      ? 'Return to sign in'
+                                      : 'Retry'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_patients.isNotEmpty &&
+                    _total != null &&
+                    _patients.length < _total! &&
+                    _errorMessage == null &&
+                    !_resultsStale &&
+                    !_refreshing)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('patient-load-more-button'),
+                        onPressed: _loadingMore
+                            ? null
+                            : () => unawaited(_loadPage(reset: false)),
+                        icon: _loadingMore
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.expand_more),
+                        label: Text(_loadingMore ? 'Loading...' : 'Load more'),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -474,32 +578,41 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
         separatorBuilder: (_, _) => const Divider(height: 1),
         itemBuilder: (context, index) {
           final patient = _patients[index];
-          return ListTile(
-            key: ValueKey('patient-row-${patient.id}'),
-            leading: CircleAvatar(
-              child: Text(patient.firstName[0].toUpperCase()),
-            ),
-            title: Text(patient.fullName),
-            subtitle: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Patient no. ${patient.patientNumber}'),
-                Text('Clinical Patient ID: ${patient.id}'),
-                if (!patient.isActive) const Text('Inactive — historical record'),
-              ],
-            ),
-            trailing: IconButton(
-              key: ValueKey('copy-directory-patient-id-${patient.id}'),
-              tooltip: 'Copy clinical Patient ID',
-              icon: const Icon(Icons.copy_outlined),
-              onPressed: !_canUseDirectory || _resultsStale || _refreshing
+          return Card(
+            margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: ListTile(
+              key: ValueKey('patient-row-${patient.id}'),
+              leading: CircleAvatar(
+                child: Text(patient.firstName[0].toUpperCase()),
+              ),
+              title: Text(
+                patient.fullName,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              subtitle: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Patient no. ${patient.patientNumber}'),
+                  Text('Clinical Patient ID: ${patient.id}'),
+                  if (!patient.isActive)
+                    const Text('Inactive — historical record'),
+                ],
+              ),
+              trailing: IconButton(
+                key: ValueKey('copy-directory-patient-id-${patient.id}'),
+                tooltip: 'Copy clinical Patient ID',
+                icon: const Icon(Icons.copy_outlined),
+                onPressed: !_canUseDirectory || _resultsStale || _refreshing
+                    ? null
+                    : () => Clipboard.setData(
+                        ClipboardData(text: '${patient.id}'),
+                      ),
+              ),
+              onTap: !_canUseDirectory || _resultsStale || _refreshing
                   ? null
-                  : () => Clipboard.setData(ClipboardData(text: '${patient.id}')),
+                  : () => unawaited(_openAndRefresh('/patients/${patient.id}')),
             ),
-            onTap: !_canUseDirectory || _resultsStale || _refreshing
-                ? null
-                : () => unawaited(_openAndRefresh('/patients/${patient.id}')),
           );
         },
       ),

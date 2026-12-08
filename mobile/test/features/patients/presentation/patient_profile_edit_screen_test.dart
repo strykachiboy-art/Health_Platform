@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
+import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
+import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -45,6 +48,16 @@ PatientRemoteDataSource _dataSource(MockClient client) =>
         client: client,
       ),
       loadAccessToken: () async => 'test-token',
+      loadSession: () async => AuthSessionState.ready(
+        AuthTokenResponse(
+          accessToken: 'test-token',
+          refreshToken: 'fixture-refresh',
+          userId: 42,
+          role: 'admin',
+          clinicContextId: 3,
+        ),
+      ),
+      sessionNavigationGuard: SessionNavigationGuard()..markSessionAvailable(),
     );
 
 Future<void> _openEditor(

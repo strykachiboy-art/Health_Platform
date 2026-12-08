@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/patients/presentation/patient_mutation_gate.dart';
 import 'package:flutter/material.dart';
 
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
@@ -363,7 +364,10 @@ class _PatientRegistrationScreenState extends State<PatientRegistrationScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      PatientMutationGate(source: widget.dataSource, builder: _buildAuthorized);
+
+  Widget _buildAuthorized(BuildContext context) {
     final patient = _createdPatient;
 
     return Scaffold(

@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
+import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
+import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -49,6 +52,7 @@ Map<String, dynamic> pageJson({
 PatientRemoteDataSource dataSource(
   MockClient client, {
   AuthenticatedAccessTokenLoader? loadAccessToken,
+  bool scoped = false,
 }) {
   return PatientRemoteDataSource(
     apiClient: ApiClient(
@@ -59,6 +63,20 @@ PatientRemoteDataSource dataSource(
       client: client,
     ),
     loadAccessToken: loadAccessToken ?? () async => _token,
+    loadSession: scoped
+        ? () async => AuthSessionState.ready(
+            AuthTokenResponse(
+              accessToken: _token,
+              refreshToken: 'test-refresh',
+              userId: 42,
+              role: 'admin',
+              clinicContextId: 3,
+            ),
+          )
+        : null,
+    sessionNavigationGuard: scoped
+        ? (SessionNavigationGuard()..markSessionAvailable())
+        : null,
   );
 }
 
@@ -176,8 +194,10 @@ void main() {
           });
           addTearDown(client.close);
 
-          final patient = await dataSource(client)
-              .setPatientStatus(patientId: 7, isActive: desiredStatus);
+          final patient = await dataSource(
+            client,
+            scoped: true,
+          ).setPatientStatus(patientId: 7, isActive: desiredStatus);
 
           expect(patient.id, 7);
           expect(patient.isActive, desiredStatus);
@@ -274,7 +294,7 @@ void main() {
       });
       addTearDown(client.close);
 
-      final patient = await dataSource(client).updatePatient(
+      final patient = await dataSource(client, scoped: true).updatePatient(
         patientId: 7,
         updates: {'first_name': ' Grace ', 'phone': null},
       );
@@ -297,8 +317,10 @@ void main() {
         addTearDown(client.close);
 
         await expectLater(
-          dataSource(client)
-              .updatePatient(patientId: 7, updates: {'is_active': false}),
+          dataSource(
+            client,
+            scoped: true,
+          ).updatePatient(patientId: 7, updates: {'is_active': false}),
           throwsArgumentError,
         );
         expect(requests, 0);
@@ -315,7 +337,7 @@ void main() {
         );
       });
       addTearDown(client.close);
-      final source = dataSource(client);
+      final source = dataSource(client, scoped: true);
 
       await expectLater(
         source.updatePatient(patientId: 7, updates: const {}),
@@ -358,7 +380,7 @@ void main() {
         });
         addTearDown(client.close);
 
-        final patient = await dataSource(client).createPatient(
+        final patient = await dataSource(client, scoped: true).createPatient(
           firstName: ' Ada ',
           lastName: ' Lovelace ',
           dateOfBirth: DateTime(1990, 2, 3),
@@ -392,7 +414,7 @@ void main() {
       });
       addTearDown(client.close);
 
-      await dataSource(client).createPatient(
+      await dataSource(client, scoped: true).createPatient(
         firstName: 'Ada',
         lastName: 'Lovelace',
         phone: ' ',
@@ -413,7 +435,10 @@ void main() {
       addTearDown(client.close);
 
       await expectLater(
-        dataSource(client).createPatient(firstName: '  ', lastName: 'Lovelace'),
+        dataSource(
+          client,
+          scoped: true,
+        ).createPatient(firstName: '  ', lastName: 'Lovelace'),
         throwsArgumentError,
       );
 
@@ -444,7 +469,7 @@ void main() {
         addTearDown(client.close);
 
         await expectLater(
-          dataSource(client).createPatient(
+          dataSource(client, scoped: true).createPatient(
             firstName: 'Ada',
             lastName: 'Lovelace',
             email: invalidEmail,
