@@ -128,3 +128,7 @@ class MessageAttachment(db.Model):
 # STORAGE-01: register inert pilot ledger schema with the canonical model registry.
 from app.core.storage.quota_ledger import register_tables
 register_tables(db.metadata)
+
+# STORAGE-01 B4: register inert historical observation schema.
+from app.core.storage.storage_reconciliation import register_observations
+register_observations(db.metadata)

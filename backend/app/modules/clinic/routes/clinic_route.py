@@ -1072,3 +1072,34 @@ def _branding_studio_headers(response):
         response.headers['Cache-Control'] = 'private, no-store, max-age=0'
         response.headers['X-Content-Type-Options'] = 'nosniff'
     return response
+
+
+# STORAGE-01 B4: aggregate historical observations only. No scan or mutation
+# is reachable by HTTP; no platform, billing or clinical role inherits access.
+from app.core.storage import staged_observation
+
+
+@clinic_bp.get('/<int:clinic_id>/storage/overview')
+@role_required(Role.ADMIN)
+def clinic_storage_overview_route(clinic_id):
+    if not staged_observation.enabled():
+        return jsonify({'error': 'Storage overview unavailable'}), 404
+    if request.query_string or request.content_length not in (None, 0) or request.headers.get("Transfer-Encoding") or request.stream.read(1):
+        return jsonify({'error': 'Unexpected storage overview input'}), 422
+    if getattr(g, 'current_clinic_id', None) != clinic_id:
+        return jsonify({'error': 'Storage overview unavailable'}), 403
+    authorization_error = _get_authorized_clinic(clinic_id)
+    if authorization_error:
+        return authorization_error
+    try:
+        return jsonify({'data': staged_observation.overview(clinic_id)}), 200
+    except ValueError:
+        return jsonify({'error': 'Storage overview unavailable'}), 409
+
+
+@clinic_bp.after_request
+def _storage_overview_cache_headers(response):
+    if request.endpoint == 'clinic.clinic_storage_overview_route':
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
