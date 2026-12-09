@@ -20,6 +20,7 @@ from app.extensions import db
 from app.modules.chat.models.media_attendance_model import MediaAttendance
 from app.modules.chat.services import media_authority_service as auth
 from app.modules.chat.services import lan_transport
+from app.modules.chat.services.media_database_owner import PostgresMediaOwner, abandoned_attendance_update
 from app.modules.chat.services.media_operational_policy import staged_enabled
 from app.core.audit.services.audit_service import create_audit_log
 from app.core.enums.audit_enums import AuditAction
@@ -147,6 +148,7 @@ class Runtime:
             raise RuntimeError('Staged media runtime unavailable')
         self.transport=lan_transport.config(app)
         self.app=app;self.owner_pid=os.getpid();self.lock=threading.RLock();self.leases={};self.halt=threading.Event();self.worker=None;self.cursor_staff=0;self.cursor_patient=0;self.sweeps=0;self.last_sweep_error=False
+        self.database_owner=None;self.close_lock=threading.Lock();self.closed=False
         # The staged owner is exclusive for the runner's database. Never run this
         # class in a multi-process Flask deployment.
         from pathlib import Path
@@ -164,21 +166,40 @@ class Runtime:
                 fcntl.flock(self.owner_file.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
         except Exception:
             self.owner_file.close();raise
+        # The local lock remains a second boundary. PostgreSQL also excludes
+        # cooperating owners using a different file path or host. SQLite keeps
+        # its original local-only synthetic contract.
+        self.pipe=None
         try:
-            self.pipe=NativePipe(executable,self.transport.mode,self.transport.args)
-        except Exception:
-            self.owner_file.close();raise
-        try:
-            if self.pipe.call('PING')!='pong':raise EngineError('Native startup failed')
-            # Close records left by an earlier crashed *single* staged owner.
             with app.app_context():
-                db.session.query(MediaAttendance).filter(MediaAttendance.closed_at.is_(None)).update({'closed_at':int(time.time()),'close_reason':'engine_lost'},synchronize_session=False)
-                db.session.commit()
+                dialect=db.engine.dialect.name
+                if dialect=='postgresql':self.database_owner=PostgresMediaOwner(db.engine)
+                elif dialect!='sqlite':raise RuntimeError('Unsupported staged media database')
+            self.pipe=NativePipe(executable,self.transport.mode,self.transport.args)
+            if self.pipe.call('PING')!='pong':raise EngineError('Native startup failed')
+            with app.app_context():
+                if self.database_owner is not None:
+                    self.database_owner.recover(MediaAttendance.__table__,int(time.time()))
+                else:
+                    db.session.execute(abandoned_attendance_update(MediaAttendance.__table__,int(time.time())))
+                    db.session.commit()
             app.extensions[EXTENSION]=self
             if autonomous:
-                self.worker=threading.Thread(target=self._run,daemon=True,name='csp-staged-media-supervisor');self.worker.start()
-        except Exception:
-            self.pipe.stop();self.owner_file.close();raise
+                worker=threading.Thread(target=self._run,daemon=True,name='csp-staged-media-supervisor');worker.start();self.worker=worker
+        except BaseException:
+            # If native stop fails, deliberately retain ownership. Do not admit a
+            # second gateway while the first may still be forwarding.
+            self.halt.set()
+            if self.pipe is not None:
+                try:self.pipe.stop()
+                except Exception:
+                    app.extensions[EXTENSION]=self
+                    raise
+            if app.extensions.get(EXTENSION) is self:app.extensions.pop(EXTENSION)
+            try:
+                if self.database_owner is not None:self.database_owner.release()
+            finally:self.owner_file.close()
+            raise
 
     def __enter__(self):return self
     def __exit__(self,*exc):self.close()
@@ -194,6 +215,14 @@ class Runtime:
     def _assert_owner(self):
         auth.staged()
         if not self.ready():raise ServiceUnavailableError('Media runtime unavailable')
+        self._require_database_owner()
+
+    def _require_database_owner(self):
+        if self.halt.is_set():raise ServiceUnavailableError('Media runtime unavailable')
+        owner=getattr(self,'database_owner',None)
+        if owner is not None and not owner.healthy():
+            self.last_sweep_error=True;self.halt.set();self.pipe.stop()
+            raise ServiceUnavailableError('Media database ownership unavailable')
 
     def _audit(self,lease,event):
         a=lease.admission
@@ -204,6 +233,7 @@ class Runtime:
             new_value={'event':event,'session_kind':a.kind,'lease_actor_id':a.user_id})
 
     def _observe(self,lease,connected,video_frames=0):
+        self._require_database_owner()
         if not connected:return
         a=lease.admission;now=int(time.time())
         row=db.session.get(MediaAttendance,lease.ident)
@@ -217,10 +247,12 @@ class Runtime:
         db.session.commit();lease.ever_connected=True;lease.video_observed=lease.video_observed or video_frames>0
 
     def _finish(self,lease,reason):
+        self._require_database_owner()
         self.leases.pop(lease.ident,None)
         try:self.pipe.call('DROP',lease.ident)
         except EngineError:
             self.pipe.stop();reason='engine_lost'
+        self._require_database_owner()
         row=db.session.get(MediaAttendance,lease.ident)
         if row is not None and row.closed_at is None:
             row.closed_at=int(time.time());row.close_reason=reason
@@ -261,6 +293,7 @@ class Runtime:
             selected=auth.live.gpolicy.video_slots(a,video_user_ids)
             ice_servers=self.transport.ice_servers(a,claims)
             ident=secrets.token_hex(16);lease=Lease(ident,a,dict(claims),time.monotonic())
+            self._require_database_owner()
             try:
                 args=(ident,a.room,str(a.slot),str(len(a.roster)),str(int(a.video)),duration(a,claims))
                 raw=self.pipe.call('OPEN',*args) if selected is None else self.pipe.call('OPEN_SELECTED',*args,','.join(map(str,selected)) or '-')
@@ -277,7 +310,7 @@ class Runtime:
             except (EngineError,ValueError,UnicodeError):
                 self.pipe.stop();raise ServiceUnavailableError('Media engine unavailable') from None
             self.leases[ident]=lease
-            try:self._audit(lease,'LIVE_MEDIA_OFFER_AUTHORIZED');db.session.commit()
+            try:self._require_database_owner();self._audit(lease,'LIVE_MEDIA_OFFER_AUTHORIZED');db.session.commit()
             except Exception:
                 db.session.rollback();self.leases.pop(ident,None)
                 try:self.pipe.call('DROP',ident)
@@ -290,8 +323,11 @@ class Runtime:
         with self.lock:
             self._assert_owner();p=self._owned(kind,clinic,user,sid,ident,claims);a=self._checked(p)
             if p.answered:raise ConflictError('Answer already submitted')
+            self._require_database_owner()
             try:
-                self.pipe.call('ANSWER',ident,sdp.encode().hex());self.pipe.call('RENEW',ident,duration(a,claims));p.answered=True
+                self.pipe.call('ANSWER',ident,sdp.encode().hex())
+                self._require_database_owner()
+                self.pipe.call('RENEW',ident,duration(a,claims));p.answered=True
             except EngineError:
                 self._finish(p,'transport_lost');raise ConflictError('Negotiation failed; explicitly rejoin') from None
             return {'connection_id':ident,'answer_accepted':True,'media_connected':False}
@@ -342,15 +378,20 @@ class Runtime:
                 self.halt.set()
                 self.pipe.stop()
                 return
+            try:self._require_database_owner()
+            except ServiceUnavailableError:return
             for p in list(self.leases.values()):
                 try:
                     a=self._fresh(p);status=self._native_status(p)
                     if p.ever_connected and not status['media_connected']:
                         self._finish(p,'transport_lost');continue
                     self._observe(p,status['media_connected'],status['ingress_video_frames'])
+                    self._require_database_owner()
                     self.pipe.call('RENEW',p.ident,duration(a,p.claims))
                 except Exception:
-                    db.session.rollback();self._finish(p,'revoked')
+                    db.session.rollback()
+                    if self.halt.is_set():return
+                    self._finish(p,'revoked')
             # Existing staff reconciler and patient-specific bounded sweep. No Celery
             # worker or production schedule is installed by this staged host.
             if staged_enabled(self.app, 'CHAT_LIVE_STAGED_ENABLED'):
@@ -374,19 +415,33 @@ class Runtime:
 
     def close(self):
         if self.owner_pid!=os.getpid():raise ServiceUnavailableError('Media runtime unavailable')
-        self.halt.set()
-        # Kill native first so shutdown never extends a forwarding lease.
-        self.pipe.stop()
-        if self.worker is not None:self.worker.join(timeout=15)
-        if self.worker is not None and self.worker.is_alive():raise RuntimeError('Media supervisor did not stop')
-        with self.lock,self.app.app_context():
-            for p in list(self.leases.values()):
-                self.leases.pop(p.ident,None)
-                row=db.session.get(MediaAttendance,p.ident)
-                if row is not None and row.closed_at is None:row.closed_at=int(time.time());row.close_reason='shutdown'
-            db.session.commit()
-            if self.app.extensions.get(EXTENSION) is self:self.app.extensions.pop(EXTENSION)
-            self.owner_file.close()
+        with self.close_lock:
+            if self.closed:return
+            self.halt.set()
+            # Native must be stopped before releasing either owner boundary.
+            # A stop/join failure retains ownership and allows an explicit retry.
+            self.pipe.stop()
+            if self.worker is not None:self.worker.join(timeout=15)
+            if self.worker is not None and self.worker.is_alive():raise RuntimeError('Media supervisor did not stop')
+            with self.lock,self.app.app_context():
+                try:
+                    owner=self.database_owner
+                    if owner is not None and not owner.healthy():
+                        raise ServiceUnavailableError('Media attendance recovery required')
+                    for p in list(self.leases.values()):
+                        row=db.session.get(MediaAttendance,p.ident)
+                        if row is not None and row.closed_at is None:
+                            row.closed_at=max(int(time.time()),row.last_seen_at);row.close_reason='shutdown'
+                    db.session.commit()
+                except Exception:
+                    db.session.rollback();raise
+                finally:
+                    # Native stopped. If persistence failed, leave durable open
+                    # rows for the next exclusive owner; never report success.
+                    self.leases.clear()
+                    if self.database_owner is not None:self.database_owner.release()
+                    self.owner_file.close();self.closed=True
+                    if self.app.extensions.get(EXTENSION) is self:self.app.extensions.pop(EXTENSION)
 
 
 def runtime():
