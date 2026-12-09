@@ -338,6 +338,9 @@ def change_user_role(
         new_role,
     )
 
+    from flask import current_app
+    if (new_role is Role.OTHER or target.role is Role.OTHER) and current_app.config.get('RBAC_SUPPORT_PROFILE_ENABLED') is True:
+        raise ConflictError('Legacy OTHER assignment retired; use reviewed support onboarding')
     if new_role is Role.SUPPORT_STAFF or target.role is Role.SUPPORT_STAFF:
         raise ConflictError('Support role requires the reviewed transition workflow')
 

@@ -528,3 +528,7 @@ register_policy_tables(_rbac_profile_db.metadata)
 # RBAC-PROFILE-01 B3: reviewed conversion receipt.
 from app.modules.access_control.support_role_transition import register_conversion_table
 register_conversion_table(_rbac_profile_db.metadata)
+
+# RBAC-PROFILE-01 B4: reviewed new-account receipts.
+from app.modules.access_control.support_onboarding import register_onboarding_table
+register_onboarding_table(_rbac_profile_db.metadata)

@@ -344,3 +344,46 @@ def support_transition_route(user_id):
     from app.modules.access_control.support_role_transition import convert
     body = _support_body(('expected_token_version','reason'))
     return jsonify({'success': True, 'data': convert(user_id, **body)})
+
+
+# B4: no widening of legacy role routes. Explicit identity-bound self-service.
+from app.modules.access_control import support_onboarding as _support_onboarding
+
+@access_control_bp.post('/support-profile/onboard')
+@role_required(Role.SUPER_ADMIN)
+@_support_transactional
+def support_onboard_route():
+    body=_support_body(('clinic_id','department_id','email','password','first_name','last_name','reason'))
+    return jsonify({'success':True,'data':_support_onboarding.onboard(**body)}),201
+
+@access_control_bp.get('/support-profile/legacy-reconciliation/<int:clinic_id>')
+@role_required(Role.SUPER_ADMIN)
+def support_legacy_reconciliation_route(clinic_id):
+    return jsonify({'success':True,'data':_support_onboarding.reconciliation(clinic_id)})
+
+@access_control_bp.get('/support-profile/legacy-reconciliation')
+@role_required(Role.SUPER_ADMIN)
+def support_global_reconciliation_route():
+    return jsonify({'success':True,'data':_support_onboarding.global_reconciliation()})
+
+@access_control_bp.get('/support-profile/me/profile')
+@role_required('support_staff')
+def support_own_profile_route():
+    return jsonify({'success':True,'data':_support_onboarding.own_profile()})
+
+@access_control_bp.get('/support-profile/me/notifications')
+@role_required('support_staff')
+def support_own_notifications_route():
+    return jsonify({'success':True,'data':_support_onboarding.own_notifications()})
+
+@access_control_bp.get('/support-profile/me/devices')
+@role_required('support_staff')
+def support_own_devices_route():
+    return jsonify({'success':True,'data':_support_onboarding.own_devices()})
+
+@access_control_bp.post('/support-profile/me/devices/<int:device_id>/deactivate')
+@role_required('support_staff')
+@_support_transactional
+def support_deactivate_device_route(device_id):
+    body=_support_body(('reason',))
+    return jsonify({'success':True,'data':_support_onboarding.deactivate_own_device(device_id,**body)})

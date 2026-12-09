@@ -27,6 +27,10 @@ SUPPORT_ENDPOINTS = frozenset({
     ('GET','access_control.support_workspace_route'),
     ('GET','access_control.support_record_route'),
     ('POST','auth.refresh'), ('POST','auth.logout'),
+    ('GET','access_control.support_own_profile_route'),
+    ('GET','access_control.support_own_notifications_route'),
+    ('GET','access_control.support_own_devices_route'),
+    ('POST','access_control.support_deactivate_device_route'),
 })
 
 
@@ -44,7 +48,10 @@ def support_session_allowed(user):
         return False
     t = db.metadata.tables['support_role_conversions']
     receipt = db.session.execute(sa.select(t).where(t.c.user_id == user.id, t.c.clinic_id == user.clinic_id)).mappings().one_or_none()
-    return receipt is not None and user.token_version >= receipt['converted_version']
+    if receipt is not None:
+        return user.token_version >= receipt['converted_version']
+    from app.modules.access_control.support_onboarding import onboarding_receipt
+    return onboarding_receipt(user.id,user.clinic_id)
 
 
 def convert(user_id, expected_token_version, reason):
