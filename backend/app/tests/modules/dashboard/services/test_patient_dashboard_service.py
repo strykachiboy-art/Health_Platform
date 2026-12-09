@@ -221,7 +221,7 @@ def test_rejects_non_patient_role(
         Role.DRIVER,
         Role.AMBULANCE_DISPATCHER,
         Role.AMBULANCE_COORDINATOR,
-        Role.OTHER,
+        Role.SUPPORT_STAFF,
     ],
 )
 def test_rejects_all_non_patient_roles(

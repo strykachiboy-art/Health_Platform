@@ -158,7 +158,7 @@ def _context(actor_id=None, clinic_id=None):
         if not current_app.testing or current_app.config.get('RBAC_PROFILE_B2_REHEARSAL') is not True:
             deny()
         token_version = None
-        support_role = 'other'  # only synthetic no-request test service
+        support_role = 'support_staff'  # retired legacy role cannot be rehearsed
     if not positive(actor_id) or not positive(clinic_id):
         deny()
     return actor_id, clinic_id, support_role, token_version

@@ -43,7 +43,7 @@ class User(db.Model):
     )
 
     role = db.Column(
-        db.Enum(Role),
+        db.Enum(Role, create_constraint=True),
         nullable=False,
     )
 

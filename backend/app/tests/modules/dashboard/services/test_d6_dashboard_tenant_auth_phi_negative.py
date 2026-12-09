@@ -492,7 +492,7 @@ def test_non_receptionist_operations_roles_cannot_trigger_ward_builder(
         Role.DRIVER,
         Role.AMBULANCE_DISPATCHER,
         Role.AMBULANCE_COORDINATOR,
-        Role.OTHER,
+        Role.SUPPORT_STAFF,
     ):
         assert (
             operations_dashboard_service

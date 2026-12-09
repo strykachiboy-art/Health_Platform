@@ -120,8 +120,11 @@ def test_sw_rejects_unsafe_inputs(client, people):
 
 def test_sw_suspended_and_unclassified(client, people, clinic, make_staff, headers_for):
     a,b,_,h,hb,_=people
-    other=make_staff(clinic,role=Role.OTHER);ho=headers_for(other.user)
-    assert client.get(ROOT,headers=ho).status_code==403
+    support=make_staff(clinic,role=Role.SUPPORT_STAFF);ho=headers_for(support.user)
+    # The support JWT boundary rejects this non-allowlisted directory endpoint.
+    assert client.get(ROOT,headers=ho).status_code==401
+    # Even an otherwise eligible directory reader cannot retrieve the support identity.
+    assert client.get(f'{ROOT}/{support.id}',headers=h).status_code==404
     b.status=StaffStatus.SUSPENDED;db.session.commit()
     assert client.get(f'{ROOT}/{b.id}',headers=h).status_code==404
     assert client.get(ROOT,headers=hb).status_code in (401,403,404)

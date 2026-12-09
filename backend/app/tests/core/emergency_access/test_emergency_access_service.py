@@ -273,7 +273,7 @@ class TestRequestEmergencyAccess:
             Role.PATIENT,
             Role.RECEPTIONIST,
             Role.ACCOUNTANT,
-            Role.OTHER,
+            Role.SUPPORT_STAFF,
             Role.DRIVER,
             Role.AMBULANCE_DISPATCHER,
             Role.AMBULANCE_COORDINATOR,

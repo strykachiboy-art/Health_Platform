@@ -264,10 +264,6 @@ def test_dashboard_route_preserves_envelope_filters_and_json_serialization(
             "get_operations_dashboard",
         ),
         (
-            Role.OTHER,
-            "get_operations_dashboard",
-        ),
-        (
             Role.ACCOUNTANT,
             "get_finance_dashboard",
         ),
@@ -422,3 +418,26 @@ def test_operations_schema_is_backward_compatible_and_capacity_is_additive():
     )
 
     assert capacity_field.default is None
+
+
+def test_b5_support_staff_dashboard_dispatch_denied(clinic, make_user, monkeypatch):
+    from app.core.exceptions import ValidationError
+    actor = make_user(clinic, role=Role.SUPPORT_STAFF)
+    def forbidden(**kwargs):
+        raise AssertionError("support role must not dispatch to a legacy dashboard")
+    for target in ("get_super_admin_dashboard", "get_management_dashboard", "get_clinical_dashboard", "get_operations_dashboard", "get_finance_dashboard", "get_patient_dashboard"):
+        monkeypatch.setattr(dashboard_service, target, forbidden)
+    with pytest.raises(ValidationError, match="No dashboard is configured for role"):
+        dashboard_service.get_dashboard(actor_id=actor.id)
+
+
+def test_b5_support_staff_surgery_widget_restricted(monkeypatch):
+    from types import SimpleNamespace
+    from app.modules.dashboard.services import surgery_dashboard_widget_service as service
+    def forbidden(*args, **kwargs):
+        raise AssertionError("support role must not query surgical cases")
+    monkeypatch.setattr(service, "_valid_cases", forbidden)
+    widget = service.build_role_surgery_widget(SimpleNamespace(role=Role.SUPPORT_STAFF, clinic_id=7))
+    assert widget.view == widget.scope == widget.visibility == "restricted"
+    assert widget.total_cases == widget.scheduled_bookings == widget.linked_billing_invoices == 0
+    assert widget.cases == []

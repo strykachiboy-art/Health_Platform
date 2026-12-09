@@ -143,7 +143,6 @@ def test_device_route_allows_admin(
         Role.DRIVER,
         Role.AMBULANCE_DISPATCHER,
         Role.AMBULANCE_COORDINATOR,
-        Role.OTHER,
     ],
 )
 def test_device_route_allows_supported_roles(

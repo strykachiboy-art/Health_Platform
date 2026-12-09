@@ -67,7 +67,7 @@ def test_receptionist_gets_ward_capacity_from_shared_builder(monkeypatch):
         Role.DRIVER,
         Role.AMBULANCE_DISPATCHER,
         Role.AMBULANCE_COORDINATOR,
-        Role.OTHER,
+        Role.SUPPORT_STAFF,
     ],
 )
 def test_non_receptionist_operations_roles_do_not_receive_ward_capacity(

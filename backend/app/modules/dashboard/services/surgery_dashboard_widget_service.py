@@ -150,7 +150,7 @@ def build_role_surgery_widget(actor: User) -> SurgeryDashboardWidgetSchema:
             clinic_id=clinic_id, with_previews=True)
 
     if role in (Role.RECEPTIONIST, Role.DRIVER, Role.AMBULANCE_DISPATCHER,
-                Role.AMBULANCE_COORDINATOR, Role.OTHER):
+                Role.AMBULANCE_COORDINATOR):
         if role is not Role.RECEPTIONIST:
             return _empty('operations')
         # Reception alone may view booking capacity. No PHI/case list.

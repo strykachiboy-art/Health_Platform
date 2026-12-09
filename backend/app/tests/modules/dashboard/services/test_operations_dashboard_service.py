@@ -213,7 +213,6 @@ def test_rejects_all_non_operations_roles(
         Role.DRIVER,
         Role.AMBULANCE_DISPATCHER,
         Role.AMBULANCE_COORDINATOR,
-        Role.OTHER,
     ],
 )
 def test_all_operations_roles_are_allowed(
@@ -1890,7 +1889,7 @@ def test_operations_role_fallback_can_be_disabled(
 ):
     actor = make_user(
         clinic=clinic,
-        role=Role.OTHER,
+        role=Role.SUPPORT_STAFF,
     )
 
     monkeypatch.setattr(

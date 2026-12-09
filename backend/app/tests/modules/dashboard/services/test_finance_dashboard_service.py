@@ -135,7 +135,7 @@ def _make_payment(
         Role.DRIVER,
         Role.AMBULANCE_DISPATCHER,
         Role.AMBULANCE_COORDINATOR,
-        Role.OTHER,
+        Role.SUPPORT_STAFF,
     ],
 )
 def test_get_finance_dashboard_rejects_non_accountant_roles(

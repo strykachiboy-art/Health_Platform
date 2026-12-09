@@ -47,7 +47,6 @@ NOTIFICATION_ROLES = (
     Role.DRIVER,
     Role.AMBULANCE_DISPATCHER,
     Role.AMBULANCE_COORDINATOR,
-    Role.OTHER,
 )
 
 # Read access for a super admin is clinic-context scoped, never global.

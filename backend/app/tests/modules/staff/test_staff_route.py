@@ -2881,7 +2881,6 @@ def test_excuse_serializer_serializes_enum_and_dates(
         Role.AMBULANCE_DISPATCHER,
         Role.AMBULANCE_COORDINATOR,
         Role.ACCOUNTANT,
-        Role.OTHER,
     ],
 )
 def test_staff_list_allows_view_roles(

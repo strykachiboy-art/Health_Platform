@@ -217,7 +217,6 @@ def test_get_dashboard_dispatches_all_clinical_roles(
         Role.DRIVER,
         Role.AMBULANCE_DISPATCHER,
         Role.AMBULANCE_COORDINATOR,
-        Role.OTHER,
     ],
 )
 def test_get_dashboard_dispatches_all_operations_roles(
@@ -447,7 +446,7 @@ def test_get_dashboard_rejects_role_without_dashboard_configuration(
 ):
     actor = make_user(
         clinic,
-        role=Role.OTHER,
+        role=Role.SUPPORT_STAFF,
     )
 
     monkeypatch.setattr(

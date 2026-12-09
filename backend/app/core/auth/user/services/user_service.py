@@ -87,9 +87,6 @@ def register_user(
             "Invalid user role"
         )
 
-    from flask import current_app
-    if role is Role.OTHER and current_app.config.get('RBAC_SUPPORT_PROFILE_ENABLED') is True:
-        raise ValidationError('Legacy OTHER onboarding retired; use reviewed support onboarding')
     if role is Role.SUPPORT_STAFF:
         raise ValidationError('Support role requires reviewed account transition')
 

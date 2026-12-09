@@ -22,7 +22,7 @@ from app.core.enums.role_enums import Role
         Role.DRIVER,
         Role.AMBULANCE_DISPATCHER,
         Role.AMBULANCE_COORDINATOR,
-        Role.OTHER,
+        Role.SUPPORT_STAFF,
     ],
 )
 def test_non_admin_roles_cannot_read_audit_logs(

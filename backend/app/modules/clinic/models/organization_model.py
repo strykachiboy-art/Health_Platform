@@ -55,6 +55,7 @@ class ClinicMembership(db.Model):
     __tablename__ = 'clinic_memberships'
     __table_args__ = (
         db.UniqueConstraint('clinic_id', 'user_id', name='uq_clinic_memberships_clinic_user'),
+        db.CheckConstraint("role IN ('super_admin','admin','doctor','nurse','patient','pharmacist','lab_technician','receptionist','accountant','paramedic','emt','driver','ambulance_dispatcher','ambulance_coordinator','support_staff')", name='ck_clinic_memberships_permanent_role'),
         db.ForeignKeyConstraint(
             ['clinic_id', 'organization_id'],
             ['clinics.id', 'clinics.organization_id'],

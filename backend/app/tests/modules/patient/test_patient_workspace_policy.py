@@ -42,10 +42,13 @@ def test_pw_admin_status_roundtrip(client, clinic, make_patient, make_staff, hea
 def test_pw_nonadmin_status_denied(client, clinic, make_patient, make_staff, headers_for):
     p = make_patient(clinic)
     pid = p.id
-    for role in (Role.RECEPTIONIST, Role.DOCTOR, Role.NURSE, Role.PHARMACIST, Role.LAB_TECHNICIAN, Role.ACCOUNTANT, Role.PARAMEDIC, Role.EMT, Role.DRIVER, Role.AMBULANCE_DISPATCHER, Role.AMBULANCE_COORDINATOR, Role.OTHER):
+    for role in (Role.RECEPTIONIST, Role.DOCTOR, Role.NURSE, Role.PHARMACIST, Role.LAB_TECHNICIAN, Role.ACCOUNTANT, Role.PARAMEDIC, Role.EMT, Role.DRIVER, Role.AMBULANCE_DISPATCHER, Role.AMBULANCE_COORDINATOR, Role.SUPPORT_STAFF):
         h = headers_for(make_staff(clinic, role=role).user)
         r = client.patch(f'/api/v1/patients/{pid}/status', headers=h, json={'is_active': False})
-        assert r.status_code == 403, (role, r.status_code, r.get_json())
+        # SUPPORT_STAFF is blocked by the global JWT consumer boundary before
+        # the legacy route's role check. All other existing cases retain 403.
+        expected = 401 if role is Role.SUPPORT_STAFF else 403
+        assert r.status_code == expected, (role, r.status_code, r.get_json())
         db.session.expire_all()
         assert db.session.get(Patient, pid).is_active is True
 

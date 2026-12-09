@@ -71,55 +71,5 @@ def validate_review(*, actor_id, clinic_id, staff_id, department_id, designation
         raise ReviewDenied('A valid audit reason is required')
     return reason.strip()
 
-
-def record_test_review(*, actor_id, clinic_id, staff_id, department_id, designation, reason):
-    """Internal test-only service. No HTTP route. Caller owns the transaction.
-
-    actor_id must be supplied by a trusted synthetic test, never request data.
-    An event is review evidence only; B3 must revalidate it before migration.
-    """
-    from flask import current_app, has_request_context
-    if not current_app.testing or current_app.config.get('RBAC_PROFILE_B1_REHEARSAL') is not True or has_request_context():
-        raise ReviewDenied('B1 classification is rehearsal-only')
-    reason = validate_review(actor_id=actor_id, clinic_id=clinic_id, staff_id=staff_id,
-                             department_id=department_id, designation=designation, reason=reason)
-    from app.extensions import db
-    from app.core.audit.services.audit_service import create_audit_log
-    from app.core.enums.audit_enums import AuditAction
-    t = db.metadata.tables
-    u, c, cm, tm = (t[n] for n in ('users', 'clinics', 'clinic_memberships', 'tenant_memberships'))
-    s, sd, d = (t[n] for n in ('staff', 'staff_departments', 'departments'))
-    reviews = t['support_profile_reviews']
-    def eligible(user_id, role):
-        return db.session.execute(sa.select(u.c.id).select_from(
-            u.join(cm, cm.c.user_id == u.c.id).join(c, sa.and_(c.c.id == cm.c.clinic_id, c.c.organization_id == cm.c.organization_id))
-             .join(tm, sa.and_(tm.c.user_id == u.c.id, tm.c.organization_id == c.c.organization_id))
-        ).where(u.c.id == user_id, u.c.role == role.upper(), u.c.is_active.is_(True),
-                u.c.clinic_id == clinic_id, c.c.id == clinic_id, c.c.status == 'ACTIVE',
-                cm.c.role == role, cm.c.is_active.is_(True), cm.c.revoked_at.is_(None),
-                tm.c.is_active.is_(True), tm.c.status == 'active').with_for_update()).scalar_one_or_none()
-    # Existing clinic administrator only; no organization-role substitution or global-role mutation.
-    if eligible(actor_id, 'admin') is None:
-        raise ReviewDenied('Review unavailable')
-    subject = db.session.execute(sa.select(s.c.user_id).select_from(
-        s.join(sd, sa.and_(sd.c.staff_id == s.c.id, sd.c.clinic_id == s.c.clinic_id))
-         .join(d, sa.and_(d.c.id == sd.c.department_id, d.c.clinic_id == sd.c.clinic_id))
-    ).where(s.c.id == staff_id, s.c.clinic_id == clinic_id, s.c.status == 'ACTIVE',
-            sd.c.department_id == department_id, sd.c.status == 'ACTIVE', sd.c.ended_at.is_(None),
-            d.c.status == 'ACTIVE').with_for_update()).scalar_one_or_none()
-    if subject is None or subject == actor_id or eligible(subject, 'other') is None:
-        raise ReviewDenied('Review unavailable')
-    # Savepoint prevents a partially recorded event if the existing audit writer fails.
-    with db.session.begin_nested():
-        event_id = db.session.execute(reviews.insert().values(
-            clinic_id=clinic_id, staff_id=staff_id, subject_user_id=subject,
-            reviewer_user_id=actor_id, department_id=department_id, designation=designation,
-            catalogue_version=CATALOGUE_VERSION, reason=reason, created_at=datetime.now(timezone.utc)
-        )).inserted_primary_key[0]
-        create_audit_log(action=AuditAction.CREATE, entity_type='SupportProfileReview', entity_id=event_id,
-                         user_id=actor_id, clinic_id=clinic_id, reason=reason,
-                         new_value={'staff_id': staff_id, 'subject_user_id': subject, 'department_id': department_id,
-                                    'designation': designation, 'catalogue_version': CATALOGUE_VERSION,
-                                    'operational_grants': False})
-        db.session.flush()
-    return event_id
+def record_test_review(**kwargs):
+    raise ReviewDenied('Historical B1 rehearsal requires its original pinned source')

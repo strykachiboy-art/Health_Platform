@@ -92,7 +92,7 @@ def _date_at(
         Role.DRIVER,
         Role.AMBULANCE_DISPATCHER,
         Role.AMBULANCE_COORDINATOR,
-        Role.OTHER,
+        Role.SUPPORT_STAFF,
     ],
 )
 def test_get_management_dashboard_rejects_non_admin_roles(

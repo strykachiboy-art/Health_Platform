@@ -42,7 +42,6 @@ PROFILE_ROLES = (
     Role.ADMIN,
     Role.ACCOUNTANT,
     Role.PARAMEDIC,
-    Role.OTHER,
     Role.DRIVER,
     Role.EMT,
     Role.AMBULANCE_DISPATCHER,

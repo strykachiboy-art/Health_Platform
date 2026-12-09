@@ -56,7 +56,6 @@ VIEW_ROLES = (
     Role.DRIVER,
     Role.AMBULANCE_DISPATCHER,
     Role.AMBULANCE_COORDINATOR,
-    Role.OTHER,
 )
 
 

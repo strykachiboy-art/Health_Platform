@@ -109,28 +109,26 @@ def onboard(clinic_id, department_id, email, password, first_name, last_name, re
 def reconciliation(clinic_id):
     """Read-only per-clinic review queue. Never certifies global enum retirement."""
     from app.modules.access_control.support_profile_policy import positive
-    from app.core.enums.role_enums import Role
     if not positive(clinic_id): raise ValidationError('Clinic required')
     _super_actor(clinic_id)
     t = _db().metadata.tables; c,u,cm=t['clinics'],t['users'],t['clinic_memberships']
     if _one(sa.select(c.c.id).where(c.c.id==clinic_id)) is None: deny()
     # Include inactive accounts and orphan legacy clinic grants. Only aggregate
     # counts are exposed here; no automatic conversion or hidden global scan.
-    legacy = _db().session.execute(sa.select(sa.func.count()).select_from(u).where(u.c.clinic_id==clinic_id,u.c.role==Role.OTHER)).scalar_one()
+    legacy = _db().session.execute(sa.select(sa.func.count()).select_from(u).where(u.c.clinic_id==clinic_id,sa.cast(u.c.role,sa.String)=='OTHER')).scalar_one()
     grants = _db().session.execute(sa.select(sa.func.count()).select_from(cm).where(cm.c.clinic_id==clinic_id,cm.c.role=='other')).scalar_one()
-    return {'clinic_id':clinic_id,'legacy_accounts':legacy,'legacy_memberships':grants,'physical_retirement_ready':False}
+    return {'clinic_id':clinic_id,'legacy_accounts':legacy,'legacy_memberships':grants,'physical_retirement_ready':legacy==0 and grants==0}
 
 
 def global_reconciliation():
     """Platform-only aggregate census, including inactive and unassigned users."""
-    from app.core.enums.role_enums import Role
     _super_actor(None)
     t=_db().metadata.tables; u,cm=t['users'],t['clinic_memberships']
     session=_db().session
-    legacy=session.execute(sa.select(sa.func.count()).select_from(u).where(u.c.role==Role.OTHER)).scalar_one()
-    unassigned=session.execute(sa.select(sa.func.count()).select_from(u).where(u.c.role==Role.OTHER,u.c.clinic_id.is_(None))).scalar_one()
+    legacy=session.execute(sa.select(sa.func.count()).select_from(u).where(sa.cast(u.c.role,sa.String)=='OTHER')).scalar_one()
+    unassigned=session.execute(sa.select(sa.func.count()).select_from(u).where(sa.cast(u.c.role,sa.String)=='OTHER',u.c.clinic_id.is_(None))).scalar_one()
     grants=session.execute(sa.select(sa.func.count()).select_from(cm).where(cm.c.role=='other')).scalar_one()
-    return {'legacy_accounts':legacy,'unassigned_legacy_accounts':unassigned,'legacy_memberships':grants,'physical_retirement_ready':False}
+    return {'legacy_accounts':legacy,'unassigned_legacy_accounts':unassigned,'legacy_memberships':grants,'physical_retirement_ready':legacy==0 and grants==0}
 
 
 def _self_context():
