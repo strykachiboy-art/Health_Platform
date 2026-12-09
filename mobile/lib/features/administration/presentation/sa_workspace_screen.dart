@@ -18,6 +18,8 @@ import '../data/sa_workspace_contract.dart';
 import '../data/sa_workspace_remote.dart';
 import 'integration_setup_screen.dart';
 import 'patient_booking_policy_screen.dart';
+import 'package:clinic_system_pro/features/storage/data/storage_observation_remote.dart';
+import 'package:clinic_system_pro/features/storage/presentation/storage_dashboard.dart';
 import 'package:clinic_system_pro/features/settings/data/clinic_settings_remote_data_source.dart';
 import 'package:clinic_system_pro/features/settings/presentation/clinic_settings_screen.dart';
 
@@ -580,7 +582,21 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     final review = _review;
     final result = _result;
     return Scaffold(
-      appBar: AppBar(title: Text(_workspaceTitle)),
+      appBar: AppBar(title: Text(_workspaceTitle), actions: [
+        if (widget.entryOperation == null && widget.source.adminMode &&
+            !widget.source.doctorMode && s.actor.role.trim().toLowerCase() == 'admin' &&
+            (s.clinic ?? 0) > 0)
+          IconButton(
+            tooltip: 'Storage intelligence',
+            key: const ValueKey('clinic-storage-intelligence'),
+            icon: const Icon(Icons.storage),
+            onPressed: _busy || review != null ? null : () {
+              unawaited(Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                builder: (_) => StorageDashboard(remote: StorageObservationRemote(widget.source, s)),
+              )));
+            },
+          ),
+      ]),
       body: ListView(
         key: const ValueKey('sa-workspace'),
         padding: const EdgeInsets.all(20),
