@@ -2,6 +2,7 @@
 No push provider, clinical payload, new queue, or access grant. Staged-only.
 """
 from flask import current_app
+from app.modules.chat.services.media_operational_policy import staged_enabled
 from app.core.enums.notification_enums import NotificationType, NotificationPriority
 from app.core.enums.chat_enums import ParticipantStatus, ConversationStatus
 from app.core.exceptions import NotFoundError
@@ -9,7 +10,7 @@ from app.extensions import db
 
 
 def enabled():
-    return current_app.testing and current_app.config.get('CHAT_G_NOTIFICATIONS_STAGED_ENABLED') is True
+    return staged_enabled(current_app, 'CHAT_G_NOTIFICATIONS_STAGED_ENABLED')
 
 
 def eligible(clinic, user):

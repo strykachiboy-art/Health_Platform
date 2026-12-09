@@ -5,6 +5,7 @@ SDP and media are not persisted. No automatic startup or production activation.
 """
 from dataclasses import dataclass
 import os
+import math
 from pathlib import Path
 import queue
 import re
@@ -19,6 +20,7 @@ from app.extensions import db
 from app.modules.chat.models.media_attendance_model import MediaAttendance
 from app.modules.chat.services import media_authority_service as auth
 from app.modules.chat.services import lan_transport
+from app.modules.chat.services.media_operational_policy import staged_enabled
 from app.core.audit.services.audit_service import create_audit_log
 from app.core.enums.audit_enums import AuditAction
 from app.modules.chat.services.case_meeting_service import reconcile_due
@@ -116,11 +118,15 @@ def deny():return NotFoundError('Media connection unavailable')
 
 def claims_current(claims, clinic_id, user_id):
     try:
-        if (claims.get('type')!='access' or int(claims['sub'])!=user_id or claims.get('clinic_context_id')!=clinic_id
-                or not isinstance(claims.get('jti'),str) or not claims['jti'] or float(claims['exp'])<=time.time()
+        exp=claims['exp']
+        if (type(user_id) is not int or user_id<=0 or type(clinic_id) is not int or clinic_id<=0
+                or claims.get('type')!='access' or claims.get('sub')!=str(user_id)
+                or type(claims.get('clinic_context_id')) is not int or claims['clinic_context_id']!=clinic_id
+                or not isinstance(claims.get('jti'),str) or not claims['jti']
+                or type(exp) not in (int,float) or not math.isfinite(exp) or exp<=time.time()
                 or is_token_revoked(claims)):
             raise deny()
-    except (ValueError,TypeError,KeyError):raise deny() from None
+    except (ValueError,TypeError,KeyError,OverflowError):raise deny() from None
 
 
 def duration(admission,claims):
@@ -137,7 +143,7 @@ class Runtime:
     channel across workers; this candidate is intentionally loopback-only.
     """
     def __init__(self,app,executable,*,autonomous=True):
-        if not app.testing or app.config.get('CHAT_MEDIA_STAGED_ENABLED') is not True or EXTENSION in app.extensions:
+        if not staged_enabled(app, 'CHAT_MEDIA_STAGED_ENABLED') or EXTENSION in app.extensions:
             raise RuntimeError('Staged media runtime unavailable')
         self.transport=lan_transport.config(app)
         self.app=app;self.owner_pid=os.getpid();self.lock=threading.RLock();self.leases={};self.halt=threading.Event();self.worker=None;self.cursor_staff=0;self.cursor_patient=0;self.sweeps=0;self.last_sweep_error=False
@@ -177,9 +183,17 @@ class Runtime:
     def __enter__(self):return self
     def __exit__(self,*exc):self.close()
 
+    def ready(self):
+        """Local liveness only, not an ICE, TURN or clinical admission proof."""
+        return (self.owner_pid==os.getpid() and not self.halt.is_set()
+                and staged_enabled(self.app, 'CHAT_MEDIA_STAGED_ENABLED')
+                and not self.last_sweep_error and self.pipe.proc.poll() is None
+                and self.pipe.reader.is_alive()
+                and (self.worker is None or self.worker.is_alive()))
+
     def _assert_owner(self):
-        if self.owner_pid!=os.getpid() or self.halt.is_set():raise ServiceUnavailableError('Media runtime unavailable')
         auth.staged()
+        if not self.ready():raise ServiceUnavailableError('Media runtime unavailable')
 
     def _audit(self,lease,event):
         a=lease.admission
@@ -320,6 +334,14 @@ class Runtime:
         """Recheck every live lease and two bounded durable reconciliation cursors."""
         with self.lock:
             if self.halt.is_set():return
+            if self.owner_pid!=os.getpid():raise ServiceUnavailableError('Media runtime unavailable')
+            # Even an idle runtime must stop if its supervisor or configuration
+            # is lost. Never renew while the native owner is unhealthy.
+            if not self.ready():
+                self.last_sweep_error=True
+                self.halt.set()
+                self.pipe.stop()
+                return
             for p in list(self.leases.values()):
                 try:
                     a=self._fresh(p);status=self._native_status(p)
@@ -331,9 +353,9 @@ class Runtime:
                     db.session.rollback();self._finish(p,'revoked')
             # Existing staff reconciler and patient-specific bounded sweep. No Celery
             # worker or production schedule is installed by this staged host.
-            if self.app.config.get('CHAT_LIVE_STAGED_ENABLED') is True:
+            if staged_enabled(self.app, 'CHAT_LIVE_STAGED_ENABLED'):
                 r=reconcile_due(limit=10,after_id=self.cursor_staff);self.cursor_staff=r['next_after_id'] or 0
-            if self.app.config.get('CHAT_PATIENT_COMMUNICATION_STAGED_ENABLED') is True:
+            if staged_enabled(self.app, 'CHAT_PATIENT_COMMUNICATION_STAGED_ENABLED'):
                 r=auth.reconcile_patient_batch(limit=10,after_id=self.cursor_patient);self.cursor_patient=r['next_after_id'] or 0
             self.sweeps+=1
 
@@ -341,6 +363,7 @@ class Runtime:
         while not self.halt.wait(TICK_SECONDS):
             try:
                 with self.app.app_context():self.sweep_once()
+                if self.halt.is_set():return
                 self.last_sweep_error=False
             except Exception:
                 # Never silently renew after authority/DB error. Native monotonic
@@ -350,6 +373,7 @@ class Runtime:
                 return
 
     def close(self):
+        if self.owner_pid!=os.getpid():raise ServiceUnavailableError('Media runtime unavailable')
         self.halt.set()
         # Kill native first so shutdown never extends a forwarding lease.
         self.pipe.stop()
@@ -368,5 +392,5 @@ class Runtime:
 def runtime():
     auth.staged()
     r=current_app.extensions.get(EXTENSION)
-    if r is None:raise ServiceUnavailableError('Media runtime unavailable')
+    if r is None or not isinstance(r, Runtime) or not r.ready():raise ServiceUnavailableError('Media runtime unavailable')
     return r

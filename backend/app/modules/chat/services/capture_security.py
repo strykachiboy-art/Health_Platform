@@ -9,6 +9,7 @@ from uuid import uuid4
 import warnings
 
 from flask import current_app
+from app.modules.chat.services.media_operational_policy import staged_enabled
 from itsdangerous import URLSafeTimedSerializer, BadData
 from PIL import Image, ImageOps, UnidentifiedImageError
 from werkzeug.datastructures import FileStorage
@@ -34,7 +35,7 @@ CLIENT_EVENTS = frozenset(('SCREEN_CAPTURE_REPORTED','SCREEN_PROTECTION_FAILED',
 
 def _signer():
     media._configured()
-    if not current_app.testing or current_app.config.get('CHAT_CAPTURE_STAGED_ENABLED') is not True:
+    if not staged_enabled(current_app, 'CHAT_CAPTURE_STAGED_ENABLED'):
         raise NotFoundError('Protected capture unavailable')
     key = current_app.config.get('CHAT_CAPTURE_SIGNING_KEY')
     if not isinstance(key, str) or len(key) < 43 or len(set(key)) < 16:
@@ -68,7 +69,7 @@ def authorize(clinic_id, user_id, conversation_id):
 
 
 def gallery_authorize(clinic_id, user_id, conversation_id):
-    if not current_app.testing or current_app.config.get("WIN09_CHAT_IMAGE_IMPORT_ENABLED") is not True:
+    if not staged_enabled(current_app, "WIN09_CHAT_IMAGE_IMPORT_ENABLED"):
         raise ValidationError("Image uploads require a protected capture grant")
     return authorize(clinic_id, user_id, conversation_id)
 

@@ -6,6 +6,7 @@ import time
 from datetime import datetime
 
 from flask import current_app
+from app.modules.chat.services.media_operational_policy import staged_enabled
 from app.core.audit.services.audit_service import create_audit_log
 from app.core.enums.audit_enums import AuditAction
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
@@ -24,7 +25,7 @@ RING_SECONDS = 60
 
 
 def staged():
-    if not current_app.testing or current_app.config.get('CHAT_LIVE_STAGED_ENABLED') is not True:
+    if not staged_enabled(current_app, 'CHAT_LIVE_STAGED_ENABLED'):
         raise NotFoundError('Collaboration unavailable')
 
 

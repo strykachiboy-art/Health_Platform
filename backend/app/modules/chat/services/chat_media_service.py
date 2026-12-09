@@ -16,6 +16,7 @@ import zipfile
 
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from flask import current_app
+from app.modules.chat.services.media_operational_policy import staged_enabled
 from sqlalchemy import select
 from werkzeug.datastructures import FileStorage
 
@@ -58,7 +59,7 @@ _TYPES = {
 
 
 def _configured() -> tuple[Path, Fernet | MultiFernet, object, object]:
-    if not current_app.testing or current_app.config.get("CHAT_MEDIA_ENABLED") is not True:
+    if not staged_enabled(current_app, "CHAT_MEDIA_ENABLED"):
         raise ValidationError("Chat media is not enabled")
     raw = current_app.config.get("CHAT_MEDIA_PRIVATE_ROOT")
     if not isinstance(raw, str) or not raw or not Path(raw).is_absolute():

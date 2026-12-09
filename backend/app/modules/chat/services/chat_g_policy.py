@@ -2,6 +2,7 @@
 Capacity settings are lab parameters, NOT proof of certified capacity.
 """
 from flask import current_app
+from app.modules.chat.services.media_operational_policy import staged_enabled
 from app.core.exceptions import ValidationError
 from app.extensions import db
 from app.modules.chat.models.live_session_model import LiveSessionParticipant
@@ -32,7 +33,7 @@ def staff_capacity():
 
 
 def long_sessions():
-    return current_app.testing and current_app.config.get('CHAT_G_LONG_STAFF_SESSIONS_ENABLED') is True
+    return staged_enabled(current_app, 'CHAT_G_LONG_STAFF_SESSIONS_ENABLED')
 
 
 def capabilities():

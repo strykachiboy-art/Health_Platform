@@ -6,6 +6,7 @@ import hmac
 import secrets
 import time
 from urllib.parse import urlsplit
+from app.modules.chat.services.media_operational_policy import staged_enabled
 
 _PRIVATE=tuple(ipaddress.ip_network(s) for s in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16'))
 
@@ -42,7 +43,7 @@ class Transport:
 def config(app):
     if app.config.get('CHAT_MEDIA_LAN_STAGED_ENABLED') is not True:
         return Transport()
-    if not app.testing or app.config.get('CHAT_MEDIA_STAGED_ENABLED') is not True:
+    if not staged_enabled(app, 'CHAT_MEDIA_STAGED_ENABLED'):
         raise RuntimeError('Staged LAN unavailable')
     bind=private_ipv4(app.config.get('CHAT_MEDIA_LAN_BIND_IPV4'))
     raw=app.config.get('CHAT_MEDIA_LAN_PEER_IPV4')

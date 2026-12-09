@@ -1,6 +1,7 @@
 """One media capability contract; two independently authorized namespaces."""
 from dataclasses import dataclass
 from flask import current_app
+from app.modules.chat.services.media_operational_policy import staged_enabled
 from app.core.exceptions import DomainError, NotFoundError, ValidationError
 from app.extensions import db
 from app.modules.chat.services import live_session_service as live
@@ -34,7 +35,7 @@ class Admission:
 
 
 def staged():
-    if not current_app.testing or current_app.config.get('CHAT_MEDIA_STAGED_ENABLED') is not True:
+    if not staged_enabled(current_app, 'CHAT_MEDIA_STAGED_ENABLED'):
         raise NotFoundError('Media unavailable')
 
 

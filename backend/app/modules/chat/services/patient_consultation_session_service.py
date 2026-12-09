@@ -6,6 +6,7 @@ not a media token, connection, attendance or telemedicine activation.
 from datetime import timezone
 import time
 from flask import current_app
+from app.modules.chat.services.media_operational_policy import staged_enabled
 from app.extensions import db
 from app.core.auth.user.models.user_model import User
 from app.core.enums.appointment_enums import AppointmentStatus, AppointmentType
@@ -38,7 +39,7 @@ def now():
 
 
 def staged(clinic_id):
-    if not current_app.testing or current_app.config.get('CHAT_PATIENT_COMMUNICATION_STAGED_ENABLED') is not True:
+    if not staged_enabled(current_app, 'CHAT_PATIENT_COMMUNICATION_STAGED_ENABLED'):
         raise denied()
     try:
         ensure_clinic_active(clinic_id)
