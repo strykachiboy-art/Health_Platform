@@ -133,7 +133,7 @@ void main() {
         'ambulance_dispatcher',
         'ambulance_coordinator',
         'driver',
-        'other',
+        'support_staff',
       ]) {
         role = value;
         await expectLater(source.read(9), throwsA(isA<HieUnavailable>()));

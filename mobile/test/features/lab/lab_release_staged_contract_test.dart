@@ -12,6 +12,8 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 import 'package:clinic_system_pro/features/lab/data/lab_release_remote_data_source.dart';
 import 'package:clinic_system_pro/features/lab/presentation/lab_release_workspace_screen.dart';
+import 'package:clinic_system_pro/features/printing/presentation/clinic_print_action.dart';
+import 'package:clinic_system_pro/features/printing/data/clinic_print_service.dart' show ClinicPrintSource;
 
 const stamp = '2026-11-24T10:00:00+00:00';
 const digest =
@@ -151,7 +153,7 @@ void main() {
       'ambulance_dispatcher',
       'ambulance_coordinator',
       'driver',
-      'other',
+      'support_staff',
     ]) {
       role = x;
       await expectLater(ds.connect(), throwsA(isA<LabReleaseUnavailable>()));
@@ -553,6 +555,10 @@ void main() {
   testWidgets(
     'patient detail rendered, PDF held, session invalidation clears data',
     (tester) async {
+      tester.view.physicalSize = const Size(1200, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final g = ready();
       final ds = source(
         g,
@@ -567,13 +573,36 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('My Lab Results'), findsOneWidget);
       expect(find.text('Synthetic test'), findsOneWidget);
-      final b = tester.widget<OutlinedButton>(
-        find.widgetWithText(OutlinedButton, 'Released PDF copy (held)'),
-      );
-      expect(b.onPressed, isNull);
+      // The existing integration profile exposes explicit staged print
+      // and preview actions, not an automatically released or printed PDF.
+      final held = find.widgetWithText(OutlinedButton, 'Released PDF copy (held)');
+      final action = find.byType(ClinicPrintAction);
+      final print = find.byKey(const ValueKey('clinic-print-current'));
+      final preview = find.byKey(const ValueKey('clinic-preview-current'));
+      if (clinicPrintStaged) {
+        expect(held, findsNothing);
+        expect(action, findsOneWidget);
+        final control = tester.widget<ClinicPrintAction>(action);
+        expect(control.source, ClinicPrintSource.releasedLab);
+        expect(control.recordId, 9);
+        expect(control.guard, same(g));
+        expect(control.enabled, isTrue);
+        expect(print, findsOneWidget);
+        expect(preview, findsOneWidget);
+        expect(tester.widget<FilledButton>(print).onPressed, isNotNull);
+        expect(tester.widget<OutlinedButton>(preview).onPressed, isNotNull);
+      } else {
+        expect(action, findsNothing);
+        expect(held, findsOneWidget);
+        expect(tester.widget<OutlinedButton>(held).onPressed, isNull);
+      }
       g.invalidate();
       await tester.pumpAndSettle();
       expect(find.text('Synthetic test'), findsNothing);
+      expect(action, findsNothing);
+      expect(held, findsNothing);
+      expect(print, findsNothing);
+      expect(preview, findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

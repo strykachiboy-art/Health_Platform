@@ -81,6 +81,7 @@ List<Wd05AdministrationLink> wd05AdministrationLinks({
         icon: Icons.admin_panel_settings_outlined,
       ),
     ];
+    links.add(const Wd05AdministrationLink(id: 'support_administration', title: 'Support account administration', path: '/support-administration', description: 'Reviewed support onboarding and reconciliation census', icon: Icons.shield_outlined));
     if (brandingStaged && !selected) {
       links.add(
         const Wd05AdministrationLink(
@@ -145,7 +146,6 @@ List<Wd05AdministrationLink> wd05AdministrationLinks({
         'driver',
         'ambulance_dispatcher',
         'ambulance_coordinator',
-        'other',
       }.contains(normalized)) {
     return const <Wd05AdministrationLink>[];
   }
@@ -177,6 +177,7 @@ List<Wd05AdministrationLink> wd05AdministrationLinks({
     );
   }
   if (normalized == 'admin') {
+    links.add(const Wd05AdministrationLink(id: 'support_administration', title: 'Support account administration', path: '/support-administration', description: 'Review designation and explicit record grants', icon: Icons.shield_outlined));
     if (brandingStaged) {
       links.add(
         const Wd05AdministrationLink(

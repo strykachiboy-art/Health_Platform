@@ -59,7 +59,6 @@ const wd09cfStaffRoles = <String>{
   'driver',
   'ambulance_dispatcher',
   'ambulance_coordinator',
-  'other',
 };
 const wd09cfReportRoles = <String>{
   'super_admin',

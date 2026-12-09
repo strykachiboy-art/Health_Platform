@@ -8,6 +8,9 @@ import 'package:clinic_system_pro/features/clinical_timeline/data/timeline_sourc
 import 'package:clinic_system_pro/features/unified_search/data/search_source.dart';
 import 'package:clinic_system_pro/features/unified_search/presentation/search_screen.dart';
 import 'package:go_router/go_router.dart';
+import 'package:clinic_system_pro/core/session/system_roles.dart';
+import 'package:clinic_system_pro/features/support_profile/data/support_profile_source.dart';
+import 'package:clinic_system_pro/features/support_profile/presentation/support_profile_screen.dart';
 
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
@@ -572,10 +575,36 @@ GoRouter createAppRouter({
         )
       : null;
   final wd13RootClinicAttemptGate = Wd13RootClinicAttemptGate();
+  final SupportProfileSource? supportSource = dashboardDataSource != null && sessionNavigationGuard != null &&
+      identical(dashboardDataSource.sessionNavigationGuard, sessionNavigationGuard)
+      ? SupportProfileSource(dashboardDataSource.apiClient, dashboardDataSource.loadSession, sessionNavigationGuard)
+      : null;
   return GoRouter(
     initialLocation: '/login',
     refreshListenable: sessionNavigationGuard,
-    redirect: (context, state) {
+    redirect: (context, state) async {
+      final path = state.uri.path;
+      final supportPath = path == '/support-profile' || path == '/support-administration';
+      final guard = sessionNavigationGuard;
+      final loader = loadHomeSession;
+      if (supportPath && (guard?.canAccessProtectedRoutes != true || loader == null)) return '/login';
+      // Check restored roles before mounting any existing authenticated feature.
+      // The explicit session-control route is always available for sign-out.
+      if (guard != null && loader != null && guard.canAccessProtectedRoutes && path != '/login') {
+        final revision = guard.revision;
+        try {
+          final current = await loader();
+          final actor = current.session;
+          if (!guard.canAccessProtectedRoutes || guard.revision != revision || current.disposition != AuthSessionDisposition.ready || actor == null) return '/login';
+          final role = actor.role.trim().toLowerCase();
+          if (isRetiredSystemRole(role)) return '/login?session=1';
+          if (role == supportRole && path != '/support-profile') return '/support-profile';
+          if (path == '/support-profile' && role != supportRole) return '/home';
+          if (path == '/support-administration' && !const {'admin','super_admin'}.contains(role)) return '/home';
+        } on Object {
+          return '/login?session=1';
+        }
+      }
       final authRedirect = sessionNavigationGuard?.redirect(
         state.matchedLocation,
       );
@@ -705,7 +734,7 @@ GoRouter createAppRouter({
           clinicalGuard != null &&
           clinicalLoader != null &&
           clinicalGuard.canAccessProtectedRoutes) {
-        return () async {
+        return await () async {
           final revision = clinicalGuard.revision;
           try {
             final current = await clinicalLoader();
@@ -765,6 +794,20 @@ GoRouter createAppRouter({
           // No token-bearing route arguments. Use paste-only credential input
           // until an approved verified HTTPS Android App Link is deployed.
           return ResetPasswordScreen(authRemoteDataSource: source);
+        },
+      ),
+      GoRoute(
+        path: '/support-profile',
+        builder: (context, state) {
+          final source = supportSource;
+          return source == null ? const Scaffold(body: Center(child: Text('Support workspace unavailable.'))) : SupportProfileScreen(source: source, administrative: false);
+        },
+      ),
+      GoRoute(
+        path: '/support-administration',
+        builder: (context, state) {
+          final source = supportSource;
+          return source == null ? const Scaffold(body: Center(child: Text('Support administration unavailable.'))) : SupportProfileScreen(source: source, administrative: true);
         },
       ),
       GoRoute(

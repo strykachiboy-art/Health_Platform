@@ -37,7 +37,6 @@ class Run2Policy {
     'driver',
     'ambulance_dispatcher',
     'ambulance_coordinator',
-    'other',
   };
   static const feedbackPresets = <String, List<String>>{
     'navigation': [
@@ -187,7 +186,6 @@ class Run2Policy {
       'chat',
       'p23i_navigation',
     },
-    'other': <String>{},
   };
   static const chatRoles = <String>{
     'admin',

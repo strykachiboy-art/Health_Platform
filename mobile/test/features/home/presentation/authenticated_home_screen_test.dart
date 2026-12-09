@@ -78,7 +78,7 @@ void main() {
     for (final role in ['super_admin', 'admin', 'nurse', 'pharmacist',
       'patient', 'receptionist', 'lab_technician', 'accountant', 'paramedic',
       'emt', 'driver', 'ambulance_dispatcher', 'ambulance_coordinator',
-      'other', 'not_a_role']) {
+      'support_staff', 'not_a_role']) {
       expect(ids(role, clinic: 3), isNot(contains('select01_prescriptions')));
       expect(ids(role), isNot(contains('select01_prescriptions')));
     }

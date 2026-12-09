@@ -27,8 +27,7 @@ enum DashboardFamily {
     'receptionist' ||
     'driver' ||
     'ambulance_dispatcher' ||
-    'ambulance_coordinator' ||
-    'other' => DashboardFamily.operations,
+    'ambulance_coordinator' => DashboardFamily.operations,
     'accountant' => DashboardFamily.finance,
     'patient' => DashboardFamily.patient,
     _ => throw const FormatException('Unrecognized dashboard role.'),

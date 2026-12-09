@@ -43,8 +43,7 @@ String surgeryViewForRole(String role) => switch (role.toLowerCase()) {
   'receptionist' ||
   'driver' ||
   'ambulance_dispatcher' ||
-  'ambulance_coordinator' ||
-  'other' => 'operations',
+  'ambulance_coordinator' => 'operations',
   'accountant' => 'finance',
   'patient' => 'patient',
   _ => 'restricted',

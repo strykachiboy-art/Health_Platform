@@ -13,6 +13,7 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 import 'package:clinic_system_pro/features/backend_health/data/backend_health_remote_data_source.dart';
 import 'package:clinic_system_pro/features/home/presentation/authenticated_home_screen.dart';
+import 'package:clinic_system_pro/features/branding/data/branding_remote.dart' show brandingStaged;
 
 AuthSessionState _ready(String role, {int? clinic = 7}) =>
     AuthSessionState.ready(
@@ -35,7 +36,7 @@ void main() {
     const roles = <String>['super_admin', 'admin', 'doctor', 'nurse',
       'pharmacist', 'lab_technician', 'receptionist', 'accountant', 'patient',
       'paramedic', 'emt', 'ambulance_dispatcher', 'ambulance_coordinator',
-      'driver', 'other'];
+      'driver', 'support_staff'];
     for (final role in roles) {
       final links = wd05AdministrationLinks(role: role, clinicContextId: 7);
       expect(links.where((link) => link.path == '/administration/doctor-workspace'),
@@ -58,16 +59,19 @@ void main() {
       'driver',
       'ambulance_dispatcher',
       'ambulance_coordinator',
-      'other',
     ];
     for (final role in staffRoles) {
       expect(
         _ids(role),
         containsAll(<String>['staff', 'departments', 'operations']),
       );
-      expect(_ids(role, clinic: null), isEmpty, reason: role);
-      expect(_ids(role, clinic: 0), isEmpty, reason: role);
-      expect(_ids(role, clinic: -1), isEmpty, reason: role);
+      // Organization branding is the only existing unscoped Admin link.
+      for (final clinic in <int?>[null, 0, -1]) {
+        expect(_ids(role, clinic: clinic),
+            role == 'admin' && brandingStaged
+                ? <String>['document_branding']
+                : <String>[], reason: '$role $clinic');
+      }
       expect(_ids(role), isNot(contains('users')), reason: role);
       if (role != 'admin') {
         expect(_ids(role), isNot(contains('audit')), reason: role);
@@ -114,6 +118,8 @@ void main() {
       ]),
     );
     expect(_ids('patient'), isEmpty);
+    expect(_ids('support_staff'), isEmpty);
+    expect(_ids('admin'), contains('support_administration'));
     expect(_ids('invalid'), isEmpty);
     expect(_ids('super_admin', clinic: null), <String>[
       'dashboard',
@@ -122,6 +128,8 @@ void main() {
       'users',
       'clinics',
       'sa_workspace',
+      'support_administration',
+      if (brandingStaged) 'branding_entitlements',
     ]);
     expect(_ids('super_admin', clinic: 7), <String>[
       'dashboard',
@@ -130,6 +138,7 @@ void main() {
       'users',
       'clinics',
       'sa_workspace',
+      'support_administration',
       'staff',
       'departments',
       'operations',
@@ -198,7 +207,7 @@ void main() {
           role: 'admin',
           clinicContextId: null,
         ).map((item) => item.id),
-        isNot(contains('administration')),
+        brandingStaged ? contains('administration') : isNot(contains('administration')),
       );
     },
   );
@@ -210,11 +219,15 @@ void main() {
     addTearDown(guard.dispose);
     final opened = <String>[];
     var session = _ready('admin');
+    var sessionReads = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: Wd05AdministrationHub(
-            loadSession: () async => session,
+            loadSession: () async {
+              sessionReads++;
+              return session;
+            },
             sessionNavigationGuard: guard,
             onOpen: opened.add,
           ),
@@ -223,14 +236,25 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('wd05-admin-workspace')), findsOneWidget);
-    expect(find.byKey(const ValueKey('wd05-admin-billing')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('wd05-admin-billing')));
+    final billing = find.byKey(const ValueKey('wd05-admin-billing'));
+    expect(billing, findsOneWidget);
+    await tester.ensureVisible(billing);
     await tester.pumpAndSettle();
+    expect(billing.hitTestable(), findsOneWidget);
+    final beforeOpen = sessionReads;
+    await tester.tap(billing.hitTestable());
+    await tester.pumpAndSettle();
+    expect(sessionReads, greaterThan(beforeOpen));
     expect(opened, <String>['/billing']);
     session = _ready('patient');
-    await tester.tap(find.byKey(const ValueKey('wd05-admin-billing')));
+    await tester.ensureVisible(billing);
     await tester.pumpAndSettle();
-    expect(opened, hasLength(1));
+    expect(billing.hitTestable(), findsOneWidget);
+    final beforeDenied = sessionReads;
+    await tester.tap(billing.hitTestable());
+    await tester.pumpAndSettle();
+    expect(sessionReads, greaterThan(beforeDenied));
+    expect(opened, <String>['/billing']);
     guard.invalidate();
     await tester.pumpAndSettle();
     expect(

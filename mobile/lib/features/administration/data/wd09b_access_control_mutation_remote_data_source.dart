@@ -6,7 +6,7 @@ import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.
 /// One-shot online PATCH actions, never queued, retried or replayed offline.
 enum Wd09bChangeKind { role, status, clinic }
 
-/// Matches the Flask Role enum. Super Admin is deliberately not assignable.
+/// Generic assignments exclude both Super Admin and reviewed support accounts.
 const wd09bAssignableRoles = <String>[
   'admin',
   'doctor',
@@ -21,7 +21,6 @@ const wd09bAssignableRoles = <String>[
   'driver',
   'ambulance_dispatcher',
   'ambulance_coordinator',
-  'other',
 ];
 
 class Wd09bAccessUnavailable implements Exception {
@@ -73,6 +72,7 @@ class Wd09bUser {
         role is! String ||
         !const <String>{
           'super_admin',
+          'support_staff',
           ...wd09bAssignableRoles,
         }.contains(role) ||
         active is! bool ||
@@ -218,7 +218,7 @@ class Wd09bAccessControlMutationRemoteDataSource {
         ? null
         : normalizedReason;
     if (kind == Wd09bChangeKind.role) {
-      if (newRole == null ||
+      if (expected.role == 'support_staff' || newRole == null ||
           !wd09bAssignableRoles.contains(newRole) ||
           newRole == expected.role ||
           newStatus != null ||
@@ -239,7 +239,7 @@ class Wd09bAccessControlMutationRemoteDataSource {
           destinationClinicId == expected.clinicId ||
           newRole != null ||
           newStatus != null ||
-          expected.role == 'patient') {
+          const {'patient', 'support_staff'}.contains(expected.role)) {
         throw const Wd09bMutationRejected();
       }
     }

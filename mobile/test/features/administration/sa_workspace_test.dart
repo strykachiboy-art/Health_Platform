@@ -541,7 +541,7 @@ void main() {
           'ambulance_dispatcher',
           'ambulance_coordinator',
           'driver',
-          'other',
+          'support_staff',
         ])
           _actor(role: role, tenant: doctorTenant),
         _actor(role: 'doctor', clinic: null, tenant: doctorTenant),

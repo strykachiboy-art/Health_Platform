@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/core/session/system_roles.dart';
+
 import 'auth_mfa_challenge.dart';
 
 /// Validated token payload returned by the backend authentication API.
@@ -59,7 +61,11 @@ class AuthTokenResponse {
         expiresInSeconds: ttl,
       );
     }
-    return AuthTokenResponse.fromJson(payload);
+    final session = AuthTokenResponse.fromJson(payload);
+    if (!isPermanentSystemRole(session.role)) {
+      throw const FormatException('Unsupported server account role.');
+    }
+    return session;
   }
 
   /// Parses the backend's token payload.

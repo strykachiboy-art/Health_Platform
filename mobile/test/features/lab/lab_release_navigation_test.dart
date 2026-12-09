@@ -33,7 +33,7 @@ const roles = [
   'ambulance_dispatcher',
   'ambulance_coordinator',
   'driver',
-  'other',
+  'support_staff',
   'unknown',
 ];
 ApiClient apiFor(MockClient client) {
@@ -144,13 +144,18 @@ void main() {
             const {'doctor', 'lab_technician', 'patient'}.contains(role);
         expect(links.length, allowed ? 1 : 0, reason: '$role $clinic');
         if (allowed) {
-          // BB integration subsequently appended one authorized destination.
-          // Preserve the old lab position relative to all earlier entries,
-          // and verify the exact new tail rather than relaxing the ordering.
-          expect(all.map((d) => d.id).toList().sublist(all.length - 2), [
+          // WIN09 staff directory follows the existing Lab / Blood Bank
+          // pair for the two staff roles; Patient has no directory shortcut.
+          final expectedTail = <String>[
             'lab_release',
             role == 'patient' ? 'my_transfusions' : 'blood_bank',
-          ]);
+            if (role != 'patient') 'staff_directory',
+          ];
+          final ids = all.map((d) => d.id).toList();
+          expect(ids.sublist(ids.length - expectedTail.length), expectedTail,
+              reason: '$role $clinic');
+          expect(ids.where((id) => id == 'staff_directory'),
+              hasLength(role == 'patient' ? 0 : 1));
           expect(
             links.single.path,
             role == 'patient' ? '/patient-lab-results' : '/lab-release',

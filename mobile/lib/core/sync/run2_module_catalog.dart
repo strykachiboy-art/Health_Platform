@@ -420,7 +420,6 @@ class Run2ModuleCatalog {
         "driver",
         "ambulance_dispatcher",
         "ambulance_coordinator",
-        "other",
       },
       "api/v1/notifications/?page=1&per_page=20",
       "page",

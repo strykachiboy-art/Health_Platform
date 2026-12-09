@@ -78,7 +78,7 @@ SpecializedPage strictCloseSelectionPage(Map<String, dynamic> raw, {
         (linkedUsers && (row['role'] is! String ||
           !const {'admin','doctor','nurse','pharmacist','lab_technician','receptionist',
             'accountant','paramedic','emt','driver','ambulance_dispatcher',
-            'ambulance_coordinator','other'}.contains(row['role'])))) {
+            'ambulance_coordinator'}.contains(row['role'])))) {
       throw const FormatException('Candidate eligibility mismatch.');
     }
   }

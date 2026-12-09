@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
+import 'package:clinic_system_pro/core/session/system_roles.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/home/presentation/authenticated_home_screen.dart';
 import 'package:clinic_system_pro/features/home/presentation/windows_workstation_shortcuts.dart';
@@ -121,6 +122,10 @@ class _AuthenticatedFeatureFrameState extends State<AuthenticatedFeatureFrame> {
         setState(() => _loading = false);
         return;
       }
+      if (isRetiredSystemRole(session.role) || session.role.trim().toLowerCase() == 'support_staff') {
+        setState(() => _loading = false);
+        return;
+      }
       setState(() {
         _role = session.role;
         _clinicId = session.clinicContextId;
@@ -233,7 +238,7 @@ class _AuthenticatedFeatureFrameState extends State<AuthenticatedFeatureFrame> {
             : null,
         body: Column(
           children: [
-            if (widget.statusStripBuilder != null) widget.statusStripBuilder!(),
+            if (available && widget.statusStripBuilder != null) widget.statusStripBuilder!(),
             Expanded(
               child: _loading
                   ? const Center(

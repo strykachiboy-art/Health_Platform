@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
+import 'package:clinic_system_pro/core/session/system_roles.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/dashboard/data/dashboard_remote_data_source.dart';
 import 'package:clinic_system_pro/features/dashboard/presentation/dashboard_overview_panel.dart';
@@ -50,7 +51,6 @@ const _notificationRoles = <String>{
   'driver',
   'ambulance_dispatcher',
   'ambulance_coordinator',
-  'other',
 };
 
 const _patientDirectoryRoles = <String>{
@@ -72,6 +72,10 @@ List<HomeDestination> homeDestinationsFor({
   bool deviceRegistrationConfigured = false,
 }) {
   final normalizedRole = role.trim().toLowerCase();
+  if (isRetiredSystemRole(normalizedRole)) return const <HomeDestination>[];
+  if (normalizedRole == 'support_staff') {
+    return const [HomeDestination('support_profile', 'Support workspace', '/support-profile', Icons.shield_outlined)];
+  }
   final destinations = <HomeDestination>[
     const HomeDestination(
       'health',
@@ -549,8 +553,8 @@ String _dashboardFamily(String role) => switch (role.trim().toLowerCase()) {
   'receptionist' ||
   'driver' ||
   'ambulance_dispatcher' ||
-  'ambulance_coordinator' ||
-  'other' => 'Operations workspace',
+  'ambulance_coordinator' => 'Operations workspace',
+  'support_staff' => 'Support workspace',
   'accountant' => 'Finance workspace',
   'patient' => 'Patient workspace',
   _ => 'Unrecognized role',
@@ -700,6 +704,16 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
   @override
   Widget build(BuildContext context) {
     final role = _role;
+    if (role != null && (isRetiredSystemRole(role) || role.trim().toLowerCase() == 'support_staff')) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Support workspace')),
+        body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (!isRetiredSystemRole(role)) FilledButton(onPressed: () => context.go('/support-profile'), child: const Text('Open support workspace'))
+          else const Text('This cached account role has been retired. Sign out and use a reviewed account.'),
+          TextButton(onPressed: () => context.go('/login?session=1'), child: const Text('Session and sign out')),
+        ])),
+      );
+    }
     final destinations = role == null
         ? const <HomeDestination>[]
         : homeDestinationsFor(

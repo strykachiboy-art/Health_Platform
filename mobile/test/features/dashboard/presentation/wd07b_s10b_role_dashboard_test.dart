@@ -23,7 +23,7 @@ void main() {
     'driver',
     'ambulance_dispatcher',
     'ambulance_coordinator',
-    'other',
+    'support_staff',
   };
 
   test('S10B role coverage includes all fifteen backend roles', () {
@@ -143,7 +143,7 @@ void main() {
         'hospital_available_beds',
       ],
     );
-    expect(visibleDashboardMetricsForRole('other', cards), isEmpty);
+    expect(visibleDashboardMetricsForRole('support_staff', cards), isEmpty);
   });
 
   test(

@@ -129,7 +129,7 @@ class _Wd09bAccessControlMutationScreenState
     final source = widget.source;
     final generation = _generation;
     final revision = source.sessionNavigationGuard.revision;
-    if (user == null || user.role == 'patient' || user.role == 'super_admin' || _loading || _attempted || !_current(generation, revision, source)) {
+    if (user == null || const {'patient', 'super_admin', 'support_staff'}.contains(user.role) || _loading || _attempted || !_current(generation, revision, source)) {
       return;
     }
     final selected = await pickTransferClinic(context,
@@ -158,7 +158,7 @@ class _Wd09bAccessControlMutationScreenState
     String plan;
     if (kind == Wd09bChangeKind.role) {
       targetRole = _role;
-      if (targetRole == null || targetRole == user.role) {
+      if (user.role == 'support_staff' || targetRole == null || targetRole == user.role) {
         return;
       }
       plan = 'Change role from ${user.role} to $targetRole';
@@ -166,7 +166,7 @@ class _Wd09bAccessControlMutationScreenState
       targetStatus = !user.isActive;
       plan = targetStatus ? 'Activate account' : 'Deactivate account';
     } else {
-      if (user.role == 'patient') {
+      if (const {'patient', 'support_staff'}.contains(user.role)) {
         return;
       }
       targetClinic = int.tryParse(_clinic.text.trim());
@@ -301,7 +301,9 @@ class _Wd09bAccessControlMutationScreenState
                 labelText: 'Audit reason (optional)',
               ),
             ),
-            DropdownButton<String>(
+            if (user.role == 'support_staff')
+              const Text('Support classification is managed in Support account administration.'),
+            if (user.role != 'support_staff') DropdownButton<String>(
               key: const ValueKey('wd09b-role-selector'),
               isExpanded: true,
               value: _role,
@@ -314,7 +316,7 @@ class _Wd09bAccessControlMutationScreenState
                   ? (value) => setState(() => _role = value)
                   : null,
             ),
-            FilledButton(
+            if (user.role != 'support_staff') FilledButton(
               key: const ValueKey('wd09b-change-role'),
               onPressed: writable && _role != null && _role != user.role
                   ? () => unawaited(_submit(Wd09bChangeKind.role))
@@ -330,7 +332,7 @@ class _Wd09bAccessControlMutationScreenState
                 user.isActive ? 'Deactivate account' : 'Activate account',
               ),
             ),
-            if (user.role != 'patient') ...[
+            if (!const {'patient', 'support_staff'}.contains(user.role)) ...[
               TextField(
                 key: const ValueKey('wd09b-clinic-id'),
                 controller: _clinic,

@@ -83,7 +83,7 @@ void main() {
       ...staffDirectoryRoles,
       'patient',
       'super_admin',
-      'other',
+      'support_staff',
       'unknown',
     ]) {
       expect(
@@ -133,7 +133,7 @@ void main() {
       return page([]);
     });
     addTearDown(client.close);
-    for (final role in ['patient', 'super_admin', 'other', 'unknown']) {
+    for (final role in ['patient', 'super_admin', 'support_staff', 'unknown']) {
       await expectLater(
         source(client, g, session: actor(role: role)).open(),
         throwsStateError,

@@ -49,7 +49,6 @@ List<Wd06CoordinationLink> wd06CoordinationLinks({
     'driver',
     'ambulance_dispatcher',
     'ambulance_coordinator',
-    'other',
   }).contains(normalized)) {
     return const <Wd06CoordinationLink>[];
   }

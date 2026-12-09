@@ -89,7 +89,7 @@ void main() {
       'driver',
       'ambulance_dispatcher',
       'ambulance_coordinator',
-      'other',
+      'support_staff',
     ]) {
       final p = PatientWorkspacePolicy(role);
       expect(p.canSetStatus, role == 'admin', reason: role);

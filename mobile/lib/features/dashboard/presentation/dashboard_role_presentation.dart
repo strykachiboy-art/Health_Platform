@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/core/session/system_roles.dart';
 import 'package:clinic_system_pro/features/dashboard/data/models/dashboard_snapshot.dart';
 
 /// WD07-B S10-B: presentation-only selection of server-supplied KPI cards.
@@ -65,8 +66,10 @@ List<DashboardMetric> visibleDashboardMetricsForRole(
       'available_ambulances',
       'maintenance_ambulances',
     },
-    'other': <String>{},
   };
+  if (normalizedRole == 'support_staff' || !isPermanentSystemRole(normalizedRole)) {
+    return const <DashboardMetric>[];
+  }
   final allowed = clinical[normalizedRole] ?? operations[normalizedRole];
   // Admin/system/finance/patient dashboard families already have dedicated
   // backend models and keep their existing real, server-supplied cards.
@@ -97,8 +100,8 @@ String? dashboardMetricContextForRole(String role) {
           'A pending-order total does not grant access to every order.';
     case 'receptionist':
       return 'Front-desk and admission-related clinic counts only.';
-    case 'other':
-      return 'No specialized KPI cards are currently configured for this role.';
+    case 'support_staff':
+      return 'Open the dedicated support workspace for server-approved records.';
     default:
       return null;
   }

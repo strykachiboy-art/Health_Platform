@@ -133,7 +133,7 @@ void main() {
     'accountant',
     'driver',
     'ambulance_coordinator',
-    'other',
+    'support_staff',
     'unknown',
   ]) {
     test('$role denied before transport', () async {

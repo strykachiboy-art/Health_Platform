@@ -88,11 +88,11 @@ void main() {
       'driver',
       'ambulance_dispatcher',
       'ambulance_coordinator',
-      'other',
+      'support_staff',
     };
     expect(roles, hasLength(15));
     for (final role in roles) {
-      if (role == 'patient') {
+      if (role == 'patient' || role == 'support_staff') {
         expect(Wd09cfAction.values.any((a) => a.allowedFor(role, 7)), isFalse);
       } else {
         expect(Wd09cfAction.leaveRequest.allowedFor(role, 7), isTrue);

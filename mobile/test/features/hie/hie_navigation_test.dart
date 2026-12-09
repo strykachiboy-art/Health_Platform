@@ -27,7 +27,7 @@ const roles = <String>[
   'ambulance_dispatcher',
   'ambulance_coordinator',
   'driver',
-  'other',
+  'support_staff',
 ];
 const permitted = <String>{
   'admin',

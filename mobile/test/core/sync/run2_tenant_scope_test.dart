@@ -136,7 +136,7 @@ void main() {
       'lab_technician',
       'pharmacist',
       'super_admin',
-      'other',
+      'support_staff',
     ]) {
       expect(
         TenantOperationScope.appointmentContext(session(role: role)),

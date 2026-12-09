@@ -169,7 +169,7 @@ void main() {
         'driver',
         'ambulance_dispatcher',
         'ambulance_coordinator',
-        'other',
+        'support_staff',
       ]) {
         for (final kind in Wd09ReadKind.values) {
           await expectLater(

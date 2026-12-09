@@ -148,7 +148,7 @@ void main() {
       'ambulance_dispatcher',
       'ambulance_coordinator',
       'patient',
-      'other',
+      'support_staff',
     ]) {
       expect(
         DashboardExtendedSections.fromPayload(data, role).sections,

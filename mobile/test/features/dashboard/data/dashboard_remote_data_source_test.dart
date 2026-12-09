@@ -271,7 +271,6 @@ void main() {
       'driver',
       'ambulance_dispatcher',
       'ambulance_coordinator',
-      'other',
       'accountant',
       'patient',
     ]) {

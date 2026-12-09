@@ -25,6 +25,7 @@ import 'package:clinic_system_pro/core/networking/device_connectivity_source.dar
 import 'package:clinic_system_pro/core/routing/app_router.dart';
 import 'package:clinic_system_pro/core/session/session_invalidation_coordinator.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
+import 'package:clinic_system_pro/core/session/system_roles.dart';
 import 'package:clinic_system_pro/core/storage/app_database.dart';
 import 'package:clinic_system_pro/core/sync/operation_payload_crypto.dart';
 import 'package:clinic_system_pro/core/sync/tenant_operation_scope.dart';
@@ -238,7 +239,9 @@ Future<void> main() async {
         revision != sessionNavigationGuard.revision) {
       return null;
     }
-    return state.session;
+    final session = state.session;
+    if (session == null || isRetiredSystemRole(session.role) || session.role.trim().toLowerCase() == 'support_staff') return null;
+    return session;
   }
 
   final replayWorker = OperationReplayWorker.withApiClient(

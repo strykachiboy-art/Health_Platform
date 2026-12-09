@@ -60,7 +60,6 @@ class DeviceRegistrationRemoteDataSource {
     'driver',
     'ambulance_dispatcher',
     'ambulance_coordinator',
-    'other',
   };
 
   bool _current(int revision) =>
