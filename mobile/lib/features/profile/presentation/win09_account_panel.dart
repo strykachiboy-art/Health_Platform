@@ -10,6 +10,7 @@ import '../../auth/data/authenticated_sign_out_coordinator.dart';
 import '../../auth/data/google_desktop_oauth.dart';
 import '../../auth/data/models/auth_token_response.dart';
 import '../../chat/presentation/chat_f_screen_protection.dart';
+import '../../chat/presentation/communication_panels.dart';
 import '../data/win09_account_remote.dart';
 
 /// Only mounted in the authenticated account workspace. No persisted secrets,
@@ -310,9 +311,9 @@ class _Win09AccountPanelState extends State<Win09AccountPanel>
     if (!_allowed) return const SizedBox.shrink();
     final status = _avatarStatus;
     final enrollment = _enrollment;
-    return Card(
-      margin:const EdgeInsets.symmetric(vertical:12),
-      child:Padding(padding:const EdgeInsets.all(16),child:Column(
+    return Padding(
+      padding:const EdgeInsets.symmetric(vertical:12),
+      child:CommunicationPanel(child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,
         children:[
           Row(children:[
@@ -322,14 +323,15 @@ class _Win09AccountPanelState extends State<Win09AccountPanel>
             const SizedBox(width:12),
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text('Private profile photo',style:Theme.of(context).textTheme.titleMedium),
-              const Text('JPEG or PNG · up to 5 MB · clinic-private storage'),
+              const Text('JPEG or PNG · up to 5 MB · protected private storage'),
             ])),
             IconButton(tooltip:'Refresh account and photo',onPressed:_busy?null:_refresh,icon:const Icon(Icons.refresh)),
           ]),
           if(status?.legacyImage==true) const Text('An older profile photo exists. Ask the clinic to review it before replacing it.'),
           if(status?.configured!=true) const Text('Private photo service is not yet verified.'),
           if(status?.hasImage==true && _avatar==null) const Text('Photo is available; protected display has not been verified.'),
-          Wrap(spacing:8,children:[
+          const SizedBox(height:8),
+          Wrap(spacing:8,runSpacing:8,children:[
             OutlinedButton.icon(key:const ValueKey('win09-avatar-upload'),onPressed:_canAct&&status?.configured==true&&status?.legacyImage==false?()=>_avatarWrite(remove:false):null,icon:const Icon(Icons.add_a_photo_outlined),label:Text(status?.hasImage==true?'Replace photo':'Upload photo')),
             TextButton(onPressed:_canAct&&status?.configured==true&&status?.hasImage==true?()=>_avatarWrite(remove:true):null,child:const Text('Remove photo')),
           ]),

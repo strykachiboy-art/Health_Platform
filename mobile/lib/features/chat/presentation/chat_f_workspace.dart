@@ -5,6 +5,8 @@ import 'package:uuid/uuid.dart';
 
 import '../data/chat_f_scoped_client.dart';
 import '../data/chat_g_incoming.dart';
+import '../data/patient_waiting_state.dart';
+import 'communication_panels.dart';
 import '../../ambulance/presentation/ambulance_call_workspace.dart';
 import '../../ambulance/presentation/operational_ambulance_workspace.dart';
 import '../../ambulance/data/operational_ambulance_client.dart';
@@ -29,7 +31,7 @@ class ChatFWorkspace extends StatefulWidget {
   State<ChatFWorkspace> createState() => _ChatFWorkspaceState();
 }
 
-class _ChatFWorkspaceState extends State<ChatFWorkspace> {
+class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObserver {
   late final ChatFScopedClient _api;
   String _section = 'sessions';
   List<Map<String, dynamic>> _rows = [];
@@ -47,6 +49,9 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
   final _when = TextEditingController();
   final _reason = TextEditingController();
   String _kind = 'call', _media = 'audio';
+  Timer? _waitingRefresh;
+  bool get _foreground => WidgetsBinding.instance.lifecycleState == null ||
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   bool get _current => mounted && _api.current;
   bool get _canAct => _current && !_busy && !_locked;
   @override
@@ -55,10 +60,22 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
     _api = ChatFScopedClient(widget.read);
     if (widget.patientOnly) _section = 'patient';
     widget.read.sessionNavigationGuard.addListener(_invalidate);
-    if (chatFStaged) unawaited(_load());
+    WidgetsBinding.instance.addObserver(this);
+    if (chatFStaged) {
+      unawaited(_load());
+      _waitingRefresh = Timer.periodic(const Duration(seconds: 5), (_) {
+        final row = _selected;
+        if (row != null && _section == 'patient' && _canAct && _foreground &&
+            ModalRoute.of(context)?.isCurrent == true &&
+            PatientWaitingState.fromWire(row).shouldRefresh) {
+          unawaited(_refreshConsultation());
+        }
+      });
+    }
   }
 
   void _invalidate() {
+    _waitingRefresh?.cancel();
     _generation++;
     _api.dispose();
     if (mounted) {
@@ -80,7 +97,16 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      _invalidate();
+    }
+  }
+
+  @override
   void dispose() {
+    _waitingRefresh?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _generation++;
     widget.read.sessionNavigationGuard.removeListener(_invalidate);
     _api.dispose();
@@ -147,7 +173,8 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
         throw const FormatException('Foreign conversation');
       }
       if (_section == 'patient' &&
-          !['patient', 'host', 'clinician'].contains(raw['my_role'])) {
+          (!['patient', 'host', 'clinician'].contains(raw['my_role']) ||
+              (widget.patientOnly != (raw['my_role'] == 'patient')))) {
         throw const FormatException('Invalid patient role');
       }
     }
@@ -172,7 +199,45 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
     return rows;
   }
 
-  Future<void> _load() async {
+  Future<void> _refreshConsultation() async {
+    final previous = _selected;
+    if (!_canAct || !_foreground || _section != 'patient' || previous == null) {
+      return;
+    }
+    final generation = ++_generation;
+    final id = _positive(previous['id']);
+    setState(() { _busy = true; _notice = null; });
+    try {
+      if (!await ChatFScreenProtection.verified()) {
+        throw StateError('Protection unavailable');
+      }
+      final next = _row(await _api.request('api/v1/chat/patient-communications/$id',
+          timeout: const Duration(seconds: 4)));
+      if (!samePatientConsultation(previous, next) ||
+          !await ChatFScreenProtection.verified()) {
+        throw const FormatException('Unverified consultation');
+      }
+      await _api.check();
+      if (!_current || generation != _generation) return;
+      if (!_foreground) throw StateError('Workspace not foreground');
+      setState(() {
+        _rows = [for (final row in _rows) if (row['id'] == id) next else row];
+        _selected = next;
+      });
+    } on Object {
+      if (_current && generation == _generation) {
+        setState(() {
+          _rows = _rows.where((row) => row['id'] != id).toList();
+          _selected = null;
+          _notice = 'Consultation could not be reverified. Refresh the list before continuing.';
+        });
+      }
+    } finally {
+      if (_current && generation == _generation) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _load({int? preservePatientId}) async {
     if (!_current || _busy || !chatFStaged) return;
     final g = ++_generation;
     setState(() {
@@ -206,9 +271,18 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
       final rows = items.map(_row).toList();
       final next = response['next_before_id'];
       if (next != null) _positive(next);
+      if (!await ChatFScreenProtection.verified()) {
+        throw StateError('Native screen protection required');
+      }
+      await _api.check();
       if (_current && g == _generation) {
         setState(() {
           _rows = rows;
+          if (_section == 'patient' && preservePatientId != null) {
+            for (final row in rows) {
+              if (row['id'] == preservePatientId) _selected = row;
+            }
+          }
           _nextCursor = next as int?;
           _nextPage = response['has_next'] == true;
           _busy = false;
@@ -243,11 +317,11 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
           _notice = 'Session expired or invalid. Please sign in again.';
         });
       }
-    } on Object catch (e) {
+    } on Object {
       if (_current && g == _generation) {
         setState(() {
           _busy = false;
-          _notice = 'Collaboration error: ${e.toString().replaceAll('Exception: ', '')}';
+          _notice = 'Collaboration could not be verified. Refresh the authorized list.';
         });
       }
     }
@@ -344,7 +418,12 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
       }
       if (_current && g == _generation) {
         _busy = false;
-        await _load();
+        final selected = _selected;
+        await _load(
+          preservePatientId: _section == 'patient' && selected != null
+              ? (selected['id'] as int?)
+              : null,
+        );
       }
     } on ChatFRejected catch (e) {
       if (_current && g == _generation) {
@@ -468,6 +547,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
     final status = r['status'], mine = r['my_status'];
     if (_section == 'patient') {
       final role = r['my_role'];
+      final waiting = PatientWaitingState.fromWire(r);
       return [
         if (role == 'patient' && status == 'invited') ...['consent', 'decline'],
         if (role == 'patient' && ['consented', 'open'].contains(status))
@@ -478,7 +558,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
           'accept_invitation',
           'decline_invitation',
         ],
-        if (role == 'host' && status == 'consented') 'start',
+        if (role == 'host' && status == 'consented' && waiting.canStart) 'start',
         if (role == 'host' && ['invited', 'consented'].contains(status))
           'cancel',
         if (role == 'host' && status == 'open') 'end',
@@ -614,6 +694,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
     final clinicians = row['clinicians'];
     final consentNotice = row['consent_notice'];
     final canJoin =
+        (!patient || PatientWaitingState.fromWire(row).canRequestAdmission) &&
         row['status'] == 'open' &&
         (row['my_status'] == 'accepted' ||
             (patient &&
@@ -628,6 +709,17 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (patient) ...[
+          PatientWaitingPanel(row: row, onRefresh: _canAct ? _refreshConsultation : null),
+          const SizedBox(height: 16),
+        ] else ...[
+          CommunicationPanel(child: CommunicationHeading(
+            icon: row['media_kind'] == 'video' ? Icons.videocam_outlined : Icons.call_outlined,
+            title: row['kind'] == 'meeting' ? 'Staff meeting' : 'Staff call',
+            subtitle: 'Authorized session #${row['id']} · ${row['status']}',
+          )),
+          const SizedBox(height: 16),
+        ],
         Text(
           'Session #${row['id']}',
           style: Theme.of(context).textTheme.titleLarge,
@@ -730,6 +822,10 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
           )
         else
           ListTile(
+            key: ValueKey('communication-session-${row['id']}'),
+            leading: Icon(row['media_kind'] == 'video' ? Icons.videocam_outlined : Icons.call_outlined),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
             selected: identical(row, _selected),
             title: Text(
               '${row['kind'] ?? (_section == 'invitations' ? 'Invitation' : 'Consultation')} #${row['id']}',
@@ -746,8 +842,10 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
                   })
                 : null,
           ),
+      const SizedBox(height: 12),
       Wrap(
         spacing: 8,
+        runSpacing: 8,
         children: [
           OutlinedButton(
             onPressed: _canAct
@@ -788,7 +886,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Text(
-        widget.patientOnly ? 'My consultations' : 'Clinic collaboration',
+        widget.patientOnly ? 'My consultations' : 'Communication center',
       ),
     ),
     body: !chatFStaged
@@ -801,7 +899,9 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
                   if (!widget.patientOnly && widget.conversationId == null)
                     Padding(
                       padding: const EdgeInsets.all(8),
-                      child: Wrap(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Wrap(
                         spacing: 8,
                         children: [
                           for (final entry in const {
@@ -818,6 +918,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
                                   : null,
                             ),
                         ],
+                      ),
                       ),
                     ),
                   if (!widget.patientOnly && widget.conversationId == null &&
@@ -850,21 +951,21 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> {
                                 width: constraints.maxWidth * 0.37,
                                 child: SingleChildScrollView(
                                   padding: const EdgeInsets.all(12),
-                                  child: _list(),
+                                  child: CommunicationPanel(child: _list()),
                                 ),
                               ),
                               const VerticalDivider(),
                               Expanded(
                                 child: SingleChildScrollView(
                                   padding: const EdgeInsets.all(16),
-                                  child: _details(),
+                                  child: CommunicationPanel(child: _details()),
                                 ),
                               ),
                             ],
                           )
                         : ListView(
                             padding: const EdgeInsets.all(12),
-                            children: [_list(), const Divider(), _details()],
+                            children: [CommunicationPanel(child: _list()), const SizedBox(height: 16), CommunicationPanel(child: _details())],
                           ),
                   ),
                 ],

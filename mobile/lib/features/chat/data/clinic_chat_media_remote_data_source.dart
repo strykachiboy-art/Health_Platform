@@ -263,6 +263,9 @@ class ClinicChatMediaRemoteDataSource {
           'Unsupported media request',
           'Chat media exceeds the absolute size limit',
           'Invalid media filename',
+          'Clinic private media allocation exhausted',
+          'Private media quota requires reconciliation',
+          'Storage receipt requires reconciliation',
         };
         if (error is String && safeReasons.contains(error)) reason = error;
       } on FormatException { /* Never display arbitrary response bodies. */ }

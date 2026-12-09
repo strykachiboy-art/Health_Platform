@@ -17,6 +17,7 @@ import 'package:clinic_system_pro/features/chat/data/models/clinic_chat_read_mod
 import '../data/chat_f_scoped_client.dart';
 import 'chat_f_memory_camera.dart';
 import 'chat_f_screen_protection.dart';
+import 'communication_panels.dart';
 import 'win09_docx_preview.dart';
 
 const bool clinicChatMediaBuildEnabled = bool.fromEnvironment(
@@ -479,6 +480,9 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer>
             401 => 'Session expired. Sign in again before sending.',
             403 || 404 => 'Attachment access or clinic policy denied this upload.',
             413 => 'Attachment exceeds the server size limit.',
+            409 => error.serverMessage == 'Clinic private media allocation exhausted'
+                ? 'Private-media allocation exhausted. Ask your clinic administrator to review capacity.'
+                : 'Upload conflict or storage reconciliation required. Refresh before sending.',
             422 || 400 => error.serverMessage ?? 'The server rejected this file or its media validation (HTTP ${error.statusCode}).',
             429 => 'Server rate limit reached. Wait before sending again.',
             _ => 'Upload rejected (HTTP ${error.statusCode ?? "unknown"}).',
@@ -498,9 +502,11 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer>
   @override
   Widget build(BuildContext context) {
     final selected = _selection;
-    return Column(
+    return CommunicationPanel(padding: const EdgeInsets.all(8), child: Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Text('Private attachments', style: Theme.of(context).textTheme.titleSmall),
         Wrap(
           spacing: 8,
           children: [
@@ -553,8 +559,10 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer>
             '${selected.name} · ${(selected.bytes.length / 1024).toStringAsFixed(0)} KB',
             key: const ValueKey('chat-f-selection'),
           ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
             children: [
               TextButton(
                 key: const ValueKey('chat-f-cancel'),
@@ -578,7 +586,7 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer>
         if (_notice != null)
           Text(_notice!, key: const ValueKey('chat-f-media-status')),
       ],
-    );
+    ));
   }
 }
 

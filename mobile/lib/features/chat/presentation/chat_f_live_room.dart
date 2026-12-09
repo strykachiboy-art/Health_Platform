@@ -6,6 +6,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import '../data/chat_f_scoped_client.dart';
 import '../data/clinic_chat_read_remote_data_source.dart';
 import 'chat_f_screen_protection.dart';
+import 'communication_panels.dart';
 
 /// Staged, server-offer / complete ICE-answer only. No local recording, public
 /// STUN fallback, synthetic connected status, or automatic reconnect.
@@ -427,28 +428,35 @@ class _ChatFLiveRoomState extends State<ChatFLiveRoom>
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text(_notice, key: const ValueKey('chat-f-live-status')),
-        const Text(
-          'Staged transport only. Remote TURN and physical device certification are pending.',
-        ),
-        if (_busy) const LinearProgressIndicator(),
-        if (!_audioOnly && !_stopped)
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              if (_localView != null)
-                SizedBox(
-                  width: 240,
-                  height: 160,
-                  child: RTCVideoView(_localView!, mirror: true),
-                ),
-              for (final view in _remoteViews.values)
-                SizedBox(width: 280, height: 190, child: RTCVideoView(view)),
-            ],
-          ),
-        Wrap(
+        MediaConnectionPanel(video: widget.video, started: _started, stopped: _stopped,
+          busy: _busy, connected: _connected, notice: _notice),
+        const SizedBox(height: 16),
+        if (!_stopped && !_connected)
+          const CommunicationPanel(child: CommunicationHeading(icon: Icons.videocam_off_outlined,
+            title: 'Media not confirmed', subtitle: 'Join explicitly. No automatic connection or recording.')),
+        if (!_stopped && !_connected) const SizedBox(height: 16),
+        if (widget.video && !_audioOnly && !_stopped &&
+            (_localView != null || (_connected && _remoteViews.isNotEmpty))) ...[
+          LayoutBuilder(builder: (context, constraints) {
+            final width = constraints.maxWidth >= 680 ? (constraints.maxWidth - 12) / 2 : constraints.maxWidth;
+            Widget tile(RTCVideoRenderer renderer, String label, {bool mirror = false}) => SizedBox(
+              width: width,
+              child: CommunicationPanel(padding: const EdgeInsets.all(8), child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [Text(label), const SizedBox(height: 8),
+                  AspectRatio(aspectRatio: 4 / 3, child: ClipRRect(borderRadius: BorderRadius.circular(10), child: RTCVideoView(renderer, mirror: mirror)))],
+              )),
+            );
+            return Wrap(spacing: 12, runSpacing: 12, children: [
+              if (_localView != null) tile(_localView!, 'Your camera preview', mirror: true),
+              if (_connected) for (final view in _remoteViews.values) tile(view, 'Remote video'),
+            ]);
+          }),
+          const SizedBox(height: 16),
+        ],
+        CommunicationPanel(child: Wrap(
           spacing: 8,
+          runSpacing: 8,
           children: [
             FilledButton(
               onPressed:
@@ -479,13 +487,14 @@ class _ChatFLiveRoomState extends State<ChatFLiveRoom>
               child: const Text('Stop camera / audio only'),
             ),
             OutlinedButton(
+              style: OutlinedButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
               onPressed: _started && !_stopped
                   ? () => _stop('You left the media session.')
                   : null,
               child: const Text('Leave media'),
             ),
           ],
-        ),
+        )),
       ],
     ),
   );
