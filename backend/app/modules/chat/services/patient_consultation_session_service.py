@@ -109,10 +109,35 @@ def audit(s,user_id,event,action=AuditAction.STATUS_CHANGE):
     create_audit_log(action=action,entity_type='chat_patient_session',entity_id=s.id,user_id=user_id,clinic_id=s.clinic_id,patient_id=s.patient_id,description=event,new_value={'status':s.status,'version':s.version})
 
 
+def waiting_room_state(s, roster, user_id, timestamp):
+    """Authorized consultation control state only; no presence or queue inference."""
+    if s.status in TERMINAL or timestamp >= s.scheduled_end:
+        return 'closed'
+    participant = next((p for p in roster if p.user_id == user_id), None)
+    if user_id not in (s.host_user_id, s.patient_user_id):
+        if participant is None or participant.status not in ('invited', 'accepted'):
+            return 'closed'
+        if participant.status == 'invited':
+            return 'invitation_required'
+    if s.consented_at is None or s.status == 'invited':
+        return 'consent_required'
+    if timestamp < s.scheduled_start:
+        return 'scheduled'
+    if s.status == 'open':
+        return 'admission_eligible'
+    if s.status == 'consented':
+        # Additional clinicians must not learn other clinicians' decisions.
+        if user_id in (s.host_user_id, s.patient_user_id) and any(p.status == 'invited' for p in roster):
+            return 'clinician_decisions_pending'
+        return 'awaiting_host'
+    return 'closed'
+
+
 def wire(s,roster,user_id):
     host=user_id==s.host_user_id; patient=user_id==s.patient_user_id
     participant=next((p for p in roster if p.user_id==user_id),None)
     out={'id':s.id,'status':s.status,'version':s.version,'media_kind':s.media_kind,'scheduled_start':s.scheduled_start,'scheduled_end':s.scheduled_end,'my_role':'patient' if patient else ('host' if host else 'clinician'),'my_status':participant.status if participant else ('accepted' if host else s.status),'media_available':False,'media_connected':False,'consent_version':1,'automatic_recording':False}
+    out['waiting_room_state'] = waiting_room_state(s, roster, user_id, now())
     # Extra clinicians do not receive patient/appointment identity, internal chat,
     # or the rest of the roster. The patient sees every proposed clinician before consent.
     if host or patient:

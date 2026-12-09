@@ -368,5 +368,10 @@ def list_sessions(clinic_id,conversation_id,user_id,*,before_id=None,limit=50):
     result=list(db.session.execute(stmt.order_by(LiveSession.id.desc()).limit(limit+1)).all())
     items=[]
     for s,m in result[:limit]:
-        reconcile(s,rows(s),actor,now());items.append(wire(s,m))
-    return {'items':items,'next_before_id':items[-1]['id'] if len(result)>limit else None}
+        reconcile(s,rows(s),actor,now())
+        # Reconciliation can revoke the requesting actor after selection.
+        # Never return their revoked session or its agenda in history.
+        if m.status != 'revoked':
+            items.append(wire(s,m))
+    # Advance by scanned rows even if revocation leaves an empty page.
+    return {'items':items,'next_before_id':result[limit-1][0].id if len(result)>limit else None}

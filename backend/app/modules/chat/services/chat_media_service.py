@@ -221,6 +221,30 @@ def _storage_path(root: Path, storage_key: str) -> Path:
     return path
 
 
+def _verified_private_bytes(root, fernet, attachment, clinic_id):
+    """Read only bounded private data and verify its tenant, size and digest."""
+    size = attachment.file_size_bytes
+    if (type(size) is not int or not 0 < size <= _HARD_MAX
+            or not isinstance(attachment.storage_key, str)
+            or not attachment.storage_key.startswith(f'{clinic_id}/')
+            or not isinstance(attachment.checksum, str)):
+        raise NotFoundError("Media attachment unavailable")
+    # Fernet: 57 bytes of fixed overhead, PKCS7 padding, then base64.
+    max_encrypted = 4 * ((57 + (size // 16 + 1) * 16 + 2) // 3)
+    try:
+        path = _storage_path(root, attachment.storage_key)
+        with path.open('rb') as stream:
+            encrypted = stream.read(max_encrypted + 1)
+        if len(encrypted) != max_encrypted:
+            raise NotFoundError("Media attachment failed integrity verification")
+        data = fernet.decrypt(encrypted)
+    except (OSError, InvalidToken, ValidationError) as exc:
+        raise NotFoundError("Media attachment unavailable") from exc
+    if len(data) != size or sha256(data).hexdigest() != attachment.checksum:
+        raise NotFoundError("Media attachment failed integrity verification")
+    return data
+
+
 def create_media_message(*, clinic_id: int, conversation_id: int,
                          sender_id: int, kind: str, upload: FileStorage,
                          request_id: str, caption: str | None = None, capture: bool = False, image_import: bool = False) -> tuple[Message, bool]:
@@ -285,7 +309,7 @@ def create_media_message(*, clinic_id: int, conversation_id: int,
         conversation = db.session.execute(
             select(Conversation).where(
                 Conversation.id == conversation_id, Conversation.clinic_id == clinic_id
-            ).with_for_update()
+            ).with_for_update().execution_options(populate_existing=True)
         ).scalar_one_or_none()
         if conversation is None or conversation.status != ConversationStatus.ACTIVE:
             raise NotFoundError("Active conversation not found")
@@ -304,20 +328,34 @@ def create_media_message(*, clinic_id: int, conversation_id: int,
         )).scalar_one_or_none()
         if existing is not None:
             if (existing.checksum != checksum or existing.mime_type != mime
-                or existing.file_size_bytes != len(data)):
+                or existing.file_size_bytes != len(data)
+                or existing.attachment_type != attachment_type or existing.file_name != filename):
                 raise ConflictError("Client request UUID was already used for different media")
-            message = db.session.get(Message, existing.message_id)
-            if (message is None or message.sender_id != sender_id or
-                message.conversation_id != conversation_id):
+            message = db.session.get(Message, existing.message_id, populate_existing=True)
+            if (message is None or message.clinic_id != clinic_id or message.sender_id != sender_id or
+                message.conversation_id != conversation_id or message.message_type != _TYPES[kind][0]):
                 raise ConflictError("Client request UUID collision")
+            if message.status == MessageStatus.DELETED:
+                raise NotFoundError("Media message not found")
+            if message.content != caption:
+                raise ConflictError("Client request UUID was already used for different media")
+            # An acknowledged retry must reference intact encrypted bytes.
+            # Never silently replace missing/corrupt data or reuse an orphan.
+            _verified_private_bytes(root, fernet, existing, clinic_id)
             db.session.commit()
             return message, False
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
         path = _storage_path(root, storage_key)
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-        with os.fdopen(os.open(path, flags, 0o600), "wb") as out:
-            saved_path = path
+        try:
+            fd = os.open(path, flags, 0o600)
+        except FileExistsError as exc:
+            # No committed attachment matched this UUID. Preserve the possible
+            # ambiguous-commit orphan for explicit reconciliation, not overwrite.
+            raise ConflictError("Private media requires reconciliation") from exc
+        saved_path = path
+        with os.fdopen(fd, "wb") as out:
             out.write(fernet.encrypt(data))
             out.flush()
             os.fsync(out.fileno())
@@ -395,14 +433,7 @@ def read_media_attachment(*, clinic_id: int, user_id: int, message_id: int,
     )).scalar_one_or_none()
     if attachment is None:
         raise NotFoundError("Media attachment not found")
-    path = _storage_path(root, attachment.storage_key)
-    try:
-        encrypted = path.read_bytes()
-        data = fernet.decrypt(encrypted)
-    except (OSError, InvalidToken) as exc:
-        raise NotFoundError("Media attachment unavailable") from exc
-    if sha256(data).hexdigest() != attachment.checksum:
-        raise NotFoundError("Media attachment failed integrity verification")
+    data = _verified_private_bytes(root, fernet, attachment, clinic_id)
     # Persist authorized read evidence before returning bytes.
     create_audit_log(action=AuditAction.VIEW, entity_type="MessageAttachment",
                      entity_id=attachment.id, clinic_id=clinic_id, user_id=user_id,
