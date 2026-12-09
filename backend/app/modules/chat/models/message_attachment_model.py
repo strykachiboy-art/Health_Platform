@@ -123,3 +123,8 @@ class MessageAttachment(db.Model):
             f"message_id={self.message_id} "
             f"type={self.attachment_type.value}>"
         )
+
+
+# STORAGE-01: register inert pilot ledger schema with the canonical model registry.
+from app.core.storage.quota_ledger import register_tables
+register_tables(db.metadata)

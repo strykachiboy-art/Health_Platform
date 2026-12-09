@@ -27,6 +27,7 @@ from app.core.enums.chat_enums import (
     MessageType,
 )
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.core.storage.private_chat_quota import account as account_private_media
 from app.extensions import db
 from app.modules.chat.models.conversation_model import Conversation
 from app.modules.chat.models.message_attachment_model import MessageAttachment
@@ -342,8 +343,10 @@ def create_media_message(*, clinic_id: int, conversation_id: int,
             # An acknowledged retry must reference intact encrypted bytes.
             # Never silently replace missing/corrupt data or reuse an orphan.
             _verified_private_bytes(root, fernet, existing, clinic_id)
+            account_private_media(clinic_id, digest, "approved_capture" if capture else "chat_attachment", len(data), retry=True)
             db.session.commit()
             return message, False
+        account_private_media(clinic_id, digest, "approved_capture" if capture else "chat_attachment", len(data), retry=False)
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
         path = _storage_path(root, storage_key)
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
