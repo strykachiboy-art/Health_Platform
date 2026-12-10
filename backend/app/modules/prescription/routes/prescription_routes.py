@@ -5,6 +5,7 @@ from flask_jwt_extended import get_jwt_identity
 
 from app.core.auth.user.models.user_model import User
 from app.core.enums.role_enums import Role
+from app.core.clinical_relationship import require_doctor_patient_read
 from app.core.exceptions import ValidationError
 from app.core.utils.decorators import (
     active_staff_required,
@@ -462,6 +463,9 @@ def get_prescription_route(
         prescription_id
     )
 
+    if request.headers.get("X-Emergency-Access-ID") is None:
+        require_doctor_patient_read(_get_current_user(), clinic_id, prescription.patient_id)
+
     _ensure_prescription_clinic(
         prescription=prescription,
         clinic_id=clinic_id,
@@ -556,6 +560,9 @@ def list_patient_prescriptions_route(
                 "success": False,
                 "message": "Emergency access is not authorized",
             }), 403
+
+    else:
+        require_doctor_patient_read(_get_current_user(), clinic_id, patient_id)
 
     result = list_prescriptions_for_patient(
         patient_id=patient_id,

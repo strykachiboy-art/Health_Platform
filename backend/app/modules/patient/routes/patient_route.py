@@ -9,6 +9,7 @@ from app.extensions import db
 from app.core.auth.user.models.user_model import User
 from app.core.emergency_access.services.emergency_access_service import assert_emergency_access
 from app.core.enums.role_enums import Role
+from app.core.clinical_relationship import require_doctor_patient_read
 from app.core.exceptions import (
     DomainError,
     NotFoundError,
@@ -918,6 +919,8 @@ def get_vitals_history_route(
             patient_id
         )
 
+        require_doctor_patient_read(_get_current_user(), patient.clinic_id, patient.id)
+
         query = _validate_query(
             PatientVitalsListQuerySchema
         )
@@ -956,6 +959,8 @@ def get_latest_vitals_route(
         patient = _get_patient_in_current_clinic(
             patient_id
         )
+
+        require_doctor_patient_read(_get_current_user(), patient.clinic_id, patient.id)
 
         vitals = get_latest_vitals(
             patient.id

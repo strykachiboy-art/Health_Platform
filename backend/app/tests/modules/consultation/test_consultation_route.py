@@ -462,10 +462,22 @@ def test_get_consultation_uses_authenticated_clinic(
     app,
     clinic,
     auth_headers_for,
-    user,
+    make_staff,
+    make_patient,
     monkeypatch,
 ):
-    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
+    from app.extensions import db
+    from app.modules.consultation.models.consultation_model import Consultation
+
+    doctor = make_staff(clinic, role=Role.DOCTOR)
+    record_patient = make_patient(clinic, id=1)
+    db.session.add(Consultation(
+        clinic_id=clinic.id, patient_id=record_patient.id,
+        staff_id=doctor.id, status=ConsultationStatus.IN_PROGRESS,
+        chief_complaint='Synthetic authorized route fixture',
+    ))
+    db.session.flush()
+    headers = _r02b_role_headers(app, doctor.user, role=Role.DOCTOR)
 
     consultation = make_consultation(
         clinic_id=clinic.id,
@@ -863,10 +875,22 @@ def test_patient_consultations_forwards_pagination(
     app,
     clinic,
     auth_headers_for,
-    user,
+    make_staff,
+    make_patient,
     monkeypatch,
 ):
-    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
+    from app.extensions import db
+    from app.modules.consultation.models.consultation_model import Consultation
+
+    doctor = make_staff(clinic, role=Role.DOCTOR)
+    record_patient = make_patient(clinic, id=55)
+    db.session.add(Consultation(
+        clinic_id=clinic.id, patient_id=record_patient.id,
+        staff_id=doctor.id, status=ConsultationStatus.IN_PROGRESS,
+        chief_complaint='Synthetic authorized route fixture',
+    ))
+    db.session.flush()
+    headers = _r02b_role_headers(app, doctor.user, role=Role.DOCTOR)
 
     pagination = make_pagination(
         page=3,
@@ -910,10 +934,22 @@ def test_patient_consultations_filters_by_type(
     app,
     clinic,
     auth_headers_for,
-    user,
+    make_staff,
+    make_patient,
     monkeypatch,
 ):
-    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
+    from app.extensions import db
+    from app.modules.consultation.models.consultation_model import Consultation
+
+    doctor = make_staff(clinic, role=Role.DOCTOR)
+    record_patient = make_patient(clinic, id=55)
+    db.session.add(Consultation(
+        clinic_id=clinic.id, patient_id=record_patient.id,
+        staff_id=doctor.id, status=ConsultationStatus.IN_PROGRESS,
+        chief_complaint='Synthetic authorized route fixture',
+    ))
+    db.session.flush()
+    headers = _r02b_role_headers(app, doctor.user, role=Role.DOCTOR)
 
     consultation = make_consultation(
         clinic_id=clinic.id,
@@ -1483,10 +1519,11 @@ def test_staff_consultations_without_status(
     app,
     clinic,
     auth_headers_for,
-    user,
+    make_staff,
     monkeypatch,
 ):
-    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
+    doctor = make_staff(clinic, role=Role.DOCTOR, id=77)
+    headers = _r02b_role_headers(app, doctor.user, role=Role.DOCTOR)
 
     called = {}
 
@@ -1516,10 +1553,11 @@ def test_staff_consultations_filters_by_type(
     app,
     clinic,
     auth_headers_for,
-    user,
+    make_staff,
     monkeypatch,
 ):
-    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
+    doctor = make_staff(clinic, role=Role.DOCTOR, id=77)
+    headers = _r02b_role_headers(app, doctor.user, role=Role.DOCTOR)
 
     consultation = make_consultation(
         clinic_id=clinic.id,
@@ -1571,10 +1609,11 @@ def test_staff_consultations_forwards_pagination(
     app,
     clinic,
     auth_headers_for,
-    user,
+    make_staff,
     monkeypatch,
 ):
-    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
+    doctor = make_staff(clinic, role=Role.DOCTOR, id=77)
+    headers = _r02b_role_headers(app, doctor.user, role=Role.DOCTOR)
 
     pagination = make_pagination(
         page=2,

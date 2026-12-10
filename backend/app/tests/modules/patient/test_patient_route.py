@@ -1362,11 +1362,16 @@ class TestVitalsRoutes:
         patient,
         make_authenticated_staff,
     ):
-        headers = _headers(
-            make_authenticated_staff,
-            clinic,
-            Role.DOCTOR,
-        )
+        from app.extensions import db
+        from app.modules.consultation.models.consultation_model import Consultation
+        from app.core.enums.consultation_enums import ConsultationStatus
+
+        doctor, headers = make_authenticated_staff(clinic, Role.DOCTOR)
+        db.session.add(Consultation(clinic_id=clinic.id, patient_id=patient.id,
+            staff_id=doctor.id, status=ConsultationStatus.IN_PROGRESS,
+            chief_complaint='Synthetic authorized vitals route fixture'))
+        db.session.flush()
+        db.session.commit()
 
         response = client.get(
             f"/api/v1/patients/{patient.id}/vitals/latest",
@@ -1503,11 +1508,16 @@ class TestVitalsRoutes:
         patient,
         make_authenticated_staff,
     ):
-        headers = _headers(
-            make_authenticated_staff,
-            clinic,
-            Role.DOCTOR,
-        )
+        from app.extensions import db
+        from app.modules.consultation.models.consultation_model import Consultation
+        from app.core.enums.consultation_enums import ConsultationStatus
+
+        doctor, headers = make_authenticated_staff(clinic, Role.DOCTOR)
+        db.session.add(Consultation(clinic_id=clinic.id, patient_id=patient.id,
+            staff_id=doctor.id, status=ConsultationStatus.IN_PROGRESS,
+            chief_complaint='Synthetic authorized vitals route fixture'))
+        db.session.flush()
+        db.session.commit()
 
         response = client.get(
             f"/api/v1/patients/{patient.id}/vitals?page=0",
@@ -1523,11 +1533,16 @@ class TestVitalsRoutes:
         patient,
         make_authenticated_staff,
     ):
-        headers = _headers(
-            make_authenticated_staff,
-            clinic,
-            Role.DOCTOR,
-        )
+        from app.extensions import db
+        from app.modules.consultation.models.consultation_model import Consultation
+        from app.core.enums.consultation_enums import ConsultationStatus
+
+        doctor, headers = make_authenticated_staff(clinic, Role.DOCTOR)
+        db.session.add(Consultation(clinic_id=clinic.id, patient_id=patient.id,
+            staff_id=doctor.id, status=ConsultationStatus.IN_PROGRESS,
+            chief_complaint='Synthetic authorized vitals route fixture'))
+        db.session.flush()
+        db.session.commit()
 
         response = client.get(
             f"/api/v1/patients/{patient.id}/vitals?unknown=value",

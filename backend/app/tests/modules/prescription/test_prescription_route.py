@@ -2003,3 +2003,41 @@ def test_prescription_routes_exist(
         )
 
     assert response.status_code != 404
+
+
+# LIVE01 C3-R03: module-local actor fixture, real tenant and clinic grants.
+# Existing route/service mocks and all original assertions remain unchanged.
+@pytest.fixture()
+def make_authenticated_staff(app, make_staff, make_patient, request):
+    from app.extensions import db
+    from app.core.auth.user.services.user_service import issue_auth_tokens
+    from app.modules.clinic.models.organization_model import TenantMembership, ClinicMembership
+    from app.modules.consultation.models.consultation_model import Consultation
+    from app.core.enums.consultation_enums import ConsultationStatus
+
+    def _make(clinic, role, **overrides):
+        staff = make_staff(clinic, role=role, **overrides)
+        user = staff.user
+        assert clinic.organization_id is not None and user.is_active and user.role == role
+        db.session.add(TenantMembership(user_id=user.id,
+            organization_id=clinic.organization_id, role='member',
+            status='active', is_active=True))
+        db.session.flush()
+        db.session.add(ClinicMembership(user_id=user.id,
+            organization_id=clinic.organization_id, clinic_id=clinic.id,
+            role=role.value, is_active=True))
+        # Existing mocked response objects identify patient 2. Authorize a real
+        # local record for the positive reads and the mismatched-clinic mock;
+        # the latter must still exercise the original clinic check and 422.
+        if request.node.name.split('[', 1)[0] in ['test_get_prescription_allows_historical_read_for_inactive_clinic', 'test_get_prescription_rejects_cross_clinic_access', 'test_get_prescription_success', 'test_list_patient_prescriptions_active_only', 'test_list_patient_prescriptions_active_only_false', 'test_list_patient_prescriptions_success', 'test_list_patient_prescriptions_supports_combined_filters_and_pagination', 'test_list_patient_prescriptions_supports_pagination', 'test_list_prescriptions_response_shape', 'test_serialize_prescription_handles_nullable_dates', 'test_serialize_prescription_includes_items']:
+            assert role == Role.DOCTOR
+            patient = make_patient(clinic, id=2)
+            db.session.add(Consultation(clinic_id=clinic.id, patient_id=patient.id,
+                staff_id=staff.id, status=ConsultationStatus.IN_PROGRESS,
+                chief_complaint='Synthetic authorized prescription route fixture'))
+        db.session.flush()
+        db.session.commit()
+        with app.test_request_context():
+            token = issue_auth_tokens(user, clinic_context_id=clinic.id)['access_token']
+        return staff, {'Authorization': 'Bearer ' + token}
+    return _make

@@ -10,6 +10,7 @@ from app.core.enums.consultation_enums import (
     ConsultationType,
 )
 from app.core.enums.role_enums import Role
+from app.core.clinical_relationship import require_doctor_patient_read, require_doctor_own_staff_read
 from app.core.emergency_access.services.emergency_access_service import (
     assert_emergency_access,
 )
@@ -584,6 +585,9 @@ def get(consultation_id: int):
                 "error": "Emergency access is not authorized for this resource",
             }), 403
 
+    else:
+        require_doctor_patient_read(_get_current_user(), clinic_id, consultation.patient_id)
+
     return jsonify({
         "success": True,
         "data": _serialize_consultation(consultation),
@@ -714,6 +718,11 @@ def amendments(consultation_id: int):
     if error is not None:
         return error
 
+    actor = _get_current_user()
+    if actor.role == Role.DOCTOR:
+        record = get_consultation(consultation_id=consultation_id, clinic_id=clinic_id)
+        require_doctor_patient_read(actor, clinic_id, record.patient_id)
+
     rows = get_consultation_amendments(
         consultation_id=consultation_id,
         clinic_id=clinic_id,
@@ -820,6 +829,8 @@ def patient_consultations(patient_id: int):
     if isinstance(status, tuple):
         return status
 
+    require_doctor_patient_read(_get_current_user(), clinic_id, patient_id)
+
     consultations, pagination = get_consultations_for_patient(
         patient_id=patient_id,
         clinic_id=clinic_id,
@@ -910,6 +921,8 @@ def staff_consultations(staff_id: int):
 
     if error is not None:
         return error
+
+    require_doctor_own_staff_read(_get_current_user(), clinic_id, staff_id)
 
     consultations, pagination = get_consultations_for_staff(
         staff_id=staff_id,
