@@ -1850,6 +1850,9 @@ def test_cancel_appointment_success(
         lambda **kwargs: None,
     )
 
+    # Fixed fixture dates must remain future relative to the test clock.
+    monkeypatch.setattr(appointment_service, "_utcnow", lambda: appointment.scheduled_start.replace(tzinfo=appointment_service.timezone.utc) - timedelta(hours=1))
+
     result = appointment_service.cancel_appointment(
         appointment_id=7,
         reason="Patient unavailable",
@@ -1891,6 +1894,9 @@ def test_cancel_appointment_accepts_no_reason(
         "create_audit_log",
         lambda **kwargs: None,
     )
+
+    # Fixed fixture dates must remain future relative to the test clock.
+    monkeypatch.setattr(appointment_service, "_utcnow", lambda: appointment.scheduled_start.replace(tzinfo=appointment_service.timezone.utc) - timedelta(hours=1))
 
     result = appointment_service.cancel_appointment(
         appointment_id=8,
@@ -2706,7 +2712,7 @@ def test_check_upcoming_appointments_handles_no_upcoming_appointments(
 
     assert queued == []
 # ============================================================================
-# Phase 9 Gate 3 — idempotency
+# Phase 9 Gate 3 â€” idempotency
 # ============================================================================
 
 

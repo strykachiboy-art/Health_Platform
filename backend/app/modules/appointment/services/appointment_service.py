@@ -829,10 +829,19 @@ def cancel_appointment(
         AppointmentStatus.CONFIRMED,
     )
 
+    # The persisted naive timestamps are UTC (also used by the patient portal).
+    # Compare under the existing row lock; do not rewrite appointment history.
+    now = _utcnow()
+    end = appointment.scheduled_end
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    if end <= now:
+        raise ConflictError("Appointment has expired and cannot be cancelled", code="APPOINTMENT_EXPIRED")
+
     old_status = appointment.status.value
 
     appointment.status = AppointmentStatus.CANCELLED
-    appointment.cancelled_at = _utcnow()
+    appointment.cancelled_at = now
     appointment.cancellation_reason = reason
 
     create_audit_log(
