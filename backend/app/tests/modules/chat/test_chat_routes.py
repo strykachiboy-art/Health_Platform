@@ -871,6 +871,14 @@ def test_list_messages(
     assert "First route message" in contents
     assert "Second route message" in contents
 
+    filtered = client.get(
+        f"{CHAT_BASE}/conversations/{conversation.id}/messages",
+        headers=_auth_headers(app, user), query_string={"search": "First route message"},
+    )
+    assert filtered.status_code == 200
+    assert _json(filtered)["total"] == 1
+    assert [row["content"] for row in _json(filtered)["data"]] == ["First route message"]
+
 
 def test_get_message(
     client,
@@ -974,7 +982,7 @@ def test_delete_message(
     make_message,
     no_audit,
 ):
-    conversation, _ = _make_accessible_conversation(
+    conversation, other_user = _make_accessible_conversation(
         clinic,
         user,
         make_user,
@@ -986,6 +994,7 @@ def test_delete_message(
         clinic=clinic,
         conversation=conversation,
         sender=user,
+        content="live01 synthetic deletion privacy marker",
         status=MessageStatus.SENT,
     )
 
@@ -1004,6 +1013,34 @@ def test_delete_message(
     assert payload["success"] is True
     assert payload["data"]["id"] == message.id
     assert payload["data"]["status"] == "deleted"
+    assert payload["data"]["content"] is None
+    assert payload["data"]["attachments"] == []
+    assert payload["data"]["deleted_at"] is not None
+
+    # Both participants receive a tombstone, not the retained clinical content.
+    for actor in (user, other_user):
+        headers = _auth_headers(app, actor)
+        detail = client.get(f"{CHAT_BASE}/messages/{message.id}", headers=headers)
+        assert detail.status_code == 200
+        row = _json(detail)["data"]
+        assert row["id"] == message.id and row["status"] == "deleted"
+        assert row["content"] is None and row["attachments"] == []
+        history_url = f"{CHAT_BASE}/conversations/{conversation.id}/messages"
+        history = client.get(history_url, headers=headers)
+        assert history.status_code == 200
+        rows = [r for r in _json(history)["data"] if r["id"] == message.id]
+        assert len(rows) == 1
+        assert rows[0]["status"] == "deleted"
+        assert rows[0]["content"] is None and rows[0]["attachments"] == []
+        searched = client.get(history_url, headers=headers,
+                              query_string={"search": "live01 synthetic deletion privacy marker"})
+        assert searched.status_code == 200
+        assert _json(searched)["total"] == 0
+        assert _json(searched)["data"] == []
+
+    db.session.expire(message)
+    assert message.content == "live01 synthetic deletion privacy marker"
+    assert message.status == MessageStatus.DELETED
 
 
 def test_search_messages(
@@ -1112,3 +1149,54 @@ def test_get_message_blocks_cross_clinic_access(
     payload = _json(response)
 
     assert payload["success"] is False
+
+
+def _live01_message_response_source(status):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from app.core.enums.chat_enums import AttachmentType, MessagePriority, MessageType
+
+    now = datetime.now(timezone.utc)
+    attachment = SimpleNamespace(id=15, attachment_type=AttachmentType.DOCUMENT,
+                                 file_name="synthetic-private-document.pdf",
+                                 mime_type="application/pdf", file_size_bytes=120,
+                                 created_at=now)
+    return SimpleNamespace(id=9, clinic_id=1, conversation_id=3, sender_id=7,
+                           message_type=MessageType.FILE, content="synthetic retained caption",
+                           reply_to_message_id=None, status=status,
+                           priority=MessagePriority.NORMAL, created_at=now,
+                           updated_at=now, edited_at=None,
+                           deleted_at=now if status == MessageStatus.DELETED else None,
+                           attachments=[attachment])
+
+
+def test_live01_deleted_response_redacts_nested_attachment_without_mutating_source():
+    from app.modules.chat.schemas.message_schema import MessageResponse, MessageListResponse
+
+    source = _live01_message_response_source(MessageStatus.DELETED)
+    response = MessageResponse.model_validate(source)
+    result = response.model_dump(mode="json")
+    assert result["id"] == source.id
+    assert result["status"] == "deleted"
+    assert result["deleted_at"] is not None
+    assert result["content"] is None
+    assert result["attachments"] == []
+    nested = MessageListResponse(data=[response], page=1, per_page=50, total=1,
+                                 pages=1, has_next=False, has_previous=False)
+    assert nested.model_dump(mode="json")["data"] == [result]
+    assert source.content == "synthetic retained caption"
+    assert len(source.attachments) == 1
+    assert source.attachments[0].file_name == "synthetic-private-document.pdf"
+
+
+def test_live01_active_response_preserves_content_and_attachment():
+    from app.modules.chat.schemas.message_schema import MessageResponse
+
+    source = _live01_message_response_source(MessageStatus.SENT)
+    result = MessageResponse.model_validate(source).model_dump(mode="json")
+    assert result["status"] == "sent"
+    assert result["content"] == source.content
+    assert result["attachments"][0]["id"] == source.attachments[0].id
+    assert result["attachments"][0]["file_name"] == source.attachments[0].file_name
+    assert result["deleted_at"] is None
+

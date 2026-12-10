@@ -602,11 +602,15 @@ def list_messages(
             like
         )
 
+        # A content search must not reveal the retained text of deleted rows.
+        # Unfiltered history still includes the deleted-message tombstone.
         query = query.where(
             condition,
+            Message.status != MessageStatus.DELETED,
         )
         count_query = count_query.where(
             condition,
+            Message.status != MessageStatus.DELETED,
         )
 
     total = db.session.execute(

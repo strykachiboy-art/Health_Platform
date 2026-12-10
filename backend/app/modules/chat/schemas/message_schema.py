@@ -7,6 +7,7 @@ from pydantic import (
     ConfigDict,
     Field,
     field_validator,
+    model_validator,
 )
 
 from app.core.enums.chat_enums import (
@@ -172,6 +173,16 @@ class MessageResponse(BaseModel):
         from_attributes=True,
         use_enum_values=True,
     )
+
+
+    @model_validator(mode="after")
+    def redact_deleted_payload(self) -> MessageResponse:
+        # Redact the response DTO only. Retain the persisted message and
+        # attachment records for the existing authorized audit/retention policy.
+        if self.status == MessageStatus.DELETED:
+            self.content = None
+            self.attachments = []
+        return self
 
 
 class MessageListResponse(BaseModel):
