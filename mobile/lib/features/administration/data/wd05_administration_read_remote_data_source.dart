@@ -18,7 +18,7 @@ enum Wd05AdministrationSection {
 
 extension Wd05AdministrationSectionDetails on Wd05AdministrationSection {
   String get title => switch (this) {
-    Wd05AdministrationSection.staff => 'Staff directory',
+    Wd05AdministrationSection.staff => 'Staff records (administration)',
     Wd05AdministrationSection.departments => 'Departments',
     Wd05AdministrationSection.inventory => 'Hospital inventory',
     Wd05AdministrationSection.assets => 'Hospital asset register',

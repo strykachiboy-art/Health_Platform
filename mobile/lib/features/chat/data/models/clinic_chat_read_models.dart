@@ -272,13 +272,18 @@ class ClinicChatMessage {
       'status',
       ClinicMessageStatus.values,
     );
-    final content = ClinicChatDecode.optionalText(json, 'content');
+    // Deleted payloads must never be retained, including on older servers.
+    final content = status == ClinicMessageStatus.deleted
+        ? null
+        : ClinicChatDecode.optionalText(json, 'content');
     if (kind == ClinicMessageKind.text &&
         status != ClinicMessageStatus.deleted &&
         (content == null || content.trim().isEmpty)) {
       throw const FormatException('Text message has no content.');
     }
-    final rawAttachments = json['attachments'];
+    final rawAttachments = status == ClinicMessageStatus.deleted
+        ? null
+        : json['attachments'];
     if (rawAttachments != null && rawAttachments is! List) {
       throw const FormatException('Invalid chat attachment list.');
     }

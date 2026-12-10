@@ -733,6 +733,21 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
         key: const ValueKey('p22-home-shell'),
         appBar: AppBar(
           title: const Text('Clinic System Pro'),
+          bottom: !_loading && role != null &&
+                  widget.sessionNavigationGuard?.canAccessProtectedRoutes != false
+              ? PreferredSize(
+                  preferredSize: const Size.fromHeight(32),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Text(
+                      '$role · ${(_clinicId ?? 0) > 0 ? 'Active clinic #$_clinicId' : 'No selected clinic'}',
+                      key: const ValueKey('live01-active-clinic'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                )
+              : null,
           actions: [
             if (widget.unifiedSearchConfigured && !_loading &&
                 _tenantBound && (_clinicId ?? 0) > 0 && role != null &&

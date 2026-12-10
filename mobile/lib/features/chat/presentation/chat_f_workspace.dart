@@ -23,10 +23,14 @@ class ChatFWorkspace extends StatefulWidget {
     required this.read,
     this.conversationId,
     this.patientOnly = false,
+    this.returnConversationToInbox = false,
+    this.startWithContacts = false,
   });
   final ClinicChatReadRemoteDataSource read;
   final int? conversationId;
   final bool patientOnly;
+  final bool returnConversationToInbox;
+  final bool startWithContacts;
   @override
   State<ChatFWorkspace> createState() => _ChatFWorkspaceState();
 }
@@ -58,7 +62,11 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
   void initState() {
     super.initState();
     _api = ChatFScopedClient(widget.read);
-    if (widget.patientOnly) _section = 'patient';
+    if (widget.patientOnly) {
+      _section = 'patient';
+    } else if (widget.startWithContacts && widget.conversationId == null) {
+      _section = 'contacts';
+    }
     widget.read.sessionNavigationGuard.addListener(_invalidate);
     WidgetsBinding.instance.addObserver(this);
     if (chatFStaged) {
@@ -402,6 +410,10 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
         final verified = await widget.read.getConversation(id);
         await _api.check();
         if (!_current || g != _generation || verified.clinicId != _clinic) {
+          return;
+        }
+        if (widget.returnConversationToInbox && mounted) {
+          Navigator.of(context).pop<int>(id);
           return;
         }
         if (mounted) {

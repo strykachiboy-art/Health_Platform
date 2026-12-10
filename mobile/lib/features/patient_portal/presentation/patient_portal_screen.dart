@@ -9,6 +9,7 @@ import 'package:clinic_system_pro/features/patient_portal/data/patient_portal_re
 
 import 'patient_portal_service_screens.dart';
 import 'patient_identity_panel.dart';
+import '../data/live01_booking_policy.dart';
 
 /// Patient-specific, owned-data portal. Server authorization is authoritative.
 /// Neither queued mutations nor arbitrary patient IDs are supported here.
@@ -41,15 +42,20 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
   DateTime? _date;
   TimeOfDay? _time;
   String _type = 'in_person';
+  Timer? _eligibilityTimer;
 
   @override
   void initState() {
     super.initState();
     unawaited(_refresh());
+    _eligibilityTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && _view != null && !_loading && !_saving) setState(() {});
+    });
   }
 
   @override
   void dispose() {
+    _eligibilityTimer?.cancel();
     _generation++;
     _view = null;
     super.dispose();
@@ -159,6 +165,30 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     });
   }
 
+  DateTime? get _requestedStart {
+    final date = _date;
+    final time = _time;
+    if (date == null || time == null) return null;
+    return DateTime(date.year, date.month, date.day, time.hour, time.minute).toUtc();
+  }
+
+  String? _bookingBlock(PatientPortalView view) {
+    if (_saving) return 'A request is being submitted.';
+    if (_writeAttempted) return 'Previous request outcome is unconfirmed. Review My appointments and contact the clinic if uncertain. Do not submit a duplicate.';
+    if (_eligible(view).isEmpty) return 'No eligible clinician is available.';
+    if (!_eligible(view).any((row) => row['id'] == _staffId)) return 'Choose an eligible clinician.';
+    if (!_typesFor(view).contains(_type)) return 'Choose an eligible visit type.';
+    final start = _requestedStart;
+    if (start == null) return 'Choose both a date and a time.';
+    return live01BookingTimeError(start, DateTime.now().toUtc());
+  }
+
+  bool _canCancel(int id) {
+    final matches = _view?.appointments.where((item) => item['id'] == id).toList();
+    return matches != null && matches.length == 1 &&
+        live01PatientCanCancel(matches.single, DateTime.now().toUtc());
+  }
+
   Future<void> _book() async {
     if (_saving ||
         _writeAttempted ||
@@ -168,21 +198,13 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       return;
     }
     final selectedView = _view;
-    if (selectedView == null ||
-        !_eligible(selectedView).any((row) => row['id'] == _staffId) ||
-        !_typesFor(selectedView).contains(_type)) {
+    if (selectedView == null || _bookingBlock(selectedView) != null) {
       return;
     }
     final generation = _generation;
     final staffId = _staffId!;
     final appointmentType = _type;
-    final start = DateTime(
-      _date!.year,
-      _date!.month,
-      _date!.day,
-      _time!.hour,
-      _time!.minute,
-    ).toUtc();
+    final start = _requestedStart!;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -203,7 +225,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       ),
     );
     if (confirmed != true || !mounted || generation != _generation ||
-        staffId != _staffId || appointmentType != _type || _saving || _writeAttempted) {
+        staffId != _staffId || appointmentType != _type || _saving || _writeAttempted ||
+        !identical(_view, selectedView) || _requestedStart != start ||
+        _bookingBlock(selectedView) != null) {
       return;
     }
     setState(() {
@@ -244,7 +268,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
   }
 
   Future<void> _cancel(int id) async {
-    if (_saving || _writeAttempted) {
+    if (_saving || _writeAttempted || !_canCancel(id)) {
       return;
     }
     final confirmed = await showDialog<bool>(
@@ -266,7 +290,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) {
+    if (confirmed != true || !mounted || _saving || _writeAttempted || !_canCancel(id)) {
       return;
     }
     setState(() {
@@ -399,10 +423,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                     ),
                     isThreeLine: true,
                     trailing:
-                        item['status'] == 'scheduled' &&
-                            !_saving &&
-                            !_writeAttempted &&
-                            item['id'] is int
+                        live01PatientCanCancel(item, DateTime.now().toUtc()) &&
+                            !_saving && !_writeAttempted
                         ? TextButton(
                             onPressed: () =>
                                 unawaited(_cancel(item['id'] as int)),
@@ -497,17 +519,12 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                             ),
                           ],
                         ),
+                        if (_bookingBlock(view) case final String reason)
+                          Text(reason, key: const ValueKey('live01-booking-block-reason')),
                         FilledButton(
                           key: const ValueKey('s12-book'),
-                          onPressed:
-                              _eligible(view).isEmpty ||
-                                  _saving ||
-                                  _writeAttempted ||
-                                  _staffId == null ||
-                                  _date == null ||
-                                  _time == null
-                              ? null
-                              : () => unawaited(_book()),
+                          onPressed: _bookingBlock(view) == null
+                              ? () => unawaited(_book()) : null,
                           child: Text(
                             _saving
                                 ? 'Submitting...'

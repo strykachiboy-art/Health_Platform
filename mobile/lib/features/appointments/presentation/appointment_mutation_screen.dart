@@ -5,8 +5,16 @@ import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/appointments/data/appointment_mutation_remote_data_source.dart';
 import 'package:clinic_system_pro/features/appointments/data/appointment_remote_data_source.dart';
 import 'package:clinic_system_pro/features/appointments/data/models/appointment_record.dart';
+import 'package:clinic_system_pro/features/patient_portal/data/live01_booking_policy.dart';
 
 enum _MutationAction { reschedule, cancel, confirm, complete, noShow }
+
+/// B1 cancellation contract: the persisted naive appointment timestamps are UTC.
+/// The server remains authoritative and independently checks expiry under lock.
+bool live01StaffCancellationAvailable(String scheduledEnd, DateTime now) {
+  final end = live01PortalUtc(scheduledEnd);
+  return end != null && end.isAfter(now.toUtc());
+}
 
 /// One user-authorized send per action. No local queue, automatic retries,
 /// or PHI persistence. Reconciliation uses existing authorized GET pagination.
@@ -16,11 +24,13 @@ class AppointmentMutationScreen extends StatefulWidget {
     required this.appointment,
     required this.mutationDataSource,
     required this.readDataSource,
+    this.clock,
   });
 
   final AppointmentRecord appointment;
   final AppointmentMutationRemoteDataSource mutationDataSource;
   final AppointmentRemoteDataSource readDataSource;
+  final DateTime Function()? clock;
 
   @override
   State<AppointmentMutationScreen> createState() =>
@@ -33,6 +43,7 @@ class _AppointmentMutationScreenState extends State<AppointmentMutationScreen> {
   final _reason = TextEditingController();
   final _completionNotes = TextEditingController();
 
+  Timer? _expiryRefresh;
   late int _revision;
   int _generation = 0;
   bool _acknowledged = false;
@@ -67,11 +78,32 @@ class _AppointmentMutationScreenState extends State<AppointmentMutationScreen> {
       (widget.appointment.status == AppointmentRecordStatus.scheduled ||
           widget.appointment.status == AppointmentRecordStatus.confirmed);
 
+  bool get _cancelAvailable => live01StaffCancellationAvailable(
+    widget.appointment.scheduledEnd, (widget.clock ?? DateTime.now)(),
+  );
+
+  void _armExpiryRefresh() {
+    _expiryRefresh?.cancel();
+    // Test clocks are explicitly driven by their callers. For the production
+    // wall clock, periodically update the affordance without reading records.
+    if (widget.clock == null && _cancelAvailable && _eligible) {
+      _expiryRefresh = Timer.periodic(const Duration(seconds: 15), (_) {
+        if (!mounted || !_authorized || !_cancelAvailable) {
+          _expiryRefresh?.cancel();
+          if (mounted && _authorized) {
+            setState(() {});
+          }
+        }
+      });
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _revision = _guard.revision;
     _guard.addListener(_sessionChanged);
+    _armExpiryRefresh();
   }
 
   @override
@@ -94,6 +126,7 @@ class _AppointmentMutationScreenState extends State<AppointmentMutationScreen> {
       _message = null;
       _attemptedAction = null;
       _confirmedRecord = null;
+      _armExpiryRefresh();
     }
   }
 
@@ -110,6 +143,7 @@ class _AppointmentMutationScreenState extends State<AppointmentMutationScreen> {
   }
 
   void _sessionChanged() {
+    _expiryRefresh?.cancel();
     _generation++;
     _clearForm();
     if (!mounted) {
@@ -126,6 +160,7 @@ class _AppointmentMutationScreenState extends State<AppointmentMutationScreen> {
 
   @override
   void dispose() {
+    _expiryRefresh?.cancel();
     _generation++;
     _guard.removeListener(_sessionChanged);
     _start.dispose();
@@ -173,6 +208,10 @@ class _AppointmentMutationScreenState extends State<AppointmentMutationScreen> {
         return;
       }
     } else if (action == _MutationAction.cancel) {
+      if (!_cancelAvailable) {
+        _showValidation('Appointment has expired or its end time is unavailable. Cancellation is not available.');
+        return;
+      }
       reason = _reason.text.trim();
       if (reason.length > 255) {
         _showValidation('Cancellation reason must be at most 255 characters.');
@@ -442,13 +481,19 @@ class _AppointmentMutationScreenState extends State<AppointmentMutationScreen> {
                       : null,
                   child: const Text('Submit reschedule once'),
                 ),
-                ElevatedButton(
-                  key: const ValueKey('s04c-cancel'),
-                  onPressed: enabled
-                      ? () => unawaited(_submit(_MutationAction.cancel))
-                      : null,
-                  child: const Text('Submit cancellation once'),
-                ),
+                if (_cancelAvailable)
+                  ElevatedButton(
+                    key: const ValueKey('s04c-cancel'),
+                    onPressed: enabled
+                        ? () => unawaited(_submit(_MutationAction.cancel))
+                        : null,
+                    child: const Text('Submit cancellation once'),
+                  )
+                else
+                  const Text(
+                    'Cancellation unavailable: appointment ended or end time is unverified.',
+                    key: ValueKey('live01-staff-cancellation-expired'),
+                  ),
                 if (widget.appointment.status ==
                     AppointmentRecordStatus.scheduled)
                   ElevatedButton(

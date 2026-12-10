@@ -266,9 +266,9 @@ List<Wd05AdministrationLink> wd05AdministrationLinks({
   links.addAll(const <Wd05AdministrationLink>[
     Wd05AdministrationLink(
       id: 'staff',
-      title: 'Staff directory',
+      title: 'Staff records (administration)',
       path: '/administration/staff',
-      description: 'Read current-clinic staff via Flask',
+      description: 'Administrative staff records. Use Staff directory for profile discovery.',
       icon: Icons.people_outline,
     ),
     Wd05AdministrationLink(

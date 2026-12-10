@@ -83,7 +83,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
       widget.dataSource.sessionNavigationGuard.canAccessProtectedRoutes &&
       widget.dataSource.sessionNavigationGuard.revision == revision;
 
-  Future<void> _load({int page = 1, String? search}) async {
+  Future<void> _load({int page = 1, String? search, int? preferId}) async {
     final guard = widget.dataSource.sessionNavigationGuard;
     final generation = ++_generation;
     final revision = guard.revision;
@@ -113,7 +113,10 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
         _page = result;
         _appliedSearch = search;
         _loading = false;
-        if (!result.items.any((item) => item.id == _selectedConversationId)) {
+        if (preferId != null) {
+          _selectedConversationId = result.items.any((item) => item.id == preferId)
+              ? preferId : null;
+        } else if (!result.items.any((item) => item.id == _selectedConversationId)) {
           _selectedConversationId = null;
         }
       });
@@ -126,6 +129,58 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
         _loading = false;
         _error = 'Messages unavailable. Refresh to try again.';
       });
+    }
+  }
+
+  Future<void> _openCollaboration({required bool startWithContacts, required bool isDesktop}) async {
+    final source = widget.dataSource;
+    final guard = source.sessionNavigationGuard;
+    final revision = guard.revision;
+    if (!guard.canAccessProtectedRoutes) return;
+    final id = await Navigator.of(context).push<int>(
+      MaterialPageRoute<int>(builder: (_) => ChatFWorkspace(
+        read: source,
+        returnConversationToInbox: true,
+        startWithContacts: startWithContacts,
+      )),
+    );
+    if (!mounted || !identical(source, widget.dataSource) ||
+        !guard.canAccessProtectedRoutes || guard.revision != revision) {
+      return;
+    }
+    if (id == null) {
+      await _load(page: _page?.page ?? 1, search: _appliedSearch);
+      return;
+    }
+    if (id <= 0) return;
+    setState(() {
+      _search.clear();
+      _selectedConversationId = null;
+    });
+    final generation = _generation + 1;
+    await _load(preferId: isDesktop ? id : null);
+    if (!_valid(generation, revision) || !identical(source, widget.dataSource)) return;
+    if (isDesktop && _selectedConversationId == id) return;
+    // A deduplicated direct chat might not occur on the first page. Never
+    // inject fabricated list rows; authorize the exact ID again instead.
+    try {
+      final verified = await source.getConversation(id);
+      if (!mounted || !_valid(generation, revision) ||
+          !identical(source, widget.dataSource) || verified.id != id) {
+        return;
+      }
+      await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+        builder: (_) => ClinicChatTextConversationScreen(
+          dataSource: source, conversationId: id, realtimeEnabled: true,
+        ),
+      ));
+      if (_valid(generation, revision) && identical(source, widget.dataSource)) {
+        await _load(preferId: isDesktop ? id : null);
+      }
+    } on Object {
+      if (_valid(generation, revision)) {
+        setState(() => _error = 'Conversation could not be reverified. Refresh; do not recreate blindly.');
+      }
     }
   }
 
@@ -224,11 +279,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
           ElevatedButton.icon(
             key: const ValueKey('chat-b-new-convo'),
             onPressed: allowed
-                ? () => Navigator.of(context).push<void>(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ChatFWorkspace(read: widget.dataSource),
-                    ),
-                  )
+                ? () => unawaited(_openCollaboration(startWithContacts: true, isDesktop: isDesktop))
                 : null,
             icon: const Icon(Icons.add_comment_outlined),
             label: const Text('New conversation'),
@@ -378,11 +429,8 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
               key: const ValueKey('chat-f-open-collaboration'),
               tooltip: 'Staff calls, meetings and consultations',
               onPressed: allowed
-                  ? () => Navigator.of(context).push<void>(
-                      MaterialPageRoute<void>(
-                        builder: (_) => ChatFWorkspace(read: widget.dataSource),
-                      ),
-                    )
+                  ? () => unawaited(_openCollaboration(startWithContacts: false,
+                      isDesktop: MediaQuery.sizeOf(context).width >= 768))
                   : null,
               icon: const Icon(Icons.groups_outlined),
             ),

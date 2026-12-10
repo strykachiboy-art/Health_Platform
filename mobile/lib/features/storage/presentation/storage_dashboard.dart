@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../data/storage_observation.dart';
 import '../data/storage_observation_remote.dart';
+import 'storage_usage_charts.dart';
 
 class StorageDashboard extends StatefulWidget {
   const StorageDashboard({super.key, required this.remote});
@@ -132,6 +133,8 @@ class _StorageOverviewViewState extends State<StorageOverviewView> {
           }),
           const SizedBox(height: 12),
           _QuotaCard(quota: row.quota),
+          const SizedBox(height: 12),
+          _Surface(child: StorageUsageCharts(observations: rows, selected: row)),
           const SizedBox(height: 12),
           _Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start,children: [
             Text('Observation history',style: theme.textTheme.titleMedium),

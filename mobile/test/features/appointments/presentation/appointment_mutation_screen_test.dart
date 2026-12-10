@@ -89,10 +89,12 @@ class _Rig {
     bool signedOut = false,
     AppointmentRecord? appointment,
     SessionNavigationGuard? alternateReadGuard,
+    DateTime Function()? clock,
   }) : guard = SessionNavigationGuard(
          protectedRoutePrefixes: const <String>['/appointments'],
        ),
-       record = appointment ?? _record() {
+       record = appointment ?? _record(),
+       clock = clock ?? (() => DateTime.utc(2026, 12, 9)) {
     if (signedOut) {
       guard.markSignedOut();
     } else {
@@ -123,6 +125,7 @@ class _Rig {
 
   final SessionNavigationGuard guard;
   final AppointmentRecord record;
+  final DateTime Function() clock;
   late final MockClient client;
   late final ApiClient api;
   late final AppointmentMutationRemoteDataSource mutation;
@@ -133,6 +136,7 @@ class _Rig {
       appointment: record,
       mutationDataSource: mutation,
       readDataSource: read,
+      clock: clock,
     ),
   );
 
@@ -162,6 +166,56 @@ Future<void> _dates(
 }
 
 void main() {
+  test('LIVE01 cancellation expiry uses UTC and exact boundary', () {
+    final end = DateTime.utc(2026, 12, 10, 10);
+    for (final value in ['2026-12-10T10:00:00', '2026-12-10T10:00:00Z', '2026-12-10T11:00:00+01:00']) {
+      expect(live01StaffCancellationAvailable(value, end.subtract(const Duration(microseconds: 1))), isTrue);
+      expect(live01StaffCancellationAvailable(value, end), isFalse);
+      expect(live01StaffCancellationAvailable(value, end.add(const Duration(seconds: 1))), isFalse);
+    }
+  });
+  test('LIVE01 malformed cancellation end fails closed', () {
+    expect(live01StaffCancellationAvailable('unverified', DateTime.utc(2026)), isFalse);
+  });
+  testWidgets('LIVE01 expired scheduled appointment hides cancellation', (tester) async {
+    var posts = 0;
+    final rig = _Rig((_) async { posts++; return _ok(_row()); },
+        clock: () => DateTime.utc(2026, 12, 10, 10));
+    addTearDown(rig.close);
+    await tester.pumpWidget(rig.widget());
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('s04c-cancel')), findsNothing);
+    expect(find.byKey(const ValueKey('live01-staff-cancellation-expired')), findsOneWidget);
+    expect(posts, 0);
+  });
+  testWidgets('LIVE01 expired confirmed appointment retains completion', (tester) async {
+    var posts = 0;
+    final rig = _Rig((_) async { posts++; return _ok(_row()); },
+        appointment: _record(status: 'confirmed'),
+        clock: () => DateTime.utc(2026, 12, 10, 11));
+    addTearDown(rig.close);
+    await tester.pumpWidget(rig.widget());
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('s04c-cancel')), findsNothing);
+    expect(find.byKey(const ValueKey('s04d-complete')), findsOneWidget);
+    expect(posts, 0);
+  });
+  testWidgets('LIVE01 cancellation rechecks expiry at click', (tester) async {
+    var posts = 0;
+    var now = DateTime.utc(2026, 12, 10, 9);
+    final rig = _Rig((_) async { posts++; return _ok(_row()); }, clock: () => now);
+    addTearDown(rig.close);
+    await tester.pumpWidget(rig.widget());
+    await tester.pumpAndSettle();
+    await _consent(tester);
+    final button = tester.widget<ElevatedButton>(find.byKey(const ValueKey('s04c-cancel')));
+    expect(button.onPressed, isNotNull);
+    now = DateTime.utc(2026, 12, 10, 10);
+    button.onPressed!();
+    await tester.pumpAndSettle();
+    expect(posts, 0);
+    expect(find.byKey(const ValueKey('s04c-cancel')), findsNothing);
+  });
   testWidgets(
     'create-route UI cannot send without explicit user confirmation',
     (tester) async {
