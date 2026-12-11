@@ -496,17 +496,17 @@ def test_add_participant(
     make_conversation,
     make_conversation_participant,
     no_audit,
+    make_staff,
 ):
+    creator = make_staff(clinic).user
+    new_user = make_staff(clinic).user
+    _auth_headers(app, new_user)
     conversation, _ = _make_accessible_conversation(
         clinic,
-        user,
+        creator,
         make_user,
         make_conversation,
         make_conversation_participant,
-    )
-
-    new_user = make_user(
-        clinic=clinic,
     )
 
     response = client.post(
@@ -517,7 +517,7 @@ def test_add_participant(
         },
         headers=_auth_headers(
             app,
-            user,
+            creator,
         ),
     )
 
@@ -1200,3 +1200,168 @@ def test_live01_active_response_preserves_content_and_attachment():
     assert result["attachments"][0]["file_name"] == source.attachments[0].file_name
     assert result["deleted_at"] is None
 
+# CHAT01: genuine staff and grants; no live user or clinic records.
+def _chat01_staff(app, clinic, make_staff, role):
+    staff = make_staff(clinic, role=role)
+    return staff.user, _auth_headers(app, staff.user)
+
+
+def test_chat01_admin_member_limit_and_literal_search(client, app, clinic, make_staff, make_clinic_settings, no_audit):
+    from app.core.enums.role_enums import Role
+    admin, admin_headers = _chat01_staff(app, clinic, make_staff, Role.ADMIN)
+    doctor, doctor_headers = _chat01_staff(app, clinic, make_staff, Role.DOCTOR)
+    make_clinic_settings(clinic=clinic, operational_preferences={
+        "chat": {"max_group_participants": 8, "max_message_length": 1100},
+        "unrelated_preference": {"preserve": True},
+    })
+    # Commit synthetic fixture setup before HTTP validation may roll back.
+    db.session.commit()
+    url = '/api/v1/settings/clinic/chat'
+    current = client.get(url, headers=admin_headers)
+    assert current.status_code == 200
+    data = _json(current)['data']
+    assert data['max_group_participants'] == 8 and data['clinic_id'] == clinic.id
+    body = {'expected_version': data['version'], 'max_group_participants': 12}
+    denied = client.patch(url, json=body, headers=doctor_headers)
+    assert denied.status_code == 403
+    for invalid in (True, 1, 501, '12'):
+        response = client.patch(url, json={**body, 'max_group_participants': invalid}, headers=admin_headers)
+        assert response.status_code in (400, 422)
+        assert 'Group member limit' in _json(response)['error']
+    updated = client.patch(url, json=body, headers=admin_headers)
+    assert updated.status_code == 200
+    assert _json(updated)['data']['max_group_participants'] == 12
+    assert _json(updated)['data']['version'] == data['version'] + 1
+    stale = client.patch(url, json=body, headers=admin_headers)
+    assert stale.status_code == 409
+    from app.modules.chat.rule.rule_engine import ChatRule, ChatRuleEngine
+    assert ChatRuleEngine.resolve(clinic.id, ChatRule.MAX_GROUP_PARTICIPANTS) == 12
+    assert ChatRuleEngine.resolve(clinic.id, ChatRule.MAX_MESSAGE_LENGTH) == 1100
+    assert ChatRuleEngine.get_settings(clinic.id).operational_preferences['unrelated_preference'] == {'preserve': True}
+    contacts = client.get(f'{CHAT_BASE}/management/contacts', headers=doctor_headers, query_string={'search': 'Test Staff'})
+    assert contacts.status_code == 200
+    assert _json(contacts)['data']['max_group_participants'] == 12
+    assert admin.id in {r['user_id'] for r in _json(contacts)['data']['items']}
+    literal = client.get(f'{CHAT_BASE}/management/contacts', headers=doctor_headers, query_string={'search': '%'})
+    assert literal.status_code == 200 and _json(literal)['data']['items'] == []
+
+
+def test_chat01_create_above_seven_and_enforce_total_limit(client, app, clinic, make_staff, make_clinic_settings, no_audit):
+    from app.core.enums.role_enums import Role
+    creator, headers = _chat01_staff(app, clinic, make_staff, Role.DOCTOR)
+    staff = [_chat01_staff(app, clinic, make_staff, Role.NURSE)[0] for _ in range(9)]
+    make_clinic_settings(clinic=clinic, operational_preferences={'chat': {'max_group_participants': 9}})
+    # Commit synthetic fixture setup before HTTP validation may roll back.
+    db.session.commit()
+    url = f'{CHAT_BASE}/conversations'
+    body = {'conversation_type': 'group', 'title': 'Synthetic CHAT01 group', 'participant_user_ids': [u.id for u in staff]}
+    denied = client.post(url, json=body, headers=headers)
+    assert denied.status_code in (400, 422)
+    assert 'more than 9 participants' in _json(denied)['error']
+    created = client.post(url, json={**body, 'participant_user_ids': body['participant_user_ids'][:8]}, headers=headers)
+    assert created.status_code == 201
+    cid = _json(created)['data']['id']
+    state = client.get(f'{url}/{cid}/management', headers=headers)
+    assert state.status_code == 200
+    snapshot = _json(state)['data']
+    assert snapshot['member_count'] == 9 and snapshot['remaining_slots'] == 0
+    assert snapshot['can_invite'] is False and snapshot['can_delegate'] is True
+    assert sum(p['status'] == 'pending' for p in snapshot['participants']) == 8
+
+
+def test_chat01_creator_delegation_and_invitation_security(client, app, clinic, make_staff, make_conversation, make_conversation_participant, make_clinic_settings, no_audit):
+    from app.core.enums.role_enums import Role
+    creator, creator_headers = _chat01_staff(app, clinic, make_staff, Role.DOCTOR)
+    delegate, delegate_headers = _chat01_staff(app, clinic, make_staff, Role.NURSE)
+    ordinary, ordinary_headers = _chat01_staff(app, clinic, make_staff, Role.DOCTOR)
+    target, target_headers = _chat01_staff(app, clinic, make_staff, Role.NURSE)
+    outsider, outsider_headers = _chat01_staff(app, clinic, make_staff, Role.ADMIN)
+    make_clinic_settings(clinic=clinic, operational_preferences={'chat': {'max_group_participants': 10}})
+    c = make_conversation(clinic=clinic, created_by=creator, conversation_type=ConversationType.GROUP, status=ConversationStatus.ACTIVE)
+    cp = _accepted_participant(make_conversation_participant, clinic, c, creator, ParticipantRole.ADMIN)
+    dp = _accepted_participant(make_conversation_participant, clinic, c, delegate)
+    op = _accepted_participant(make_conversation_participant, clinic, c, ordinary)
+    base = f'{CHAT_BASE}/conversations/{c.id}'
+    invite = base + '/participants'
+    manage = base + '/management'
+    # Commit synthetic fixture setup before HTTP validation may roll back.
+    db.session.commit()
+    promotion = client.patch(f'{invite}/{dp.id}', json={'role': 'admin'}, headers=creator_headers)
+    assert promotion.status_code == 200
+    snapshot = client.get(manage, headers=delegate_headers)
+    assert snapshot.status_code == 200
+    assert _json(snapshot)['data']['can_invite'] is True
+    assert _json(snapshot)['data']['can_delegate'] is False
+    assert _json(client.get(manage, headers=ordinary_headers))['data']['can_invite'] is False
+    assert client.get(manage, headers=outsider_headers).status_code in (403, 404)
+    for headers in (ordinary_headers, outsider_headers):
+        assert client.post(invite, json={'user_id': target.id, 'role': 'member'}, headers=headers).status_code in (403, 404, 422)
+    assert client.patch(f'{invite}/{op.id}', json={'role': 'admin'}, headers=delegate_headers).status_code in (400, 403, 422)
+    assert client.patch(f'{invite}/{cp.id}', json={'status': 'removed'}, headers=delegate_headers).status_code in (400, 403, 422)
+    assert client.post(invite, json={'user_id': target.id, 'role': 'admin'}, headers=delegate_headers).status_code in (400, 422)
+    created = client.post(invite, json={'user_id': target.id, 'role': 'member'}, headers=delegate_headers)
+    assert created.status_code == 201
+    p = _json(created)['data']
+    assert p['status'] == 'pending' and p['role'] == 'member'
+    assert client.get(base + '/messages', headers=target_headers).status_code in (403, 404)
+    assert client.get(manage, headers=target_headers).status_code in (403, 404)
+    assert client.post(invite, json={'user_id': target.id, 'role': 'member'}, headers=delegate_headers).status_code == 409
+    accept = client.post(f'{CHAT_BASE}/management/invitations/{p["id"]}/respond', json={'status': 'accepted'}, headers=target_headers)
+    assert accept.status_code == 200
+    assert client.get(base + '/messages', headers=target_headers).status_code == 200
+    assert client.patch(f'{invite}/{dp.id}', json={'role': 'member'}, headers=creator_headers).status_code == 200
+    assert _json(client.get(manage, headers=delegate_headers))['data']['can_invite'] is False
+
+
+def test_chat01_former_member_cannot_bypass_group_limit(client, app, clinic, make_staff, make_conversation, make_conversation_participant, make_clinic_settings, no_audit):
+    from app.core.enums.role_enums import Role
+    creator, headers = _chat01_staff(app, clinic, make_staff, Role.DOCTOR)
+    other, _ = _chat01_staff(app, clinic, make_staff, Role.NURSE)
+    former, _ = _chat01_staff(app, clinic, make_staff, Role.NURSE)
+    make_clinic_settings(clinic=clinic, operational_preferences={'chat': {'max_group_participants': 2}})
+    c = make_conversation(clinic=clinic, created_by=creator, conversation_type=ConversationType.GROUP, status=ConversationStatus.ACTIVE)
+    _accepted_participant(make_conversation_participant, clinic, c, creator, ParticipantRole.ADMIN)
+    _accepted_participant(make_conversation_participant, clinic, c, other)
+    p = _accepted_participant(make_conversation_participant, clinic, c, former)
+    p.status = ParticipantStatus.LEFT
+    db.session.flush()
+    # Commit synthetic fixture setup before HTTP validation may roll back.
+    db.session.commit()
+    response = client.post(f'{CHAT_BASE}/conversations/{c.id}/participants', json={'user_id': former.id, 'role': 'member'}, headers=headers)
+    assert response.status_code in (400, 422)
+    assert 'more than 2 participants' in _json(response)['error']
+    db.session.refresh(p)
+    assert p.status == ParticipantStatus.LEFT
+
+
+def test_chat01_cross_clinic_staff_invitation_denied(client, app, clinic, make_clinic, make_staff, make_conversation, make_conversation_participant, no_audit):
+    from app.core.enums.role_enums import Role
+    creator, headers = _chat01_staff(app, clinic, make_staff, Role.DOCTOR)
+    foreign_clinic = make_clinic()
+    foreign, foreign_headers = _chat01_staff(app, foreign_clinic, make_staff, Role.NURSE)
+    c = make_conversation(clinic=clinic, created_by=creator, conversation_type=ConversationType.GROUP, status=ConversationStatus.ACTIVE)
+    _accepted_participant(make_conversation_participant, clinic, c, creator, ParticipantRole.ADMIN)
+    base = f'{CHAT_BASE}/conversations/{c.id}'
+    # Commit synthetic fixture setup before HTTP validation may roll back.
+    db.session.commit()
+    assert client.post(base+'/participants', json={'user_id': foreign.id, 'role': 'member'}, headers=headers).status_code == 404
+    assert client.get(base+'/management', headers=foreign_headers).status_code in (403, 404)
+
+
+def test_chat01_priority_does_not_reorder_server_history(client, app, clinic, user, make_user, make_conversation, make_conversation_participant, no_audit):
+    conversation, _ = _make_accessible_conversation(clinic, user, make_user, make_conversation, make_conversation_participant)
+    headers = _auth_headers(app, user)
+    url = f'{CHAT_BASE}/conversations/{conversation.id}/messages'
+    # Commit synthetic fixture setup before HTTP validation may roll back.
+    db.session.commit()
+    sent = []
+    for priority in ('normal', 'urgent', 'stat', 'normal'):
+        response = client.post(url, json={'message_type': 'text', 'content': 'Synthetic priority ' + str(len(sent)), 'priority': priority}, headers=headers)
+        assert response.status_code == 201
+        row = _json(response)['data']
+        assert row['priority'] == priority
+        sent.append(row)
+    result = client.get(url, headers=headers)
+    assert result.status_code == 200
+    assert [r['id'] for r in _json(result)['data']] == [r['id'] for r in reversed(sent)]
+    assert [r['priority'] for r in _json(result)['data']] == ['normal', 'stat', 'urgent', 'normal']

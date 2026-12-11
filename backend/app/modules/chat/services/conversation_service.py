@@ -1354,6 +1354,10 @@ def add_participant(
                 f"User {user.id} is already a participant"
             )
 
+        if conversation.conversation_type != ConversationType.DIRECT:
+            ChatPolicyService.ensure_group_conversation_allowed(
+                clinic_id, _active_participant_count(conversation.id) + 1,
+            )
         existing.status = ParticipantStatus.PENDING
         existing.role = role
         existing.left_at = None

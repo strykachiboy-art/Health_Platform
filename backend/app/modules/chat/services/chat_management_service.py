@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from app.core.auth.user.models.user_model import User
 from app.core.audit.services.audit_service import create_audit_log
 from app.core.enums.audit_enums import AuditAction
-from app.core.enums.chat_enums import ConversationStatus, ConversationType, ParticipantStatus
+from app.core.enums.chat_enums import ConversationStatus, ConversationType, ParticipantRole, ParticipantStatus
 from app.core.enums.role_enums import Role
 from app.core.enums.staff_enums import StaffStatus
 from app.core.exceptions import NotFoundError, ValidationError
@@ -14,6 +14,8 @@ from app.modules.chat.models.admission_case_conversation_model import AdmissionC
 from app.modules.chat.models.conversation_model import Conversation
 from app.modules.chat.models.conversation_participant_model import ConversationParticipant
 from app.modules.chat.services.chat_policy_service import ChatPolicyService
+from app.modules.chat.rule.rule_engine import ChatRule, ChatRuleEngine
+from app.modules.chat.services.chat_security_service import ChatSecurityService
 from app.modules.clinic.models.clinic_model import Clinic
 from app.modules.clinic.models.organization_model import ClinicMembership, TenantMembership
 from app.modules.clinic.services.clinic_service import ensure_clinic_active
@@ -49,7 +51,7 @@ def _page(page, per_page):
         raise ValidationError('Invalid chat management pagination')
 
 
-def contacts(clinic_id, actor_id, page, per_page):
+def contacts(clinic_id, actor_id, page, per_page, search=""):
     _page(page, per_page)
     ensure_clinic_active(clinic_id)
     ChatPolicyService.ensure_chat_enabled(clinic_id)
@@ -57,12 +59,24 @@ def contacts(clinic_id, actor_id, page, per_page):
     # Role names in the grant are wire values, while the SQL enum uses names.
     # Filter eligibility before pagination; never return email or phone.
     role_match = db.or_(*(db.and_(User.role == r, ClinicMembership.role == r.value) for r in Role))
+    if not isinstance(search, str) or len(search) > 100:
+        raise ValidationError('Invalid chat contact search')
     stmt = _eligible(clinic_id).where(User.id != actor_id, role_match)
+    search = search.strip()
+    if search:
+        # Literal matching, including SQL wildcard characters. Search only the
+        # same eligible, tenant-scoped result set; never expose email or phone.
+        literal = search.replace('!', '!!').replace('%', '!%').replace('_', '!_')
+        pattern = '%' + literal + '%'
+        stmt = stmt.where(db.or_(Staff.first_name.ilike(pattern, escape='!'),
+                                 Staff.last_name.ilike(pattern, escape='!'),
+                                 (Staff.first_name + ' ' + Staff.last_name).ilike(pattern, escape='!')))
     rows = db.session.execute(stmt.order_by(Staff.id).offset((page - 1) * per_page).limit(per_page + 1)).all()
     return {'items': [{'user_id': u.id, 'staff_id': s.id, 'clinic_id': clinic_id,
                        'name': f'{s.first_name} {s.last_name}', 'role': u.role.value}
                       for u, s, _ in rows[:per_page]], 'page': page, 'per_page': per_page,
-            'has_next': len(rows) > per_page}
+            'has_next': len(rows) > per_page,
+            'max_group_participants': ChatRuleEngine.resolve(clinic_id, ChatRule.MAX_GROUP_PARTICIPANTS)}
 
 
 def _ordinary_conditions():
@@ -88,6 +102,43 @@ def lock_management(clinic_id, conversation_id):
         AdmissionCaseConversation.conversation_id == conversation_id)) is not None:
         raise NotFoundError('Conversation management unavailable')
     return c
+
+
+def group_management(clinic_id, actor_id, conversation_id):
+    """Ordinary staff groups only; capabilities never grant message access."""
+    ensure_clinic_active(clinic_id)
+    ChatPolicyService.ensure_chat_enabled(clinic_id)
+    require_eligible_staff(clinic_id, actor_id)
+    c = lock_management(clinic_id, conversation_id)
+    if not ordinary(c) or c.conversation_type != ConversationType.GROUP:
+        raise NotFoundError('Group management unavailable')
+    ChatSecurityService.ensure_user_can_access_conversation(actor_id, c.id)
+    actor = db.session.execute(db.select(ConversationParticipant).where(
+        ConversationParticipant.clinic_id == clinic_id,
+        ConversationParticipant.conversation_id == c.id,
+        ConversationParticipant.user_id == actor_id,
+        ConversationParticipant.status == ParticipantStatus.ACCEPTED,
+    )).scalar_one_or_none()
+    if actor is None:
+        raise NotFoundError('Group management unavailable')
+    members = db.session.execute(db.select(ConversationParticipant).where(
+        ConversationParticipant.clinic_id == clinic_id,
+        ConversationParticipant.conversation_id == c.id,
+        ConversationParticipant.status.in_((ParticipantStatus.PENDING, ParticipantStatus.ACCEPTED)),
+    ).order_by(ConversationParticipant.id)).scalars().all()
+    maximum = ChatRuleEngine.resolve(clinic_id, ChatRule.MAX_GROUP_PARTICIPANTS)
+    active = c.status == ConversationStatus.ACTIVE
+    admin = actor.role == ParticipantRole.ADMIN
+    creator = actor_id == c.created_by_id
+    return {'clinic_id': clinic_id, 'conversation_id': c.id,
+            'created_by_id': c.created_by_id, 'actor_user_id': actor_id,
+            'actor_role': actor.role.value, 'max_group_participants': maximum,
+            'member_count': len(members), 'remaining_slots': max(0, maximum - len(members)),
+            'can_invite': active and admin and len(members) < maximum,
+            'can_delegate': active and admin and creator,
+            'can_remove_members': active and admin,
+            'participants': [{'id': p.id, 'user_id': p.user_id, 'role': p.role.value,
+                              'status': p.status.value} for p in members]}
 
 
 def _invitation_row(p, c):

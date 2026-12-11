@@ -9,6 +9,7 @@ from pydantic import ValidationError as PydanticValidationError
 from app.extensions import db
 from app.core.auth.user.models.user_model import User
 from app.core.enums.chat_enums import (
+    ConversationType,
     ParticipantRole,
     ParticipantStatus,
 )
@@ -455,6 +456,21 @@ def _ensure_participant_update_allowed(
         participant.user_id == user_id
     )
 
+    if management.ordinary(conversation) and conversation.conversation_type == ConversationType.GROUP:
+        if role is not None:
+            management.require_eligible_staff(clinic_id, user_id)
+            management.require_eligible_staff(clinic_id, participant.user_id)
+            if (user_id != conversation.created_by_id or
+                    actor_participant.role != ParticipantRole.ADMIN or
+                    participant.status != ParticipantStatus.ACCEPTED or
+                    role not in (ParticipantRole.MEMBER, ParticipantRole.ADMIN)):
+                raise ValidationError("Only the creator can delegate to or demote an accepted group member")
+        if status is not None and not is_self:
+            if participant.user_id == conversation.created_by_id:
+                raise ValidationError("The conversation creator cannot be removed by another member")
+            if participant.role == ParticipantRole.ADMIN and user_id != conversation.created_by_id:
+                raise ValidationError("Only the creator can manage delegated group administrators")
+
     if role is None and status is None:
         raise ValidationError(
             "At least one participant field must be provided"
@@ -655,8 +671,23 @@ def _parse_message_search():
 @login_required
 def list_chat_management_contacts():
     try:
-        page, per_page = _management_page()
-        result = management.contacts(_current_clinic_id(), _current_user_id(), page, per_page)
+        page, per_page = _management_page(allow_search=True)
+        result = management.contacts(_current_clinic_id(), _current_user_id(), page, per_page,
+                                     search=request.args.get("search", ""))
+        response = jsonify({"success": True, "data": result})
+        response.headers["Cache-Control"] = "private, no-store, max-age=0"
+        return response, 200
+    except DomainError as exc:
+        return _domain_error(exc)
+
+
+@chat_bp.get("/conversations/<int:conversation_id>/management")
+@login_required
+def get_chat_group_management(conversation_id):
+    try:
+        if request.args:
+            raise ValidationError("Invalid group management query")
+        result = management.group_management(_current_clinic_id(), _current_user_id(), conversation_id)
         response = jsonify({"success": True, "data": result})
         response.headers["Cache-Control"] = "private, no-store, max-age=0"
         return response, 200
@@ -677,8 +708,9 @@ def list_chat_management_invitations():
         return _domain_error(exc)
 
 
-def _management_page():
-    if set(request.args) - {"page", "per_page"} or any(len(request.args.getlist(k)) != 1 for k in request.args):
+def _management_page(*, allow_search=False):
+    allowed = {"page", "per_page", "search"} if allow_search else {"page", "per_page"}
+    if set(request.args) - allowed or any(len(request.args.getlist(k)) != 1 for k in request.args):
         raise ValidationError("Invalid chat management query")
     try:
         return int(request.args.get("page", "1")), int(request.args.get("per_page", "50"))
@@ -721,7 +753,8 @@ def create_chat_conversation():
             )
 
         actor = _current_user()
-        if (actor.staff is not None and payload.conversation_type in ("direct", "group")
+        if ((actor.staff is not None or payload.conversation_type == "group")
+                and payload.conversation_type in ("direct", "group")
                 and payload.patient_id is None and payload.appointment_id is None and payload.consultation_id is None):
             management.require_eligible_staff(clinic_id, actor.id)
             for target_id in payload.participant_user_ids:
@@ -951,9 +984,15 @@ def add_chat_participant(
 
         conversation = management.lock_management(clinic_id, conversation_id)
         _ensure_conversation_admin(conversation_id, clinic_id, actor_id)
-        if management.ordinary(conversation) and _current_user().staff is not None:
-            management.require_eligible_staff(clinic_id, actor_id)
-            management.require_eligible_staff(clinic_id, payload.user_id)
+        if management.ordinary(conversation):
+            if conversation.conversation_type == ConversationType.GROUP:
+                management.require_eligible_staff(clinic_id, actor_id)
+                management.require_eligible_staff(clinic_id, payload.user_id)
+                if payload.role != ParticipantRole.MEMBER:
+                    raise ValidationError("Invite staff as members; only the creator may delegate after acceptance")
+            elif _current_user().staff is not None:
+                management.require_eligible_staff(clinic_id, actor_id)
+                management.require_eligible_staff(clinic_id, payload.user_id)
         participant = add_participant(
             conversation_id=conversation_id,
             clinic_id=clinic_id,

@@ -30,6 +30,8 @@ from app.modules.settings.services.clinic_settings_service import (
     update_clinic_settings,
     get_patient_booking_policy,
     update_patient_booking_policy,
+    get_chat_group_policy,
+    update_chat_group_policy,
 )
 from app.modules.settings.services.integration_config_service import (
     create_integration_config,
@@ -216,6 +218,35 @@ def _booking_policy_clinic():
         from app.core.exceptions import ServiceUnavailableError
         raise ServiceUnavailableError("Patient booking configuration is staged")
     return _get_current_clinic_id(_get_current_user())
+
+
+@settings_bp.get("/clinic/chat")
+@role_required(*SETTINGS_WRITE_ROLES)
+def read_chat_group_policy():
+    try:
+        clinic_id = _get_current_clinic_id(_get_current_user())
+        if request.args:
+            raise ValidationError("Invalid chat policy query")
+        return _booking_policy_response(get_chat_group_policy(clinic_id))
+    except Exception as exc:
+        return _handle_route_error(exc)
+
+
+@settings_bp.patch("/clinic/chat")
+@role_required(*SETTINGS_WRITE_ROLES)
+def write_chat_group_policy():
+    try:
+        actor = _get_current_user()
+        clinic_id = _get_current_clinic_id(actor)
+        raw = request.get_json(silent=True)
+        if request.args or not isinstance(raw, dict) or set(raw) != {"expected_version", "max_group_participants"}:
+            raise ValidationError("Invalid chat policy request")
+        return _booking_policy_response(update_chat_group_policy(
+            clinic_id, actor_id=actor.id, expected_version=raw["expected_version"],
+            max_group_participants=raw["max_group_participants"],
+        ))
+    except Exception as exc:
+        return _handle_route_error(exc)
 
 
 @settings_bp.get("/clinic/patient-booking")

@@ -158,6 +158,51 @@ def update_patient_booking_policy(clinic_id, *, expected_version, staff):
     return _booking_snapshot(settings)
 
 
+def _chat_group_snapshot(settings):
+    from app.modules.chat.rule.rule_engine import ChatRule, ChatRuleEngine
+    return {"clinic_id": settings.clinic_id, "version": settings.version,
+            "settings_enabled": settings.is_enabled,
+            "max_group_participants": ChatRuleEngine.resolve(settings.clinic_id, ChatRule.MAX_GROUP_PARTICIPANTS),
+            "hard_max_group_participants": ChatRuleEngine.HARD_LIMITS[ChatRule.MAX_GROUP_PARTICIPANTS]}
+
+
+def get_chat_group_policy(clinic_id):
+    _get_clinic(clinic_id)
+    return _chat_group_snapshot(_get_settings(clinic_id))
+
+
+@transactional
+def update_chat_group_policy(clinic_id, *, actor_id, expected_version, max_group_participants):
+    from app.core.audit.services.audit_service import create_audit_log
+    from app.core.enums.audit_enums import AuditAction
+    from app.modules.chat.rule.rule_engine import ChatRule, ChatRuleEngine
+    _ensure_active_clinic(_get_clinic(clinic_id))
+    settings = _get_settings(clinic_id, lock=True)
+    if type(expected_version) is not int or expected_version < 1:
+        raise ValidationError("Expected settings version required")
+    if settings.version != expected_version:
+        raise ConflictError("Clinic settings were modified by another request")
+    if not settings.is_enabled:
+        raise ConflictError("Clinic settings are disabled")
+    hard = ChatRuleEngine.HARD_LIMITS[ChatRule.MAX_GROUP_PARTICIPANTS]
+    if type(max_group_participants) is not int or not 2 <= max_group_participants <= hard:
+        raise ValidationError("Group member limit must be between 2 and 500 inclusive")
+    prefs = settings.operational_preferences
+    if not isinstance(prefs, dict) or not isinstance(prefs.get("chat", {}), dict):
+        raise ConflictError("Chat operational preferences require reconciliation")
+    old = ChatRuleEngine.resolve(clinic_id, ChatRule.MAX_GROUP_PARTICIPANTS)
+    settings.operational_preferences = {**prefs, "chat": {**prefs.get("chat", {}),
+                                        "max_group_participants": max_group_participants}}
+    settings.version += 1
+    db.session.flush()
+    create_audit_log(action=AuditAction.UPDATE, entity_type="ClinicSettings", entity_id=settings.id,
+                     clinic_id=clinic_id, user_id=actor_id,
+                     description="Updated clinic chat member limit",
+                     old_value={"max_group_participants": old},
+                     new_value={"max_group_participants": max_group_participants})
+    return _chat_group_snapshot(settings)
+
+
 @transactional
 def create_clinic_settings(
     clinic_id: int,
