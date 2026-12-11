@@ -109,7 +109,7 @@ class ApiClient {
     final read = method == 'GET' && (const {
       '/api/v1/profile/me/avatar-status', '/api/v1/profile/me/avatar',
       '/api/v1/profile/me/patient-enrollment',
-    }.contains(path) || RegExp(r'^/api/v1/profile/staff-directory/[1-9][0-9]{0,9}/avatar$').hasMatch(path)) && request.bodyBytes.isEmpty;
+    }.contains(path) || RegExp(r'^/api/v1/profile/staff-directory/[1-9][0-9]{0,9}/avatar$').hasMatch(path) || RegExp(r'^/api/v1/appointments/me/[1-9][0-9]{0,9}/patient-avatar$').hasMatch(path)) && request.bodyBytes.isEmpty;
     final delete = method == 'DELETE' && path == '/api/v1/profile/me/avatar' && request.bodyBytes.isEmpty;
     final upload = method == 'POST' && path == '/api/v1/profile/me/avatar' &&
         const {'image/jpeg','image/png'}.contains(mime) &&

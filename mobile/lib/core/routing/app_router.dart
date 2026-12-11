@@ -71,6 +71,8 @@ import 'package:clinic_system_pro/features/consultations/presentation/consultati
 import 'package:clinic_system_pro/core/sync/appointment_create_queue_producer.dart';
 import 'package:clinic_system_pro/features/appointments/presentation/appointment_create_screen.dart';
 import 'package:clinic_system_pro/features/appointments/presentation/appointment_entry_screen.dart';
+import 'package:clinic_system_pro/features/appointments/presentation/c8_appointment_workspace_screen.dart';
+import 'package:clinic_system_pro/core/config/integration_profile.dart' as c8_profile;
 import 'package:clinic_system_pro/features/appointments/presentation/appointment_list_screen.dart';
 import 'package:clinic_system_pro/features/appointments/presentation/appointment_mutation_screen.dart';
 import 'package:clinic_system_pro/features/appointments/presentation/appointment_create_sync_status_panel.dart';
@@ -867,6 +869,8 @@ GoRouter createAppRouter({
               }
               return PatientPortalScreen(
                 source: source,
+                onOpenAppointmentWorkspace: c8_profile.isClinicIntegrationProfile && dashboardDataSource != null
+                    ? () async { await context.push<void>('/patient-care/appointments'); } : null,
                 onOpenConsultations:
                     !chatFStaged ||
                         dashboardDataSource == null ||
@@ -945,6 +949,11 @@ GoRouter createAppRouter({
                 return const Scaffold(
                   body: Center(child: Text('Patient section unavailable.')),
                 );
+              }
+              if (c8_profile.isClinicIntegrationProfile && section == PatientWorkspaceSection.appointments && dashboardDataSource != null) {
+                return C8AppointmentWorkspaceScreen(api: dashboardDataSource.apiClient, loadSession: loader, guard: guard, doctor: false,
+                  initialAppointmentId: int.tryParse(state.uri.queryParameters['appointment_id'] ?? ''),
+                  onFullCare: () => context.push<void>('/patient-portal'));
               }
               return PatientSectionScreen(
                 section: section,
@@ -2521,6 +2530,16 @@ GoRouter createAppRouter({
                 return const _AppointmentRouteUnavailableScreen();
               }
               return AppointmentEntryScreen(
+                assignedWorkspace: c8_profile.isClinicIntegrationProfile ? (_) => C8AppointmentWorkspaceScreen(
+                  api: source.apiClient, loadSession: loader, guard: guard, doctor: true,
+                  initialAppointmentId: int.tryParse(state.uri.queryParameters['appointment_id'] ?? ''),
+                  onConsultation: consultationDataSource == null ? null : (patientId, consultationId) async {
+                    if (context.mounted && guard.canAccessProtectedRoutes) {
+                      await context.push<void>('/consultations/patient/$patientId/$consultationId');
+                    }
+                  },
+                  onCreate: context.dependOnInheritedWidgetOfExactType<AppointmentCreateQueueScope>() == null ? null : () => context.push<void>('/appointments/create'),
+                ) : null,
                 selectionApiClient: source.apiClient,
                 loadSession: loader,
                 sessionNavigationGuard: guard,

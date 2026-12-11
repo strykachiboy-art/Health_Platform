@@ -20,12 +20,14 @@ class PatientPortalScreen extends StatefulWidget {
     this.onOpenLabResults,
     this.onOpenRadiologyCopies,
     this.onOpenConsultations,
+    this.onOpenAppointmentWorkspace,
   });
 
   final PatientPortalDataSource source;
   final Future<void> Function()? onOpenLabResults;
   final Future<void> Function()? onOpenRadiologyCopies;
   final Future<void> Function()? onOpenConsultations;
+  final Future<void> Function()? onOpenAppointmentWorkspace;
 
   @override
   State<PatientPortalScreen> createState() => _PatientPortalScreenState();
@@ -411,6 +413,12 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                     icon: const Icon(Icons.science_outlined),
                     label: const Text('My Lab Results'),
                   ),
+                if (widget.onOpenAppointmentWorkspace != null)
+                  FilledButton.icon(
+                    onPressed: _saving ? null : () => unawaited(widget.onOpenAppointmentWorkspace!()),
+                    icon: const Icon(Icons.event_note_outlined),
+                    label: const Text('Search and manage all my appointments'),
+                  ),
                 _group(
                   'My appointments',
                   view.appointments,
@@ -444,7 +452,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                         const Text(
-                          'Available times have not been independently confirmed. Your request is checked by the clinic backend.',
+                          'Available times have not been independently confirmed. Your request is checked by the clinic backend. Booking date/time uses this device’s local timezone; verify the UTC time before submitting.',
                         ),
                         const SizedBox(height: 10),
                         if (_eligible(view).isEmpty)
@@ -519,6 +527,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                             ),
                           ],
                         ),
+                        if (_requestedStart != null) Text('Requested UTC time: ${_requestedStart!.toIso8601String()}'),
                         if (_bookingBlock(view) case final String reason)
                           Text(reason, key: const ValueKey('live01-booking-block-reason')),
                         FilledButton(

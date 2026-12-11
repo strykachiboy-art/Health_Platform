@@ -74,6 +74,7 @@ class Win09AccountRemote {
     if (response.statusCode == 401) api.onAuthenticationRejected?.call();
     if (response.statusCode != expectedStatus ||
         (response.contentLength ?? 0) > limit ||
+        (path.startsWith('api/v1/appointments/me/') && !(response.headers['cache-control'] ?? '').toLowerCase().contains('no-store')) ||
         (imageResponse && response.headers['content-type']?.split(';').first != 'image/png')) {
       final sub = response.stream.listen((_) {});
       await sub.cancel();
@@ -197,6 +198,20 @@ class Win09AccountRemote {
     if (raw.length < 24 || !signature.asMap().entries.every((e)=>raw[e.key]==e.value)) {
       raw.fillRange(0,raw.length,0);
       throw const FormatException('Invalid avatar image.');
+    }
+    return raw;
+  }
+
+  Future<Uint8List> appointmentPatientAvatar(int appointmentId) async {
+    if (appointmentId <= 0 || appointmentId > 2147483647 || expectedActor == null) {
+      throw const FormatException('Verified appointment reference required.');
+    }
+    final result = await _request('GET', 'api/v1/appointments/me/$appointmentId/patient-avatar', role: 'doctor', limit: maxImage, imageResponse: true);
+    final raw = result.body;
+    const signature = [137,80,78,71,13,10,26,10];
+    if (raw.length < 24 || !signature.asMap().entries.every((e) => raw[e.key] == e.value)) {
+      raw.fillRange(0, raw.length, 0);
+      throw const FormatException('Invalid patient avatar image.');
     }
     return raw;
   }

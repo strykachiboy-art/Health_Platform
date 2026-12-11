@@ -20,6 +20,7 @@ class AppointmentEntryScreen extends StatefulWidget {
     required this.onStaffSelected,
     this.onCreateRequested,
     this.onSyncStatusRequested,
+    this.assignedWorkspace,
   });
 
   final Future<AuthSessionState> Function() loadSession;
@@ -29,6 +30,7 @@ class AppointmentEntryScreen extends StatefulWidget {
   final ValueChanged<int> onStaffSelected;
   final VoidCallback? onCreateRequested;
   final VoidCallback? onSyncStatusRequested;
+  final WidgetBuilder? assignedWorkspace;
 
   @override
   State<AppointmentEntryScreen> createState() => _AppointmentEntryScreenState();
@@ -41,6 +43,7 @@ class _AppointmentEntryScreenState extends State<AppointmentEntryScreen> {
   final _staff = TextEditingController();
   bool _loading = true;
   bool _authorized = false;
+  bool _doctor = false;
   String? _patientError;
   String? _staffError;
   int _generation = 0;
@@ -131,6 +134,7 @@ class _AppointmentEntryScreenState extends State<AppointmentEntryScreen> {
       setState(() {
         _loading = false;
         _authorized = allowed;
+        _doctor = session?.role.toLowerCase() == 'doctor';
       });
     } on Object {
       if (!mounted ||
@@ -204,6 +208,10 @@ class _AppointmentEntryScreenState extends State<AppointmentEntryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final assigned = widget.assignedWorkspace;
+    if (!_loading && _authorized && _doctor && assigned != null) {
+      return assigned(context);
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('Appointments')),
       body: _loading
