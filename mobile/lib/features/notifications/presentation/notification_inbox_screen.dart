@@ -49,7 +49,7 @@ class NotificationInboxScreen extends StatefulWidget {
       _NotificationInboxScreenState();
 }
 
-class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
+class _NotificationInboxScreenState extends State<NotificationInboxScreen> with WidgetsBindingObserver {
   ClinicNotificationPage? _page;
   int _generation = 0;
   int _pageNumber = 1;
@@ -69,6 +69,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     super.initState();
     widget.source.sessionNavigationGuard.addListener(_onSessionChanged);
     widget.refreshHints?.addListener(_onRefreshHint);
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_load(1));
   }
 
@@ -90,8 +91,16 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
   void dispose() {
     widget.source.sessionNavigationGuard.removeListener(_onSessionChanged);
     widget.refreshHints?.removeListener(_onRefreshHint);
+    WidgetsBinding.instance.removeObserver(this);
     _generation++;
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _onRefreshHint();
+    }
   }
 
   // Hints contain no records or access grants. Only the current, authorized
@@ -99,6 +108,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
   void _onRefreshHint() {
     if (!mounted ||
         !widget.source.sessionNavigationGuard.canAccessProtectedRoutes ||
+        (WidgetsBinding.instance.lifecycleState != null && WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) ||
         ModalRoute.of(context)?.isCurrent == false ||
         _error?.startsWith('The write outcome is unconfirmed.') == true) {
       return;
@@ -384,7 +394,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
           ),
           title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text(
-            '${item.type} · ${item.priority} · ${item.isRead ? 'Read' : 'Unread'}',
+            '${item.type.replaceAll('_', ' ')} · ${item.priority.toUpperCase()} · ${item.isRead ? 'Read' : 'Unread'}',
           ),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => unawaited(_openDetail(item.id)),
@@ -404,6 +414,7 @@ class NotificationDetailScreen extends StatefulWidget {
     required this.actions,
     this.onOpenReleasedLab,
     this.onOpenStagedRadiology,
+    this.onOpenAppointment,
   });
 
   final int id;
@@ -411,6 +422,7 @@ class NotificationDetailScreen extends StatefulWidget {
   final NotificationReadActions actions;
   final Future<bool> Function(int)? onOpenReleasedLab;
   final Future<bool> Function(int)? onOpenStagedRadiology;
+  final Future<bool> Function(int)? onOpenAppointment;
 
   @override
   State<NotificationDetailScreen> createState() =>
@@ -424,6 +436,7 @@ class _NotificationDetailScreenState extends State<NotificationDetailScreen> {
   bool _writing = false;
   bool _labLink = false;
   bool _radcLink = false;
+  bool _appointmentLink = false;
   int _generation = 0;
 
   @override
@@ -447,6 +460,7 @@ class _NotificationDetailScreenState extends State<NotificationDetailScreen> {
       _detail = null;
       _labLink = false;
       _radcLink = false;
+      _appointmentLink = false;
       _loading = false;
       _writing = false;
       _error = 'Session changed. Notification detail is no longer available.';
@@ -459,6 +473,7 @@ class _NotificationDetailScreenState extends State<NotificationDetailScreen> {
       _detail = null;
       _labLink = false;
       _radcLink = false;
+      _appointmentLink = false;
       _error = null;
       _loading = true;
     });
@@ -466,11 +481,13 @@ class _NotificationDetailScreenState extends State<NotificationDetailScreen> {
       final result = await widget.source.detail(widget.id);
       final canOpen = await _canOpenLab(result);
       final canOpenRadc = await _canOpenRadc(result);
+      final canOpenAppointment = await _canOpenAppointment(result);
       if (!mounted || generation != _generation) return;
       setState(() {
         _detail = result;
         _labLink = canOpen;
         _radcLink = canOpenRadc;
+        _appointmentLink = canOpenAppointment;
         _loading = false;
       });
     } on Object catch (error) {
@@ -493,11 +510,13 @@ class _NotificationDetailScreenState extends State<NotificationDetailScreen> {
       final result = await widget.actions.markOne(widget.id);
       final canOpen = await _canOpenLab(result);
       final canOpenRadc = await _canOpenRadc(result);
+      final canOpenAppointment = await _canOpenAppointment(result);
       if (!mounted || generation != _generation) return;
       setState(() {
         _detail = result;
         _labLink = canOpen;
         _radcLink = canOpenRadc;
+        _appointmentLink = canOpenAppointment;
         _writing = false;
       });
     } on Object catch (error) {
@@ -505,6 +524,40 @@ class _NotificationDetailScreenState extends State<NotificationDetailScreen> {
       setState(() {
         _writing = false;
         _error = notificationErrorMessage(error);
+      });
+    }
+  }
+
+  Future<bool> _canOpenAppointment(ClinicNotification row) async {
+    if (widget.onOpenAppointment == null || c8AppointmentReference(row) == null) {
+      return false;
+    }
+    final actor = (await widget.source.requireSession()).session;
+    return const ['doctor','patient'].contains(actor.role) && row.userId == actor.userId && row.clinicId == actor.clinicContextId;
+  }
+
+  Future<void> _openAppointment() async {
+    if (!_appointmentLink || _writing || _loading || _detail == null) {
+      return;
+    }
+    final generation = ++_generation;
+    setState(() => _writing = true);
+    var opened = false;
+    try {
+      opened = await widget.onOpenAppointment!(widget.id);
+    } on Object {
+      // Do not disclose raw server errors or speculate about the target.
+    }
+    if (!mounted || generation != _generation) {
+      return;
+    }
+    if (opened) {
+      setState(() => _writing = false);
+      await _load();
+    } else {
+      setState(() {
+        _writing = false; _detail = null; _appointmentLink = false;
+        _error = 'Appointment unavailable or no longer authorized. Refresh detail online.';
       });
     }
   }
@@ -630,6 +683,12 @@ class _NotificationDetailScreenState extends State<NotificationDetailScreen> {
                   const SizedBox(height: 20),
                   if (ambulanceOperationalStaged && operationalNotificationReference(detail))
                      OutlinedButton(key: const ValueKey('win11-open-ambulance-notification'), onPressed: () => unawaited(_openAmbulance()), child: const Text('Open ambulance assignment')),
+                  if (_appointmentLink)
+                    OutlinedButton(
+                      key: const ValueKey('c8-notification-open-appointment'),
+                      onPressed: () => unawaited(_openAppointment()),
+                      child: const Text('Open verified appointment'),
+                    ),
                   if (_radcLink)
                     OutlinedButton(
                       key: const ValueKey('notification-open-staged-radiology'),

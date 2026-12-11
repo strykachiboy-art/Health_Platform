@@ -825,6 +825,7 @@ GoRouter createAppRouter({
             sessionNavigationGuard: sessionNavigationGuard,
             deviceRegistrationConfigured: registrationCoordinator != null,
             unifiedSearchConfigured: searchSource != null,
+            dashboardRefreshHints: notificationInboxHints,
           );
         },
       ),
@@ -951,8 +952,9 @@ GoRouter createAppRouter({
                 );
               }
               if (c8_profile.isClinicIntegrationProfile && section == PatientWorkspaceSection.appointments && dashboardDataSource != null) {
-                return C8AppointmentWorkspaceScreen(api: dashboardDataSource.apiClient, loadSession: loader, guard: guard, doctor: false,
+                return C8AppointmentWorkspaceScreen(key: ValueKey('c8-patient-${state.uri}'), api: dashboardDataSource.apiClient, loadSession: loader, guard: guard, doctor: false,
                   initialAppointmentId: int.tryParse(state.uri.queryParameters['appointment_id'] ?? ''),
+                  initialView: state.uri.queryParameters['view'],
                   onFullCare: () => context.push<void>('/patient-portal'));
               }
               return PatientSectionScreen(
@@ -1343,6 +1345,20 @@ GoRouter createAppRouter({
                 id: link.notificationId,
                 source: source,
                 actions: actions,
+                onOpenAppointment: !c8_profile.isClinicIntegrationProfile ? null : (id) async {
+                  final guard = source.sessionNavigationGuard;
+                  final revision = guard.revision;
+                  try {
+                    final target = await source.appointmentTarget(id);
+                    if (!context.mounted || target == null || !guard.canAccessProtectedRoutes || guard.revision != revision) {
+                      return false;
+                    }
+                    await context.push<void>(target);
+                    return guard.canAccessProtectedRoutes && guard.revision == revision;
+                  } on Object {
+                    return false;
+                  }
+                },
                 onOpenStagedRadiology:
                     radcSource == null ||
                         !identical(
@@ -2531,8 +2547,10 @@ GoRouter createAppRouter({
               }
               return AppointmentEntryScreen(
                 assignedWorkspace: c8_profile.isClinicIntegrationProfile ? (_) => C8AppointmentWorkspaceScreen(
+                  key: ValueKey('c8-doctor-${state.uri}'),
                   api: source.apiClient, loadSession: loader, guard: guard, doctor: true,
                   initialAppointmentId: int.tryParse(state.uri.queryParameters['appointment_id'] ?? ''),
+                  initialView: state.uri.queryParameters['view'],
                   onConsultation: consultationDataSource == null ? null : (patientId, consultationId) async {
                     if (context.mounted && guard.canAccessProtectedRoutes) {
                       await context.push<void>('/consultations/patient/$patientId/$consultationId');

@@ -134,6 +134,13 @@ class _StorageOverviewViewState extends State<StorageOverviewView> {
           const SizedBox(height: 12),
           _QuotaCard(quota: row.quota),
           const SizedBox(height: 12),
+          _Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Coverage & reconciliation', style: theme.textTheme.titleMedium),
+            Text('${row.categories.values.where((c) => c.measuredBytes != null).length} / ${row.categories.length} categories have measured bytes.'),
+            Text(storageReviewLabel(row)),
+            const Text('This is a recorded snapshot. Review incomplete sources before interpreting growth or available capacity.'),
+          ])),
+          const SizedBox(height: 12),
           _Surface(child: StorageUsageCharts(observations: rows, selected: row)),
           const SizedBox(height: 12),
           _Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start,children: [
@@ -184,7 +191,9 @@ class _QuotaCard extends StatelessWidget {
       const SizedBox(height: 8),
       if (quota.status == 'not_allocated') const Text('No private-media allocation recorded.'),
       if (quota.status == 'counter_mismatch') const Text('Quota counter mismatch. Remaining capacity is unverified.'),
+      if (allocation != null) Text('Allocated: ${storageBytes(allocation)}'),
       if (accounted != null) Text('Accounted: ${storageBytes(accounted)}'),
+      Text(storageQuotaLabel(quota)),
       if (consistent) ...[
         Text('Remaining: ${storageBytes(quota.remaining)}'),
         Text('Overage: ${storageBytes(quota.overage)}'),

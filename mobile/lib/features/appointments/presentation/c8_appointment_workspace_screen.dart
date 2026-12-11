@@ -11,13 +11,14 @@ import '../data/c8_appointment_workspace.dart';
 /// No caller-supplied patient or staff identity grants access to a workspace.
 class C8AppointmentWorkspaceScreen extends StatefulWidget {
   const C8AppointmentWorkspaceScreen({super.key, required this.api, required this.loadSession,
-    required this.guard, required this.doctor, this.initialAppointmentId, this.onConsultation,
+    required this.guard, required this.doctor, this.initialAppointmentId, this.initialView, this.onConsultation,
     this.onFullCare, this.onCreate});
   final ApiClient api;
   final Future<AuthSessionState> Function() loadSession;
   final SessionNavigationGuard guard;
   final bool doctor;
   final int? initialAppointmentId;
+  final String? initialView;
   final Future<void> Function(int patientId,int consultationId)? onConsultation;
   final VoidCallback? onFullCare, onCreate;
   @override
@@ -42,7 +43,8 @@ class _C8AppointmentWorkspaceScreenState extends State<C8AppointmentWorkspaceScr
     super.initState();
     _source = C8AppointmentSource(widget.api, widget.loadSession, widget.guard, doctor: widget.doctor);
     _exact = widget.initialAppointmentId;
-    _view = _exact != null ? 'all' : widget.doctor ? 'upcoming' : 'all';
+    final requested = widget.initialView;
+    _view = _exact != null ? 'all' : requested != null && c8Views.contains(requested) ? requested : widget.doctor ? 'upcoming' : 'all';
     widget.guard.addListener(_invalidate);
     unawaited(_load());
   }
@@ -50,7 +52,7 @@ class _C8AppointmentWorkspaceScreenState extends State<C8AppointmentWorkspaceScr
   void didUpdateWidget(covariant C8AppointmentWorkspaceScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.guard,widget.guard) || !identical(oldWidget.api,widget.api) ||
-        oldWidget.loadSession != widget.loadSession || oldWidget.doctor != widget.doctor || oldWidget.initialAppointmentId != widget.initialAppointmentId) {
+        oldWidget.loadSession != widget.loadSession || oldWidget.doctor != widget.doctor || oldWidget.initialAppointmentId != widget.initialAppointmentId || oldWidget.initialView != widget.initialView) {
       _invalidate();
     }
   }

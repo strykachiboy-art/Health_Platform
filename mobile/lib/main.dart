@@ -688,6 +688,7 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
         routerConfig: _router,
         builder: (context, child) => DeviceConnectivityBanner(
           apiClient: widget.healthDataSource.apiClient,
+          onReconnected: _refreshNotifications,
           child: _notifications == null || _chat == null
               ? child ?? const SizedBox.shrink()
               : StagedNotificationPanel(

@@ -164,6 +164,25 @@ class StorageOverview {
   }
 }
 
+/// No implied capacity when allocation or reconciliation is unknown.
+String storageQuotaLabel(StoragePilotQuota quota) {
+  final allocated = quota.allocated;
+  final accounted = quota.accounted;
+  if (quota.status != 'counter_consistent' || allocated == null || accounted == null) {
+    return 'Recorded consumption unverified';
+  }
+  if (allocated == 0) {
+    return accounted == 0 ? 'Zero allocation; percentage not applicable' : 'Usage exceeds zero allocation';
+  }
+  final percent = accounted / allocated * 100;
+  return 'Recorded pilot consumption: ${percent.toStringAsFixed(1)}%';
+}
+
+String storageReviewLabel(StorageObservation row) {
+  final review = row.categories.values.where((c) => c.unresolved > 0 || c.unmatched > 0 || c.limited || c.rootAvailable == false).length;
+  return '$review categories have recorded reconciliation or coverage flags.';
+}
+
 String storageBytes(int? bytes) {
   if (bytes == null) return 'Not measured';
   if (bytes < 1024) return '$bytes B';

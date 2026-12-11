@@ -571,6 +571,7 @@ class AuthenticatedHomeScreen extends StatefulWidget {
     this.sessionNavigationGuard,
     this.deviceRegistrationConfigured = false,
     this.unifiedSearchConfigured = false,
+    this.dashboardRefreshHints,
   });
 
   final Future<AuthSessionState> Function() loadSession;
@@ -579,6 +580,7 @@ class AuthenticatedHomeScreen extends StatefulWidget {
   final SessionNavigationGuard? sessionNavigationGuard;
   final bool deviceRegistrationConfigured;
   final bool unifiedSearchConfigured;
+  final Listenable? dashboardRefreshHints;
 
   @override
   State<AuthenticatedHomeScreen> createState() =>
@@ -924,6 +926,7 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
             expectedRole: role,
             expectedClinicId: _clinicId,
             sessionNavigationGuard: widget.sessionNavigationGuard,
+            refreshHints: widget.dashboardRefreshHints,
           ),
         if (role.trim().toLowerCase() == 'super_admin' &&
             (_clinicId == null || _clinicId! <= 0)) ...[

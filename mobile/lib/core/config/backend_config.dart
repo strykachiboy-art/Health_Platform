@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'integration_profile.dart';
 
 /// Central configuration for the existing Clinic System Pro API.
 class BackendConfig {
@@ -14,7 +15,7 @@ class BackendConfig {
         'API_BASE_URL',
         defaultValue: 'http://10.0.2.2:5000',
       ),
-      allowInsecureHttp: kDebugMode,
+      allowInsecureHttp: kDebugMode && !isClinicIntegrationProfile,
     );
   }
 
@@ -72,6 +73,11 @@ class BackendConfig {
       );
     }
 
-    return baseUri.resolve(normalizedPath);
+    final origin = baseUri;
+    final resolved = origin.resolve(normalizedPath);
+    if (resolved.origin != origin.origin || resolved.userInfo.isNotEmpty || resolved.hasFragment) {
+      throw const FormatException('Endpoint must remain on the configured origin without a fragment.');
+    }
+    return resolved;
   }
 }

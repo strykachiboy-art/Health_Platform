@@ -72,7 +72,8 @@ class _Calls extends ChatFScopedClient {
   int version = 2;
   int deadline = 110;
   Map<String, dynamic> get row => {'id': 9, 'clinic_id': 3, 'kind': 'call', 'version': version, 'status': 'ringing', 'my_status': 'invited', 'media_kind': 'audio', 'ring_deadline': deadline};
-  @override Future<Map<String, dynamic>> request(String path, {Map<String, dynamic>? body, Uint8List? bytes, String? grant, Duration timeout = const Duration(seconds: 15)}) async {
+  @override Future<Map<String, dynamic>> request(String path, {Map<String, dynamic>? body, bool patch = false, bool put = false, Uint8List? bytes, String? grant, Duration timeout = const Duration(seconds: 15)}) async {
+    expectSync(patch || put, isFalse, reason: 'Unexpected mutation method for the call test double');
     await check();
     if (unavailable) throw const ChatFRejected(404);
     if (path.endsWith('/incoming')) return {'items': invited ? [{'id': 9, 'version': version, 'ring_deadline': deadline}] : []};

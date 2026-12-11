@@ -11,10 +11,12 @@ class DeviceConnectivityBanner extends StatefulWidget {
     super.key,
     required this.child,
     required this.apiClient,
+    this.onReconnected,
   });
 
   final Widget child;
   final ApiClient apiClient;
+  final VoidCallback? onReconnected;
 
   @override
   State<DeviceConnectivityBanner> createState() =>
@@ -68,7 +70,9 @@ class _DeviceConnectivityBannerState extends State<DeviceConnectivityBanner>
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<DeviceConnectivityCubit, DeviceConnectivityViewState>(
+    return BlocConsumer<DeviceConnectivityCubit, DeviceConnectivityViewState>(
+      listenWhen: (previous, next) => previous == DeviceConnectivityViewState.disconnected && next == DeviceConnectivityViewState.connected,
+      listener: (context, state) => widget.onReconnected?.call(),
       builder: (context, deviceStatus) {
         final deviceOffline =
             deviceStatus == DeviceConnectivityViewState.disconnected;

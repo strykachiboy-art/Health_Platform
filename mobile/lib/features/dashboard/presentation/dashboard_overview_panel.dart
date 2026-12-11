@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/core/config/integration_profile.dart';
+import 'c8_dashboard_appointments.dart';
 
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
@@ -19,18 +21,20 @@ class DashboardOverviewPanel extends StatefulWidget {
     required this.expectedRole,
     required this.expectedClinicId,
     this.sessionNavigationGuard,
+    this.refreshHints,
   });
 
   final DashboardRemoteDataSource dataSource;
   final String expectedRole;
   final int? expectedClinicId;
   final SessionNavigationGuard? sessionNavigationGuard;
+  final Listenable? refreshHints;
 
   @override
   State<DashboardOverviewPanel> createState() => _DashboardOverviewPanelState();
 }
 
-class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> {
+class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> with WidgetsBindingObserver {
   DashboardSnapshot? _snapshot;
   String? _failure;
   bool _loading = true;
@@ -67,12 +71,18 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> {
   void initState() {
     super.initState();
     widget.sessionNavigationGuard?.addListener(_onSessionChanged);
+    widget.refreshHints?.addListener(_hint);
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_refresh());
   }
 
   @override
   void didUpdateWidget(covariant DashboardOverviewPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.refreshHints, widget.refreshHints)) {
+      oldWidget.refreshHints?.removeListener(_hint);
+      widget.refreshHints?.addListener(_hint);
+    }
     if (!identical(
       oldWidget.sessionNavigationGuard,
       widget.sessionNavigationGuard,
@@ -95,9 +105,28 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> {
   @override
   void dispose() {
     widget.sessionNavigationGuard?.removeListener(_onSessionChanged);
+    widget.refreshHints?.removeListener(_hint);
+    WidgetsBinding.instance.removeObserver(this);
     _requestGeneration++;
     _snapshot = null;
     super.dispose();
+  }
+
+  void _hint() {
+    if (!isClinicIntegrationProfile || !mounted || _loading ||
+        widget.sessionNavigationGuard?.canAccessProtectedRoutes != true ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        (WidgetsBinding.instance.lifecycleState != null && WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed)) {
+      return;
+    }
+    unawaited(_refresh());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _hint();
+    }
   }
 
   void _onSessionChanged() {
@@ -245,6 +274,11 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> {
                 ),
               ],
             ),
+            if (isClinicIntegrationProfile && widget.sessionNavigationGuard != null &&
+                identical(widget.dataSource.sessionNavigationGuard, widget.sessionNavigationGuard) &&
+                (widget.expectedClinicId ?? 0) > 0 && const ['doctor','patient'].contains(widget.expectedRole.toLowerCase()))
+              C8DashboardAppointments(source: widget.dataSource, role: widget.expectedRole.toLowerCase(),
+                clinicId: widget.expectedClinicId!, refreshHints: widget.refreshHints),
             if (_canChooseRange) ...[
               Wrap(
                 spacing: 8,

@@ -5,6 +5,17 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 
 import 'notification_models.dart';
+import '../../appointments/data/c8_appointment_workspace.dart';
+
+/// A typed business-event reference is a hint, never an access grant.
+int? c8AppointmentReference(ClinicNotification row) {
+  final ref = row.referenceType;
+  final id = row.referenceId;
+  if (row.type != 'appointment' || row.channel != 'in_app' || ref == null || id == null || id < 1 || id > 2147483647) {
+    return null;
+  }
+  return RegExp(r'^appointment_(?:booked|confirmed|cancelled|rescheduled|reminder)(?:_v[1-9][0-9]*)?$').hasMatch(ref) ? id : null;
+}
 
 class NotificationSessionUnavailable implements Exception {
   const NotificationSessionUnavailable();
@@ -192,6 +203,41 @@ class NotificationRemoteDataSource {
     return row.type == 'general' && row.channel == 'in_app' &&
         row.referenceType == 'staged_radiology_report' && id != null &&
         id > 0 && id <= 2147483647 ? id : null;
+  }
+
+  /// Reverify both the owned notification and the exact authorized appointment.
+  /// Only doctor and patient have the C8 assigned/owned appointment workspace.
+  Future<String?> appointmentTarget(int notificationId) async {
+    final before = await requireSession();
+    final role = before.session.role;
+    if (!const ['doctor','patient'].contains(role)) {
+      return null;
+    }
+    final row = await detail(notificationId);
+    final after = await requireSession(expectedRevision: before.guardRevision);
+    if (!_same(before, after) || row.userId != after.session.userId || row.clinicId != after.session.clinicContextId) {
+      throw const NotificationSessionUnavailable();
+    }
+    final id = c8AppointmentReference(row);
+    if (id == null) {
+      return null;
+    }
+    final workspace = C8AppointmentSource(apiClient, loadSession, sessionNavigationGuard, doctor: role == 'doctor');
+    try {
+      final actor = await workspace.check();
+      if (!_same(before, NotificationSessionIdentity(actor, before.guardRevision))) {
+        throw const NotificationSessionUnavailable();
+      }
+      final page = await workspace.page(exactId: id);
+      final finalActor = await requireSession(expectedRevision: before.guardRevision);
+      if (!_same(before, finalActor) || !workspace.current || page.total != 1 || page.rows.length != 1 || page.rows.single.id != id) {
+        return null;
+      }
+      final path = role == 'doctor' ? '/appointments' : '/patient-care/appointments';
+      return '$path?appointment_id=$id';
+    } finally {
+      workspace.clear();
+    }
   }
 
   /// The caller permanently locks an attempted action after an uncertain POST.
