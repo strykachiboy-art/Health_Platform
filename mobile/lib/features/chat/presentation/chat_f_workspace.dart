@@ -12,6 +12,7 @@ import '../../ambulance/presentation/operational_ambulance_workspace.dart';
 import '../../ambulance/data/operational_ambulance_client.dart';
 import '../data/clinic_chat_read_remote_data_source.dart';
 import 'chat_f_live_room.dart';
+import 'chat01_management_screen.dart';
 import 'chat_f_screen_protection.dart';
 import 'clinic_chat_text_conversation_screen.dart';
 
@@ -41,6 +42,9 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
   List<Map<String, dynamic>> _rows = [];
   Map<String, dynamic>? _selected;
   final _chosen = <int>{};
+  int? _groupLimit;
+  final _contactSearch = TextEditingController();
+  String _contactQuery = '';
   bool _busy = false, _locked = false;
   int _generation = 0, _page = 1;
   int? _cursor, _nextCursor, _acceptedCall;
@@ -92,6 +96,9 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
         _selected = null;
         _acceptedCall = null;
         _chosen.clear();
+        _groupLimit = null;
+        _contactSearch.clear();
+        _contactQuery = '';
         _busy = false;
         _locked = true;
         _title.clear();
@@ -118,14 +125,14 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
     _generation++;
     widget.read.sessionNavigationGuard.removeListener(_invalidate);
     _api.dispose();
-    for (final controller in [_title, _ids, _appointment, _when, _reason]) {
+    for (final controller in [_title, _ids, _appointment, _when, _reason, _contactSearch]) {
       controller.dispose();
     }
     super.dispose();
   }
 
   String _listPath() => switch (_section) {
-    'contacts' => 'management/contacts?page=$_page&per_page=50',
+    'contacts' => 'management/contacts?page=$_page&per_page=50&search=${Uri.encodeQueryComponent(_contactQuery)}',
     'invitations' => 'management/invitations?page=$_page&per_page=50',
     'patient' =>
       'patient-communications?limit=30${_cursor == null ? '' : '&before_id=$_cursor'}',
@@ -245,14 +252,15 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
     }
   }
 
-  Future<void> _load({int? preservePatientId}) async {
+  Future<void> _load({int? preservePatientId, bool preserveContacts = false}) async {
     if (!_current || _busy || !chatFStaged) return;
     final g = ++_generation;
     setState(() {
       _busy = true;
       _rows = [];
       _selected = null;
-      _chosen.clear();
+      if (_section != 'contacts' || !preserveContacts) _chosen.clear();
+      _groupLimit = null;
       _notice = null;
     });
     try {
@@ -277,6 +285,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
         throw const FormatException('Invalid page');
       }
       final rows = items.map(_row).toList();
+      final maximum = _section == 'contacts' ? chat01GroupLimit(response['max_group_participants']) : null;
       final next = response['next_before_id'];
       if (next != null) _positive(next);
       if (!await ChatFScreenProtection.verified()) {
@@ -286,6 +295,11 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
       if (_current && g == _generation) {
         setState(() {
           _rows = rows;
+          _groupLimit = maximum;
+          if (maximum != null && _chosen.length + 1 > maximum) {
+            _chosen.clear();
+            _notice = 'Group limit changed; select staff again.';
+          }
           if (_section == 'patient' && preservePatientId != null) {
             for (final row in rows) {
               if (row['id'] == preservePatientId) _selected = row;
@@ -339,6 +353,8 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
     if (!_canAct || value == _section) return;
     setState(() {
       _section = value;
+      _contactSearch.clear();
+      _contactQuery = '';
       _page = 1;
       _cursor = null;
       _nextCursor = null;
@@ -461,7 +477,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
   }
 
   void _createGroup() {
-    if (_chosen.isEmpty || _chosen.length > 7 || !_canAct) return;
+    if (_chosen.isEmpty || _groupLimit == null || _chosen.length + 1 > _groupLimit! || !_canAct) return;
     final title = _title.text.trim();
     if (_chosen.length > 1 && title.isEmpty) {
       setState(() => _notice = 'Group title required.');
@@ -619,10 +635,11 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('${_chosen.length} selected · maximum 7'),
+          Text('${_chosen.length} selected · ${_groupLimit == null ? 'limit unavailable' : '${_groupLimit! - 1} additional staff allowed'}'),
+          if (_chosen.isNotEmpty) TextButton(onPressed: _canAct ? () => setState(_chosen.clear) : null, child: const Text('Clear selected staff')),
           _field(_title, 'Group title (for a group)'),
           FilledButton(
-            onPressed: _canAct && _chosen.isNotEmpty ? _createGroup : null,
+            onPressed: _canAct && _chosen.isNotEmpty && _groupLimit != null && _chosen.length + 1 <= _groupLimit! ? _createGroup : null,
             child: const Text('Create conversation'),
           ),
         ],
@@ -815,18 +832,22 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
   Widget _list() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      if (_section == 'contacts') ...[
+        TextField(controller: _contactSearch, enabled: _canAct, maxLength: 100, decoration: const InputDecoration(labelText: 'Search eligible staff'), onSubmitted: (_) { if (_canAct) { _page = 1; _contactQuery = _contactSearch.text.trim(); unawaited(_load(preserveContacts: true)); } }),
+        OutlinedButton(onPressed: _canAct ? () { _page = 1; _contactQuery = _contactSearch.text.trim(); unawaited(_load(preserveContacts: true)); } : null, child: const Text('Search staff')),
+      ],
       for (final row in _rows)
         if (_section == 'contacts')
           CheckboxListTile(
             value: _chosen.contains(row['user_id']),
             title: Text('${row['name']}'),
             subtitle: Text('${row['role']} · #${row['user_id']}'),
-            onChanged: _canAct
+            onChanged: _canAct && _groupLimit != null && (_chosen.contains(row['user_id']) || _chosen.length + 1 < _groupLimit!)
                 ? (v) => setState(() {
                     final id = row['user_id'] as int;
-                    if (v == true && _chosen.length < 7) {
+                    if (v == true && _chosen.length + 1 < _groupLimit!) {
                       _chosen.add(id);
-                    } else {
+                    } else if (v != true) {
                       _chosen.remove(id);
                     }
                   })
@@ -866,7 +887,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
                       _page = 1;
                       _cursor = null;
                     });
-                    unawaited(_load());
+                    unawaited(_load(preserveContacts: _section == 'contacts'));
                   }
                 : null,
             child: const Text('First / refresh'),
@@ -878,7 +899,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
                       _page++;
                       _cursor = _nextCursor;
                     });
-                    unawaited(_load());
+                    unawaited(_load(preserveContacts: _section == 'contacts'));
                   }
                 : null,
             child: const Text('Next page'),
@@ -900,6 +921,13 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
       title: Text(
         widget.patientOnly ? 'My consultations' : 'Communication center',
       ),
+      actions: [
+        if (chatFStaged && !widget.patientOnly && widget.conversationId == null && _role == 'admin')
+          TextButton.icon(onPressed: _canAct ? () async {
+            await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => Chat01ManagementScreen(read: widget.read)));
+            if (_current) await _load();
+          } : null, icon: const Icon(Icons.settings_outlined), label: const Text('Chat settings')),
+      ],
     ),
     body: !chatFStaged
         ? const Center(child: Text('Staged collaboration is disabled.'))

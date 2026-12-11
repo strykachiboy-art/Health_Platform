@@ -179,6 +179,51 @@ class _Harness {
 }
 
 void main() {
+  test('routine same-socket refresh is read-only and reconciles authoritative history', () async {
+    final h = _Harness();
+    addTearDown(h.close);
+    await h.connect();
+    h.text = 'Next verified message';
+    final pending = h.controller.refreshVerifiedHistory(routine: true);
+    expect(h.controller.state, ClinicChatRealtimeState.syncing);
+    expect(h.controller.isReady, isFalse);
+    expect(h.controller.showVerifiedDuringRefresh, isTrue);
+    expect(h.controller.messages!.items.single.content, 'Server truth');
+    await pending;
+    expect(h.controller.isReady, isTrue);
+    expect(h.controller.showVerifiedDuringRefresh, isFalse);
+    expect(h.controller.messages!.items.single.content, 'Next verified message');
+    expect(h.sockets, hasLength(1));
+  });
+  test('destructive notification hides routine snapshot immediately', () async {
+    final h = _Harness();
+    addTearDown(h.close);
+    final socket = await h.connect();
+    final pending = h.controller.refreshVerifiedHistory(routine: true);
+    expect(h.controller.showVerifiedDuringRefresh, isTrue);
+    socket.fire('message.deleted', _event(eventType: 'message.deleted'));
+    expect(h.controller.showVerifiedDuringRefresh, isFalse);
+    expect(h.controller.messages, isNull);
+    await pending;
+    expect(h.controller.isReady, isTrue);
+  });
+  test('routine failure and session invalidation still clear protected history', () async {
+    final h = _Harness();
+    addTearDown(h.close);
+    await h.connect();
+    h.failRead = true;
+    await h.controller.refreshVerifiedHistory(routine: true);
+    expect(h.controller.messages, isNull);
+    expect(h.controller.state, ClinicChatRealtimeState.unavailable);
+    h.failRead = false;
+    await h.connect();
+    final pending = h.controller.refreshVerifiedHistory(routine: true);
+    h.guard.invalidate();
+    expect(h.controller.messages, isNull);
+    expect(h.controller.showVerifiedDuringRefresh, isFalse);
+    await pending;
+  });
+
   test('confirmed REST write refreshes canonical history without reconnect', () async {
     final h = _Harness();
     addTearDown(h.close);

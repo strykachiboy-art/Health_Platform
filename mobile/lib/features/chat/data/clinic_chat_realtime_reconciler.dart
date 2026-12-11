@@ -48,6 +48,9 @@ class ClinicChatRealtimeReconciler extends ChangeNotifier {
   bool _disposed = false;
   bool _syncing = false;
   bool _needsSync = false;
+  bool _routineRefresh = false;
+  Timer? _routineDeadline;
+  Completer<void>? _completion;
   int _requestedPage = 1;
   final Set<int> _seenEventIds = <int>{};
 
@@ -55,6 +58,16 @@ class ClinicChatRealtimeReconciler extends ChangeNotifier {
   ClinicChatPage<ClinicChatMessage>? get messages => _messages;
   ClinicChatConversation? get conversation => _conversation;
   bool get isReady => _state == ClinicChatRealtimeState.ready;
+  bool get showVerifiedDuringRefresh => _state == ClinicChatRealtimeState.syncing && _routineRefresh && _active(_epoch) && _messages != null && _conversation != null;
+
+  void _hideRoutineSnapshot() {
+    _routineDeadline?.cancel();
+    _routineDeadline = null;
+    _routineRefresh = false;
+    _messages = null;
+    _conversation = null;
+    if (_state == ClinicChatRealtimeState.syncing) notifyListeners();
+  }
 
   bool _active(int epoch) =>
       !_disposed &&
@@ -76,6 +89,12 @@ class ClinicChatRealtimeReconciler extends ChangeNotifier {
     _revision = null;
     _syncing = false;
     _needsSync = false;
+    _routineDeadline?.cancel();
+    _routineDeadline = null;
+    _routineRefresh = false;
+    final completion = _completion;
+    _completion = null;
+    if (completion != null && !completion.isCompleted) completion.complete();
     _requestedPage = 1;
     _messages = null;
     _conversation = null;
@@ -245,15 +264,31 @@ class ClinicChatRealtimeReconciler extends ChangeNotifier {
     if (!_seenEventIds.add(eventId)) return;
     if (_seenEventIds.length > 256) _seenEventIds.clear();
     _needsSync = true;
-    unawaited(_sync(epoch));
+    final routine = name == 'message.created';
+    if (!routine && _syncing && _routineRefresh) _hideRoutineSnapshot();
+    unawaited(_sync(epoch, routine: routine));
   }
 
-  Future<void> _sync(int epoch) async {
-    if (!_active(epoch) || !_needsSync || _syncing) return;
+  Future<void> _sync(int epoch, {bool routine = false}) async {
+    if (!_active(epoch) || !_needsSync) return;
+    if (_syncing) {
+      final existing = _completion;
+      if (existing != null) await existing.future;
+      return;
+    }
     _syncing = true;
-    _messages = null;
-    _conversation = null;
+    final completion = Completer<void>();
+    _completion = completion;
+    _routineRefresh = routine && isReady && _conversation != null && _messages?.page == _requestedPage;
+    if (_routineRefresh) {
+      _routineDeadline = Timer(const Duration(milliseconds: 900), () { if (_active(epoch) && _syncing) _hideRoutineSnapshot(); });
+    } else {
+      _messages = null;
+      _conversation = null;
+    }
     _setState(ClinicChatRealtimeState.syncing);
+    ClinicChatConversation? verifiedConversation;
+    ClinicChatPage<ClinicChatMessage>? verifiedMessages;
     try {
       while (_active(epoch) && _needsSync) {
         _needsSync = false;
@@ -272,28 +307,41 @@ class ClinicChatRealtimeReconciler extends ChangeNotifier {
             )) {
           throw const FormatException('Chat realtime REST scope mismatch.');
         }
-        _conversation = approved;
-        _messages = page;
+        verifiedConversation = approved;
+        verifiedMessages = page;
       }
-      if (_active(epoch)) _setState(ClinicChatRealtimeState.ready);
+      if (_active(epoch)) {
+        _routineDeadline?.cancel();
+        _routineDeadline = null;
+        _routineRefresh = false;
+        _conversation = verifiedConversation;
+        _messages = verifiedMessages;
+        _setState(ClinicChatRealtimeState.ready);
+      }
     } on Object {
       if (_active(epoch)) _drop(state: ClinicChatRealtimeState.unavailable);
     } finally {
-      if (_epoch == epoch) _syncing = false;
+      if (_epoch == epoch) {
+        _syncing = false;
+        _completion = null;
+      }
+      if (!completion.isCompleted) completion.complete();
     }
   }
 
   /// Re-read canonical history without disposing the joined socket.
   /// An actual disconnect/session revision still drops the entire snapshot.
-  Future<void> refreshVerifiedHistory({int page = 1}) async {
+  Future<void> refreshVerifiedHistory({int page = 1, bool routine = false}) async {
     if (_disposed || !(_state == ClinicChatRealtimeState.ready ||
         _state == ClinicChatRealtimeState.syncing) || !_active(_epoch)) {
       return;
     }
     if (page < 1) throw ArgumentError.value(page, 'page');
+    if ((!routine || page != _requestedPage) && _syncing && _routineRefresh) _hideRoutineSnapshot();
+    final samePage = page == _requestedPage;
     _requestedPage = page;
     _needsSync = true;
-    await _sync(_epoch);
+    await _sync(_epoch, routine: routine && samePage);
   }
 
   /// Hides all formerly loaded messages immediately. A further start() is

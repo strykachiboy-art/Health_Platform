@@ -6,6 +6,7 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 
 import '../data/chat_f_scoped_client.dart';
 import 'chat_f_workspace.dart';
+import 'chat01_management_screen.dart';
 
 import 'package:clinic_system_pro/features/chat/data/clinic_chat_media_remote_data_source.dart';
 import 'package:clinic_system_pro/features/chat/presentation/clinic_chat_media_widgets.dart';
@@ -66,6 +67,7 @@ class _ClinicChatTextConversationScreenState
   String? _message;
   int _generation = 0;
   int? _signedInUserId;
+  bool _actorRechecking = false;
 
   @override
   void initState() {
@@ -208,17 +210,22 @@ class _ClinicChatTextConversationScreenState
           _conversation = controller.conversation;
           _page = controller.messages;
         }
-        _signedInUserId = null;
+        _actorRechecking = true;
         _loading = false;
       });
       unawaited(_verifyLiveActor(controller));
       _showLatestVerifiedMessages();
+    } else if (controller.showVerifiedDuringRefresh && !_uncertain && !_media.outcomeUnconfirmed) {
+      // Only the bounded, previously verified same-session snapshot remains
+      // read-only while canonical history is fetched.
+      setState(() {});
     } else {
-      // Drop all rendered clinical history during resync or disconnection.
+      // Drop rendered clinical history during other resync or disconnection.
       setState(() {
         _conversation = null;
         _page = null;
         _signedInUserId = null;
+        _actorRechecking = false;
         _replying = null;
         _editing = null;
         if (state == ClinicChatRealtimeState.unavailable ||
@@ -259,7 +266,8 @@ class _ClinicChatTextConversationScreenState
         controller.stop();
         return;
       }
-      setState(() => _signedInUserId = a.userId);
+      setState(() { _signedInUserId = a.userId; _actorRechecking = false; });
+      _showLatestVerifiedMessages();
     } on Object {
       if (mounted && identical(_live, controller) && controller.isReady) {
         controller.stop();
@@ -275,6 +283,7 @@ class _ClinicChatTextConversationScreenState
     _editing = null;
     _priority = ClinicMessagePriority.normal;
     _signedInUserId = null;
+    _actorRechecking = false;
     _loading = false;
     _busy = false;
     _uncertain = _writes.outcomeUnconfirmed;
@@ -312,7 +321,7 @@ class _ClinicChatTextConversationScreenState
       !_writes.writeLocked &&
       !_media.outcomeUnconfirmed &&
       (!widget.realtimeEnabled ||
-          (_live?.isReady == true && _signedInUserId != null)) &&
+          (_live?.isReady == true && _signedInUserId != null && !_actorRechecking)) &&
       _conversation?.status == ClinicChatStatus.active;
 
   Future<void> _load({int page = 1}) async {
@@ -427,8 +436,9 @@ class _ClinicChatTextConversationScreenState
   }
 
   Future<void> _execute(
-    Future<ClinicChatMessage> Function(ClinicChatConversation) action,
-  ) async {
+    Future<ClinicChatMessage> Function(ClinicChatConversation) action, {
+    bool routineSend = false,
+  }) async {
     final conversation = widget.realtimeEnabled
         ? _live?.conversation
         : _conversation;
@@ -456,7 +466,7 @@ class _ClinicChatTextConversationScreenState
       });
       if (widget.realtimeEnabled) {
         // Refresh authoritative REST history on the joined socket, no replay.
-        await _live?.refreshVerifiedHistory();
+        await _live?.refreshVerifiedHistory(routine: routineSend);
       } else {
         await _load();
       }
@@ -499,6 +509,7 @@ class _ClinicChatTextConversationScreenState
     } finally {
       if (mounted && guard.revision == revision) {
         setState(() => _busy = false);
+        if (widget.realtimeEnabled) _showLatestVerifiedMessages();
       }
     }
   }
@@ -525,6 +536,7 @@ class _ClinicChatTextConversationScreenState
           replyToMessageId: _replying?.id,
           priority: _priority,
         ),
+        routineSend: true,
       );
     }
   }
@@ -887,6 +899,7 @@ class _ClinicChatTextConversationScreenState
       return date == 0 ? a.id.compareTo(b.id) : date;
     });
     final enabled = _canWrite;
+    final routineRefresh = _live?.showVerifiedDuringRefresh == true && !_uncertain && !_media.outcomeUnconfirmed;
     final editor = _editing;
     final replying = _replying;
     return Scaffold(
@@ -897,6 +910,11 @@ class _ClinicChatTextConversationScreenState
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          if (chatFStaged && conversation?.kind == ClinicChatKind.group && conversation?.patientId == null)
+            IconButton(key: const ValueKey('chat01-members'), icon: const Icon(Icons.group_add_outlined, semanticLabel: 'Group members'), onPressed: allowed && enabled ? () async {
+              await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => Chat01ManagementScreen(read: widget.dataSource, conversationId: widget.conversationId)));
+              if (mounted && _live?.isReady == true) await _live?.refreshVerifiedHistory();
+            } : null),
           if (chatFStaged)
             IconButton(
               key: const ValueKey('chat-f-open-live-sessions'),
@@ -963,7 +981,7 @@ class _ClinicChatTextConversationScreenState
               key: ValueKey('chat-c-locked'),
               child: Text('Conversation access unavailable.'),
             )
-          : widget.realtimeEnabled && _live?.isReady != true
+          : widget.realtimeEnabled && _live?.isReady != true && !routineRefresh
           ? _buildRealtimeBlockedView(context)
           : ListView(
               key: const ValueKey('chat-c-history'),
@@ -982,7 +1000,7 @@ class _ClinicChatTextConversationScreenState
                   const LinearProgressIndicator(
                     key: ValueKey('chat-c-loading'),
                   ),
-                if (_busy)
+                if (_busy || routineRefresh)
                   const LinearProgressIndicator(
                     key: ValueKey('chat-c-writing'),
                   ),
@@ -1092,7 +1110,7 @@ class _ClinicChatTextConversationScreenState
               ],
             ),
       bottomNavigationBar:
-          !allowed || (widget.realtimeEnabled && _live?.isReady != true)
+          !allowed || (widget.realtimeEnabled && _live?.isReady != true && !routineRefresh)
           ? null
           : SafeArea(
               child: Padding(
@@ -1184,6 +1202,7 @@ class _ClinicChatTextConversationScreenState
                                 ? (value) {
                                     if (value != null) {
                                       setState(() => _priority = value);
+                                      if (widget.realtimeEnabled) _showLatestVerifiedMessages();
                                     }
                                   }
                                 : null,

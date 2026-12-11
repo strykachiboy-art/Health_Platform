@@ -43,13 +43,17 @@ class ApiClient {
             const ['127.0.0.1', 'localhost', '::1'].contains(uri.host));
     final operationalPath = RegExp(r'^/api/v1/ambulance/trips/(?:operational-team-options|operational-duty-coverage|[1-9][0-9]*/(?:operational-team(?:/reconcile-legacy)?|operational-milestone))$').hasMatch(uri.path);
     final operationalAllowed = operationalPath && !uri.hasQuery && (request.method == 'POST' || (request.method == 'GET' && uri.path.endsWith('/operational-team') && request.bodyBytes.isEmpty));
-    final allowedPath = operationalAllowed || uri.path.startsWith('/api/v1/chat/') ||
+    final chatPolicy = uri.path == '/api/v1/settings/clinic/chat';
+    final participantPatch = RegExp(r'^/api/v1/chat/conversations/[1-9][0-9]*/participants/[1-9][0-9]*$').hasMatch(uri.path);
+    final scopedPatch = request.method == 'PATCH' && (chatPolicy || participantPatch) && !uri.hasQuery && request.bodyBytes.isNotEmpty && request.bodyBytes.length <= 32768 && request.headers['Content-Type']?.split(';').first == 'application/json';
+    final policyRead = chatPolicy && request.method == 'GET' && !uri.hasQuery && request.bodyBytes.isEmpty;
+    final allowedPath = scopedPatch || policyRead || operationalAllowed || uri.path.startsWith('/api/v1/chat/') ||
         RegExp(r'^/api/v1/ambulance/trips/(?:call-duty-coverage|[1-9][0-9]*/(?:call-team|calls|requester-contact|verbal-order|verbal-orders/[1-9][0-9]*(?:/confirm)?|tracking(?:/(?:start|point|stop))?|map(?:/route|/tiles/(?:[5-9]|1[0-8])/[0-9]{1,6}/[0-9]{1,6}\.png)?))$').hasMatch(uri.path);
     if (!secure ||
         uri.origin != config.baseUri.origin ||
         uri.userInfo.isNotEmpty || uri.hasFragment ||
         !allowedPath || request.followRedirects ||
-        !const {'GET', 'POST'}.contains(request.method) ||
+        !(scopedPatch || (chatPolicy ? policyRead : const {'GET', 'POST'}.contains(request.method))) ||
         !(request.headers['Authorization'] ?? '').startsWith('Bearer ') ||
         request.headers['Cache-Control'] != 'no-store') {
       throw StateError('Invalid scoped collaboration request.');

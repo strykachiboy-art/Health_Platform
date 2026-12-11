@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' as foundation;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:clinic_system_pro/features/chat/data/chat_f_scoped_client.dart';
@@ -8,6 +9,32 @@ import 'package:clinic_system_pro/features/chat/data/clinic_chat_read_remote_dat
 import 'package:clinic_system_pro/features/chat/data/clinic_chat_socket_transport.dart';
 import 'package:clinic_system_pro/features/chat/presentation/chat_f_screen_protection.dart';
 import 'package:clinic_system_pro/features/notifications/data/notification_remote_data_source.dart';
+
+/// Keep Windows notification controls accessible without the floating tooltips
+/// that trigger protected-window rendering defects on the desktop.
+class StagedNotificationAction extends StatelessWidget {
+  const StagedNotificationAction({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final hideTooltip = !foundation.kIsWeb &&
+        foundation.defaultTargetPlatform == foundation.TargetPlatform.windows;
+    return IconButton(
+      tooltip: hideTooltip ? null : label,
+      onPressed: onPressed,
+      icon: Icon(icon, semanticLabel: hideTooltip ? label : null),
+    );
+  }
+}
 
 /// Foreground only. A socket or push event is a refresh hint, never a call.
 class StagedNotificationPanel extends StatefulWidget {
@@ -287,10 +314,10 @@ class _StagedNotificationPanelState extends State<StagedNotificationPanel>
     return Column(children: [
       if (_active) Material(child: SafeArea(bottom: false, child: Column(children: [
         Row(children: [
-          IconButton(key: const ValueKey('final-notification-bell'), tooltip: 'Notification inbox',
-            onPressed: widget.openInbox, icon: const Icon(Icons.notifications_outlined)),
+          StagedNotificationAction(key: const ValueKey('final-notification-bell'), label: 'Notification inbox',
+            onPressed: widget.openInbox, icon: Icons.notifications_outlined),
           Expanded(child: Text(_count == null ? 'Unread unavailable' : '$_count unread')),
-          IconButton(tooltip: 'Refresh live notifications', onPressed: _busy ? null : _hint, icon: const Icon(Icons.refresh)),
+          StagedNotificationAction(label: 'Refresh live notifications', onPressed: _busy ? null : _hint, icon: Icons.refresh),
         ]),
         if (_notice != null) ListTile(title: Text(_notice!), trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => _notice = null))),
         if (call != null && callStillRinging(call, _now))

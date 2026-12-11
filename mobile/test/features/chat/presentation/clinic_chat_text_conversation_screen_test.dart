@@ -86,6 +86,32 @@ ClinicChatReadRemoteDataSource _source(
 );
 
 void main() {
+  testWidgets('mixed priorities render in timestamp and id order, not priority order', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1100, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final client = MockClient((req) async {
+      if (req.url.path.endsWith('/conversations/10')) return _single(_conversation());
+      return _page([
+        _message(id: 52, content: 'Third stat', priority: 'stat'),
+        _message(id: 51, content: 'Second urgent', priority: 'urgent'),
+        _message(id: 50, content: 'First normal'),
+      ]);
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    await tester.pumpWidget(MaterialApp(home: ClinicChatTextConversationScreen(dataSource: _source(client, guard), conversationId: 10)));
+    await tester.pumpAndSettle();
+    final first = find.byKey(const ValueKey('chat-c-message-50'));
+    final second = find.byKey(const ValueKey('chat-c-message-51'));
+    final third = find.byKey(const ValueKey('chat-c-message-52'));
+    expect(first, findsOneWidget);
+    expect(second, findsOneWidget);
+    expect(third, findsOneWidget);
+    expect(tester.getTopLeft(first).dy, lessThan(tester.getTopLeft(second).dy));
+    expect(tester.getTopLeft(second).dy, lessThan(tester.getTopLeft(third).dy));
+  });
+
   testWidgets('send text uses one POST, then authenticated GET readback', (
     tester,
   ) async {

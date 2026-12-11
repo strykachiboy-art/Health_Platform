@@ -98,10 +98,17 @@ class ChatFScopedClient {
   Future<Map<String, dynamic>> request(
     String path, {
     Map<String, dynamic>? body,
+    bool patch = false,
     Uint8List? bytes,
     String? grant,
     Duration timeout = const Duration(seconds: 15),
   }) async {
+    final chatPolicy = path == 'api/v1/settings/clinic/chat';
+    final participantPatch = RegExp(r'^api/v1/chat/conversations/[1-9][0-9]*/participants/[1-9][0-9]*$').hasMatch(path);
+    if ((patch && (!(chatPolicy || participantPatch) || body == null || bytes != null || grant != null)) ||
+        (chatPolicy && (bytes != null || grant != null || (!patch && body != null)))) {
+      throw const FormatException('Invalid chat management operation');
+    }
     final gps = RegExp(r'^api/v1/ambulance/trips/[1-9][0-9]*/tracking(?:/(?:start|point|stop))?$').hasMatch(path);
     if (gps && (!ambulanceGpsTransportStaged ||
         ((body != null) == path.endsWith('/tracking')) || bytes != null || grant != null)) {
@@ -116,7 +123,7 @@ class ChatFScopedClient {
     if (operational && (!ambulanceOperationalStaged || bytes != null || grant != null || (body == null && !path.endsWith('/operational-team')))) {
       throw const FormatException('Invalid operational ambulance request');
     }
-    if (!(operational || map || gps || path.startsWith('api/v1/chat/') ||
+    if (!(chatPolicy || operational || map || gps || path.startsWith('api/v1/chat/') ||
             RegExp(r'^api/v1/ambulance/trips/(?:call-duty-coverage|[1-9][0-9]*/(?:call-team|calls|requester-contact|verbal-order|verbal-orders/[1-9][0-9]*(?:/confirm)?))$').hasMatch(path)) ||
         (path.startsWith('api/v1/ambulance/') && (bytes != null || grant != null)) ||
         (body != null && bytes != null) ||
@@ -127,10 +134,11 @@ class ChatFScopedClient {
       throw const FormatException('Invalid protected operation');
     }
     final a = await check();
+    if (chatPolicy && a.role != 'admin') throw const ChatFRejected(403);
     final uri = read.apiClient.config.endpoint(path);
     if (!protectedEndpoint(uri)) throw const ClinicChatSessionUnavailable();
     final req =
-        http.Request(body != null || bytes != null ? 'POST' : 'GET', uri)
+        http.Request(patch ? 'PATCH' : (body != null || bytes != null ? 'POST' : 'GET'), uri)
           ..followRedirects = false
           ..headers['Authorization'] = 'Bearer ${a.accessToken}'
           ..headers['Accept'] = 'application/json'

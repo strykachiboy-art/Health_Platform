@@ -31,6 +31,7 @@ void main() {
   ChatFScopedClient client(
     MockClient transport, {
     String base = 'http://127.0.0.1:5000',
+    bool throughApi = false,
   }) => ChatFScopedClient(
     ClinicChatReadRemoteDataSource(
       apiClient: ApiClient(
@@ -40,8 +41,41 @@ void main() {
       loadSession: () async => AuthSessionState.ready(session),
       sessionNavigationGuard: guard,
     ),
-    client: transport,
+    client: throughApi ? null : transport,
   );
+  test('participant role mutation uses one exact scoped PATCH, no redirect', () async {
+    var calls = 0;
+    final transport = MockClient((req) async {
+      calls++;
+      expect(req.method, 'PATCH');
+      expect(req.url.path, '/api/v1/chat/conversations/7/participants/19');
+      expect(req.followRedirects, isFalse);
+      expect(jsonDecode(req.body), {'role': 'admin'});
+      return http.Response('{"success":true,"data":{"role":"admin"}}', 200);
+    });
+    addTearDown(transport.close);
+    final scoped = client(transport, throughApi: true);
+    addTearDown(scoped.dispose);
+    expect((await scoped.request('api/v1/chat/conversations/7/participants/19', body: {'role': 'admin'}, patch: true))['role'], 'admin');
+    await expectLater(scoped.request('api/v1/chat/conversations/7/messages', body: {}, patch: true), throwsFormatException);
+    expect(calls, 1);
+  });
+  test('clinic chat policy uses exact versioned PATCH', () async {
+    session = AuthTokenResponse(accessToken: 'token', refreshToken: 'refresh', userId: 11, role: 'admin', clinicContextId: 3, tenantId: 'synthetic-tenant');
+    var calls = 0;
+    final transport = MockClient((req) async {
+      calls++;
+      expect(req.method, 'PATCH');
+      expect(req.url.path, '/api/v1/settings/clinic/chat');
+      expect(jsonDecode(req.body), {'expected_version': 4, 'max_group_participants': 75});
+      return http.Response('{"success":true,"data":{"version":5,"max_group_participants":75}}', 200);
+    });
+    addTearDown(transport.close);
+    final scoped = client(transport, throughApi: true);
+    addTearDown(scoped.dispose);
+    expect((await scoped.request('api/v1/settings/clinic/chat', body: {'expected_version': 4, 'max_group_participants': 75}, patch: true))['version'], 5);
+    expect(calls, 1);
+  });
   test('server offer uses exact path, empty JSON and no redirect', () async {
     var calls = 0;
     final transport = MockClient((req) async {
