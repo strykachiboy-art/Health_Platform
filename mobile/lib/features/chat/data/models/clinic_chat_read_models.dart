@@ -96,6 +96,8 @@ class ClinicChatConversation {
     required this.description,
     required this.createdById,
     required this.patientId,
+    this.appointmentId,
+    this.consultationId,
     required this.lastMessageAt,
     required this.createdAt,
   });
@@ -108,6 +110,7 @@ class ClinicChatConversation {
   final String? description;
   final int createdById;
   final int? patientId;
+  final int? appointmentId, consultationId;
   final DateTime? lastMessageAt;
   final DateTime createdAt;
 
@@ -152,6 +155,8 @@ class ClinicChatConversation {
       description: ClinicChatDecode.optionalText(json, 'description'),
       createdById: ClinicChatDecode.id(json, 'created_by_id'),
       patientId: patientId,
+      appointmentId: ClinicChatDecode.optionalId(json, 'appointment_id'),
+      consultationId: ClinicChatDecode.optionalId(json, 'consultation_id'),
       lastMessageAt: ClinicChatDecode.optionalTimestamp(
         json,
         'last_message_at',

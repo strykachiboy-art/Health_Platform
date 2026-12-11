@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 
 import '../data/chat_f_scoped_client.dart';
+import '../data/c8_chat_contract.dart';
 import 'chat_f_workspace.dart';
 import 'chat01_management_screen.dart';
 
@@ -51,6 +52,7 @@ class _ClinicChatTextConversationScreenState
     extends State<ClinicChatTextConversationScreen> {
   final _draft = TextEditingController();
   final _historyScroll = ScrollController();
+  bool _newerAvailable = false;
   late ClinicChatTextMutationRemoteDataSource _writes;
   late ClinicChatMediaRemoteDataSource _media;
   ClinicChatRealtimeReconciler? _live;
@@ -168,7 +170,9 @@ class _ClinicChatTextConversationScreenState
     unawaited(controller.start());
   }
 
-  void _showLatestVerifiedMessages() {
+  void _showLatestVerifiedMessages({bool force = false}) {
+    if (_newerAvailable && !force) return;
+    if (force && mounted) setState(() => _newerAvailable = false);
     final generation = _generation;
     final revision = widget.dataSource.sessionNavigationGuard.revision;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -205,7 +209,12 @@ class _ClinicChatTextConversationScreenState
       _liveWatchdog = null;
     }
     if (state == ClinicChatRealtimeState.ready) {
+      final old = _page;
+      final next = controller.messages;
+      final preserve = old?.page == 1 && next?.page == 1 && _historyScroll.hasClients &&
+          !c8FollowLatest(_historyScroll.position.maxScrollExtent - _historyScroll.position.pixels);
       setState(() {
+        _newerAvailable = preserve;
         if (!_uncertain) {
           _conversation = controller.conversation;
           _page = controller.messages;
@@ -277,6 +286,7 @@ class _ClinicChatTextConversationScreenState
 
   void _clear() {
     _generation++;
+    _newerAvailable = false;
     _conversation = null;
     _page = null;
     _replying = null;
@@ -1118,6 +1128,8 @@ class _ClinicChatTextConversationScreenState
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (_newerAvailable && page?.page == 1 && _live?.isReady == true)
+                      TextButton.icon(onPressed: () => _showLatestVerifiedMessages(force: true), icon: const Icon(Icons.arrow_downward), label: const Text('Jump to latest messages')),
                     if (editor != null || replying != null)
                       Container(
                         padding: const EdgeInsets.all(8),

@@ -6,6 +6,9 @@ import 'package:go_router/go_router.dart';
 
 import '../data/staff_directory_remote.dart';
 import '../data/win09_account_remote.dart';
+import '../../chat/data/chat_f_scoped_client.dart';
+import '../../chat/data/clinic_chat_read_remote_data_source.dart';
+import '../../chat/presentation/chat_f_workspace.dart';
 
 /// Same-clinic directory: initial cards do not trigger one image request per row.
 /// The selected profile fetches its protected photograph only after a scoped read.
@@ -912,13 +915,28 @@ class _StaffDirectoryScreenState extends State<StaffDirectoryScreen> {
             icon: const Icon(Icons.history),
             label: const Text('Consultation history'),
           ),
-        if (!entry.isSelf && entry.status == 'active')
+        if (!entry.isSelf && entry.status == 'active' && chatFStaged)
           OutlinedButton.icon(
             style: secondaryAction,
-            onPressed: canAct ? () => context.push<void>('/chat') : null,
+            onPressed: canAct ? () async {
+              final session = _session!;
+              final g = _generation;
+              try {
+                await widget.source.check(session);
+                if (!_current(g) || _selected?.id != entry.id || !mounted) return;
+                await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => ChatFWorkspace(
+                  read: ClinicChatReadRemoteDataSource(apiClient: widget.source.api, loadSession: widget.source.loadSession, sessionNavigationGuard: widget.source.guard),
+                  startWithContacts: true, initialStaffId: entry.id, initialStaffName: entry.name,
+                )));
+              } on Object {
+                if (_current(g)) setState(() => _notice = 'Staff session could not be verified.');
+              }
+            } : null,
             icon: const Icon(Icons.chat_bubble_outline),
-            label: const Text('Open clinic messages'),
-          ),
+            label: const Text('Start chat'),
+          )
+        else if (!entry.isSelf && entry.status == 'active')
+          OutlinedButton.icon(style: secondaryAction, onPressed: canAct ? () => context.push<void>('/chat') : null, icon: const Icon(Icons.chat_bubble_outline), label: const Text('Open clinic messages')),
       ],
     );
   }

@@ -10,6 +10,7 @@ import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.
 import 'package:clinic_system_pro/core/config/integration_profile.dart';
 
 import 'clinic_chat_read_remote_data_source.dart';
+import 'c8_chat_contract.dart';
 
 const chatFStaged =
     !kIsWeb &&
@@ -99,10 +100,15 @@ class ChatFScopedClient {
     String path, {
     Map<String, dynamic>? body,
     bool patch = false,
+    bool put = false,
     Uint8List? bytes,
     String? grant,
     Duration timeout = const Duration(seconds: 15),
   }) async {
+    final inbox = RegExp(r'^api/v1/chat/conversations/[1-9][0-9]*/inbox-visibility$').hasMatch(path);
+    if (put != inbox || (put && (patch || bytes != null || grant != null || body == null || body.length != 1 || body['hidden'] is! bool))) {
+      throw const FormatException('Invalid personal inbox operation');
+    }
     final chatPolicy = path == 'api/v1/settings/clinic/chat';
     final participantPatch = RegExp(r'^api/v1/chat/conversations/[1-9][0-9]*/participants/[1-9][0-9]*$').hasMatch(path);
     if ((patch && (!(chatPolicy || participantPatch) || body == null || bytes != null || grant != null)) ||
@@ -138,7 +144,7 @@ class ChatFScopedClient {
     final uri = read.apiClient.config.endpoint(path);
     if (!protectedEndpoint(uri)) throw const ClinicChatSessionUnavailable();
     final req =
-        http.Request(patch ? 'PATCH' : (body != null || bytes != null ? 'POST' : 'GET'), uri)
+        http.Request(put ? 'PUT' : (patch ? 'PATCH' : (body != null || bytes != null ? 'POST' : 'GET')), uri)
           ..followRedirects = false
           ..headers['Authorization'] = 'Bearer ${a.accessToken}'
           ..headers['Accept'] = 'application/json'
@@ -183,7 +189,11 @@ class ChatFScopedClient {
           parsed['data'] is! Map<String, dynamic>) {
         throw const FormatException('Invalid server reply');
       }
-      return parsed['data'] as Map<String, dynamic>;
+      final data = parsed['data'] as Map<String, dynamic>;
+      if (path == 'api/v1/chat/conversations' && body != null) {
+        return {...data, 'creation_outcome': c8CreationOutcome(parsed['creation_outcome'])};
+      }
+      return data;
     } on ChatFRejected {
       rethrow;
     } on Object {

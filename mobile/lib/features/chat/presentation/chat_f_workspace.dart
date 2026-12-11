@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../data/chat_f_scoped_client.dart';
+import '../data/c8_chat_contract.dart';
 import '../data/chat_g_incoming.dart';
 import '../data/patient_waiting_state.dart';
 import 'communication_panels.dart';
@@ -26,12 +27,16 @@ class ChatFWorkspace extends StatefulWidget {
     this.patientOnly = false,
     this.returnConversationToInbox = false,
     this.startWithContacts = false,
+    this.initialStaffId,
+    this.initialStaffName,
   });
   final ClinicChatReadRemoteDataSource read;
   final int? conversationId;
   final bool patientOnly;
   final bool returnConversationToInbox;
   final bool startWithContacts;
+  final int? initialStaffId;
+  final String? initialStaffName;
   @override
   State<ChatFWorkspace> createState() => _ChatFWorkspaceState();
 }
@@ -42,6 +47,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
   List<Map<String, dynamic>> _rows = [];
   Map<String, dynamic>? _selected;
   final _chosen = <int>{};
+  bool _group = false;
   int? _groupLimit;
   final _contactSearch = TextEditingController();
   String _contactQuery = '';
@@ -70,6 +76,11 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
       _section = 'patient';
     } else if (widget.startWithContacts && widget.conversationId == null) {
       _section = 'contacts';
+      if (widget.initialStaffId != null) {
+        final name = widget.initialStaffName ?? '';
+        _contactQuery = name.length > 100 ? name.substring(0, 100) : name;
+        _contactSearch.text = _contactQuery;
+      }
     }
     widget.read.sessionNavigationGuard.addListener(_invalidate);
     WidgetsBinding.instance.addObserver(this);
@@ -296,6 +307,13 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
         setState(() {
           _rows = rows;
           _groupLimit = maximum;
+          if (_section == 'contacts' && widget.initialStaffId != null) {
+            _rows = rows.where((r) => r['staff_id'] == widget.initialStaffId).toList();
+            _chosen.clear();
+            final target = c8ProfileContact(_rows, widget.initialStaffId!, a.userId);
+            if (target == null) _rows = [];
+            if (target != null && maximum != null && maximum >= 2) _chosen.add(target);
+          }
           if (maximum != null && _chosen.length + 1 > maximum) {
             _chosen.clear();
             _notice = 'Group limit changed; select staff again.';
@@ -308,7 +326,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
           _nextCursor = next as int?;
           _nextPage = response['has_next'] == true;
           _busy = false;
-          if (rows.isEmpty) _notice = 'No authorized items returned.';
+          if (_rows.isEmpty) _notice = widget.initialStaffId != null ? 'Selected colleague not found on this eligible contact page. Search or check the next page.' : 'No authorized items returned.';
         });
       }
     } on ChatFUnconfirmed {
@@ -350,7 +368,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
   }
 
   void _switch(String value) {
-    if (!_canAct || value == _section) return;
+    if (!_canAct || value == _section || widget.initialStaffId != null) return;
     setState(() {
       _section = value;
       _contactSearch.clear();
@@ -420,6 +438,20 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
         return;
       }
       if (!_current || g != _generation) return;
+      if (_section == 'invitations' && body['status'] == 'accepted') {
+        final id = _positive(result['conversation_id']);
+        if (result['clinic_id'] != _clinic || result['user_id'] != _user || result['status'] != 'accepted') throw const ChatFUnconfirmed();
+        final verified = await widget.read.getConversation(id);
+        await _api.check();
+        if (!_current || g != _generation || verified.clinicId != _clinic) return;
+        if (!await ChatFScreenProtection.verified()) throw StateError('Native protection lost');
+        if (!_current || g != _generation || !mounted) return;
+        await _feedback('Invitation accepted', 'The authorized conversation is now available.');
+        await _api.check();
+        if (!_current || g != _generation || !mounted) return;
+        if (widget.returnConversationToInbox) { Navigator.of(context).pop<int>(id); return; }
+        await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => ClinicChatTextConversationScreen(dataSource: widget.read, conversationId: id, realtimeEnabled: true)));
+      }
       if (openConversation) {
         final id = _positive(result['id']);
         if (result['clinic_id'] != _clinic) throw const ChatFUnconfirmed();
@@ -428,6 +460,13 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
         if (!_current || g != _generation || verified.clinicId != _clinic) {
           return;
         }
+        final outcome = c8CreationOutcome(result['creation_outcome']);
+        if (!await ChatFScreenProtection.verified()) throw StateError('Native protection lost');
+        if (!_current || g != _generation || !mounted) return;
+        await _feedback(outcome == 'created' ? 'Conversation created' : 'Existing conversation',
+            outcome == 'created' ? 'Invited colleagues must accept before viewing messages.' : 'Opening the existing authorized conversation. No duplicate was created.');
+        await _api.check();
+        if (!_current || g != _generation) return;
         if (widget.returnConversationToInbox && mounted) {
           Navigator.of(context).pop<int>(id);
           return;
@@ -455,12 +494,13 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
       }
     } on ChatFRejected catch (e) {
       if (_current && g == _generation) {
+        final message = c8RejectionMessage(e.status);
         setState(() {
           _rows = [];
           _selected = null;
-          _notice =
-              'Server rejected the operation (${e.status}). Refresh before reviewing again.';
+          _notice = message;
         });
+        await _feedback('Operation restricted', message);
       }
     } on Object {
       if (_current && g == _generation) {
@@ -476,20 +516,22 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
     }
   }
 
+  Future<void> _feedback(String title, String message) async {
+    if (!_current) return;
+    await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(title), content: Text(message),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+    ));
+  }
+
   void _createGroup() {
-    if (_chosen.isEmpty || _groupLimit == null || _chosen.length + 1 > _groupLimit! || !_canAct) return;
-    final title = _title.text.trim();
-    if (_chosen.length > 1 && title.isEmpty) {
-      setState(() => _notice = 'Group title required.');
-      return;
+    if (!_canAct || _groupLimit == null) return;
+    try {
+      final body = c8ConversationBody(group: _group, ids: _chosen, limit: _groupLimit!, title: _title.text);
+      unawaited(_write('Create authorized conversation', 'conversations', body, openConversation: true));
+    } on FormatException catch (e) {
+      unawaited(_feedback('Review conversation', e.message));
     }
-    unawaited(
-      _write('Create authorized conversation', 'conversations', {
-        'conversation_type': _chosen.length == 1 ? 'direct' : 'group',
-        'participant_user_ids': _chosen.toList(),
-        if (_chosen.length > 1) 'title': title,
-      }, openConversation: true),
-    );
   }
 
   void _newSession() {
@@ -637,7 +679,12 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
         children: [
           Text('${_chosen.length} selected · ${_groupLimit == null ? 'limit unavailable' : '${_groupLimit! - 1} additional staff allowed'}'),
           if (_chosen.isNotEmpty) TextButton(onPressed: _canAct ? () => setState(_chosen.clear) : null, child: const Text('Clear selected staff')),
-          _field(_title, 'Group title (for a group)'),
+          if (widget.initialStaffId == null)
+            Wrap(spacing: 8, children: [
+              ChoiceChip(label: const Text('Direct chat'), selected: !_group, onSelected: _canAct ? (_) => setState(() { _group = false; _chosen.clear(); }) : null),
+              ChoiceChip(label: const Text('Group chat'), selected: _group, onSelected: _canAct ? (_) => setState(() { _group = true; _chosen.clear(); }) : null),
+            ]),
+          if (_group) _field(_title, 'Group title (required)'),
           FilledButton(
             onPressed: _canAct && _chosen.isNotEmpty && _groupLimit != null && _chosen.length + 1 <= _groupLimit! ? _createGroup : null,
             child: const Text('Create conversation'),
@@ -842,10 +889,11 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
             value: _chosen.contains(row['user_id']),
             title: Text('${row['name']}'),
             subtitle: Text('${row['role']} · #${row['user_id']}'),
-            onChanged: _canAct && _groupLimit != null && (_chosen.contains(row['user_id']) || _chosen.length + 1 < _groupLimit!)
+            onChanged: _canAct && _groupLimit != null && (_chosen.contains(row['user_id']) || (_group ? _chosen.length + 1 < _groupLimit! : _groupLimit! >= 2))
                 ? (v) => setState(() {
                     final id = row['user_id'] as int;
-                    if (v == true && _chosen.length + 1 < _groupLimit!) {
+                    if (v == true && (_group ? _chosen.length + 1 < _groupLimit! : _groupLimit! >= 2)) {
+                      if (!_group) _chosen.clear();
                       _chosen.add(id);
                     } else if (v != true) {
                       _chosen.remove(id);
@@ -936,7 +984,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
               final wide = constraints.maxWidth >= 850;
               return Column(
                 children: [
-                  if (!widget.patientOnly && widget.conversationId == null)
+                  if (!widget.patientOnly && widget.conversationId == null && widget.initialStaffId == null)
                     Padding(
                       padding: const EdgeInsets.all(8),
                       child: SingleChildScrollView(

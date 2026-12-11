@@ -6,6 +6,9 @@ import 'package:clinic_system_pro/features/chat/data/clinic_chat_read_remote_dat
 import 'package:clinic_system_pro/features/chat/data/models/clinic_chat_read_models.dart';
 
 import '../data/chat_f_scoped_client.dart';
+import '../data/c8_chat_contract.dart';
+import 'chat_f_screen_protection.dart';
+import 'chat01_management_screen.dart';
 import 'chat_f_workspace.dart';
 import 'clinic_chat_text_conversation_screen.dart';
 
@@ -26,6 +29,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
   String? _error;
   String? _appliedSearch;
   bool _loading = false;
+  bool _hidden = false, _actionBusy = false, _actionUncertain = false;
   int _generation = 0;
   int? _selectedConversationId;
 
@@ -62,6 +66,9 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
     _page = null;
     _error = null;
     _appliedSearch = null;
+    _hidden = false;
+    _actionBusy = false;
+    _actionUncertain = false;
     _loading = false;
     _selectedConversationId = null;
     _search.clear();
@@ -102,10 +109,9 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
       return;
     }
     try {
-      final result = await widget.dataSource.listConversations(
-        page: page,
-        search: search,
-      );
+      final result = _hidden
+          ? await widget.dataSource.listHiddenConversations(page: page, search: search)
+          : await widget.dataSource.listConversations(page: page, search: search);
       if (!_valid(generation, revision)) {
         return;
       }
@@ -136,7 +142,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
     final source = widget.dataSource;
     final guard = source.sessionNavigationGuard;
     final revision = guard.revision;
-    if (!guard.canAccessProtectedRoutes) return;
+    if (!guard.canAccessProtectedRoutes || _actionBusy) return;
     final id = await Navigator.of(context).push<int>(
       MaterialPageRoute<int>(builder: (_) => ChatFWorkspace(
         read: source,
@@ -155,6 +161,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
     if (id <= 0) return;
     setState(() {
       _search.clear();
+      _hidden = false;
       _selectedConversationId = null;
     });
     final generation = _generation + 1;
@@ -181,6 +188,77 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
       if (_valid(generation, revision)) {
         setState(() => _error = 'Conversation could not be reverified. Refresh; do not recreate blindly.');
       }
+    }
+  }
+
+  Future<void> _manage(ClinicChatConversation item) async {
+    if (_loading || _actionBusy || _actionUncertain) return;
+    final source = widget.dataSource;
+    final revision = source.sessionNavigationGuard.revision;
+    final g = _generation;
+    final api = ChatFScopedClient(source);
+    setState(() => _actionBusy = true);
+    bool sent = false;
+    try {
+      if (!await ChatFScreenProtection.verified()) throw const FormatException('Protection required');
+      final actor = await api.check();
+      final current = await source.getConversation(item.id);
+      if (current.clinicId != actor.clinicContextId || !c8Ordinary(current)) throw const FormatException('Conversation restricted');
+      bool admin = current.createdById == actor.userId;
+      if (current.kind == ClinicChatKind.group) {
+        final wire = await api.request('api/v1/chat/conversations/${item.id}/management');
+        final access = Chat01GroupAccess.fromWire(wire, clinic: current.clinicId, actor: actor.userId, conversation: current.id);
+        admin = access.members.any((r) => r['user_id'] == actor.userId && r['role'] == 'admin' && r['status'] == 'accepted');
+      }
+      if (!_valid(g, revision) || !mounted) return;
+      final options = c8ChatActions(current, admin: admin, hidden: _hidden);
+      final action = await showDialog<String>(context: context, builder: (ctx) => SimpleDialog(
+        title: const Text('Conversation actions'),
+        children: [
+          const Padding(padding: EdgeInsets.all(16), child: Text('Messages and clinical records are retained. Personal removal affects only your inbox.')),
+          for (final choice in options) SimpleDialogOption(onPressed: () => Navigator.pop(ctx, choice), child: Text(c8ActionLabel(choice))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        ],
+      ));
+      if (action == null || !_valid(g, revision) || !mounted) return;
+      final confirm = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: Text(c8ActionLabel(action)), content: Text(action == 'closed' ? 'Closing is permanent. History is retained.' : 'Submit once to the clinic server?'),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Confirm'))],
+      ));
+      if (confirm != true || !_valid(g, revision)) return;
+      if (!await ChatFScreenProtection.verified()) throw const FormatException('Protection required');
+      await api.check();
+      if (!_valid(g, revision)) return;
+      final base = 'api/v1/chat/conversations/${item.id}';
+      sent = true;
+      if (action == 'hide' || action == 'restore') {
+        final hidden = action == 'hide';
+        final result = await api.request('$base/inbox-visibility', body: {'hidden': hidden}, put: true);
+        c8VerifyVisibility(result, item.id, hidden);
+      } else {
+        final result = await api.request('$base/status', body: {'status': action});
+        if (result['id'] != item.id || result['clinic_id'] != current.clinicId || result['status'] != action) throw const ChatFUnconfirmed();
+      }
+      if (!_valid(g, revision)) return;
+      setState(() => _selectedConversationId = null);
+      await _load(search: _appliedSearch);
+      if (mounted && source.sessionNavigationGuard.revision == revision && source.sessionNavigationGuard.canAccessProtectedRoutes) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Conversation action confirmed.')));
+      }
+    } on ChatFRejected catch (e) {
+      if (_valid(g, revision)) setState(() => _error = c8RejectionMessage(e.status));
+    } on Object {
+      if (_valid(g, revision)) {
+        setState(() {
+          _actionUncertain = sent;
+          _selectedConversationId = null;
+          _page = null;
+          _error = sent ? 'Action outcome unconfirmed. Refresh to reconcile; reopen inbox before another action.' : 'Conversation management could not be authorized.';
+        });
+      }
+    } finally {
+      api.dispose();
+      if (mounted && source.sessionNavigationGuard.revision == revision && identical(source, widget.dataSource)) setState(() => _actionBusy = false);
     }
   }
 
@@ -249,7 +327,11 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
               ),
             ],
           ),
-          onTap: () {
+          trailing: chatFStaged && c8Ordinary(convo) ? IconButton(
+            tooltip: 'Conversation actions', icon: const Icon(Icons.more_vert),
+            onPressed: _loading || _actionBusy || _actionUncertain ? null : () => unawaited(_manage(convo)),
+          ) : null,
+          onTap: _actionBusy ? null : () {
             if (isDesktop) {
               setState(() => _selectedConversationId = convo.id);
             } else {
@@ -286,6 +368,15 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
           ),
           const SizedBox(height: 12),
         ],
+        if (chatFStaged) Wrap(spacing: 8, children: [
+          for (final hidden in [false, true]) ChoiceChip(
+            label: Text(hidden ? 'Hidden' : 'Inbox'), selected: _hidden == hidden,
+            onSelected: allowed && !_loading && !_actionBusy ? (_) {
+              setState(() { _hidden = hidden; _selectedConversationId = null; });
+              unawaited(_load(search: _appliedSearch));
+            } : null,
+          ),
+        ]),
         Text(
           'Authorized conversations · select to open live messages',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -297,7 +388,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
           key: const ValueKey('chat-b-search-field'),
           controller: _search,
           maxLength: 200,
-          onSubmitted: (_) { if (!_loading) unawaited(_load(search: _search.text.trim())); },
+          onSubmitted: (_) { if (!_loading && !_actionBusy) unawaited(_load(search: _search.text.trim())); },
           decoration: InputDecoration(
             labelText: 'Search conversations',
             counterText: '',
@@ -309,7 +400,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
         const SizedBox(height: 6),
         OutlinedButton.icon(
           key: const ValueKey('chat-b-search'),
-          onPressed: !_loading
+          onPressed: !_loading && !_actionBusy
               ? () => _load(search: _search.text.trim())
               : null,
           icon: const Icon(Icons.search),
@@ -346,7 +437,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
               IconButton(
                 key: const ValueKey('chat-b-previous'),
                 tooltip: 'Previous conversations',
-                onPressed: page.hasPrevious && !_loading
+                onPressed: page.hasPrevious && !_loading && !_actionBusy
                     ? () => _load(
                         page: page.page - 1,
                         search: _appliedSearch,
@@ -366,7 +457,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
               IconButton(
                 key: const ValueKey('chat-b-next'),
                 tooltip: 'Next conversations',
-                onPressed: page.hasNext && !_loading
+                onPressed: page.hasNext && !_loading && !_actionBusy
                     ? () => _load(
                         page: page.page + 1,
                         search: _appliedSearch,
@@ -437,7 +528,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
           IconButton(
             key: const ValueKey('chat-b-refresh'),
             tooltip: 'Refresh conversations',
-            onPressed: allowed && !_loading
+            onPressed: allowed && !_loading && !_actionBusy
                 ? () => _load(page: page?.page ?? 1, search: _appliedSearch)
                 : null,
             icon: const Icon(Icons.refresh_outlined),

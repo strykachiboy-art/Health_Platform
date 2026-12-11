@@ -104,6 +104,14 @@ class ClinicChatReadRemoteDataSource {
     int page = 1,
     int perPage = 25,
     String? search,
+  }) => _listConversations(page: page, perPage: perPage, search: search, hidden: false);
+
+  Future<ClinicChatPage<ClinicChatConversation>> listHiddenConversations({
+    int page = 1, int perPage = 25, String? search,
+  }) => _listConversations(page: page, perPage: perPage, search: search, hidden: true);
+
+  Future<ClinicChatPage<ClinicChatConversation>> _listConversations({
+    required int page, required int perPage, required String? search, required bool hidden,
   }) async {
     _pagination(page, perPage);
     final query = _search(search);
@@ -113,6 +121,7 @@ class ClinicChatReadRemoteDataSource {
         'page': '$page',
         'per_page': '$perPage',
         'search': ?query,
+        if (hidden) 'inbox': 'hidden',
       },
     ).toString();
     final (json, session) = await _get(path);
