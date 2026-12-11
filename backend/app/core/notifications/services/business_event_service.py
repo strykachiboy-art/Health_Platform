@@ -22,6 +22,7 @@ from app.core.notifications.services.notification_service import create_notifica
 
 # Each tuple: fixed title, existing category, priority, recipient policy.
 EVENTS = {
+    "appointment_reminder": ("Appointment reminder", NotificationType.APPOINTMENT, False, "patient_staff"),
     "appointment_booked": ("Appointment booked", NotificationType.APPOINTMENT, False, "patient_staff"),
     "appointment_confirmed": ("Appointment confirmed", NotificationType.APPOINTMENT, False, "patient_staff"),
     "appointment_cancelled": ("Appointment cancelled", NotificationType.APPOINTMENT, False, "patient_staff"),
@@ -100,8 +101,20 @@ def ambulance_enabled():
         current_app.config.get("AMBULANCE_OPERATIONAL_INBOX_ENABLED") is True)
 
 
+APPOINTMENT_INBOX_EVENTS = frozenset({
+    'appointment_booked', 'appointment_confirmed', 'appointment_rescheduled', 'appointment_cancelled',
+    'appointment_reminder',
+})
+
+
+def appointment_enabled():
+    return enabled() or (has_app_context() and current_app.testing and
+                         current_app.config.get('C8_APPOINTMENT_INBOX_ENABLED') is True)
+
+
 def _event_enabled(event):
-    return enabled() or (event in AMBULANCE_OPERATIONAL_EVENTS and ambulance_enabled())
+    return (enabled() or (event in AMBULANCE_OPERATIONAL_EVENTS and ambulance_enabled())
+            or (event in APPOINTMENT_INBOX_EVENTS and appointment_enabled()))
 
 
 def _staff_recipients(clinic, policy, staff_ids, *, slot_roles=None):

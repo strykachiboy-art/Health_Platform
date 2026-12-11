@@ -2567,10 +2567,11 @@ def test_send_appointment_reminder_ignores_already_sent_reminder(
     assert appointment.reminder_sent is True
 
 
-def test_send_appointment_reminder_marks_reminder_sent(
+def test_send_appointment_reminder_disabled_does_not_claim_delivery(
     app,
     monkeypatch,
 ):
+    app.config.update(BUSINESS_OPERATIONAL_INBOX_ENABLED=False, NOTIFY_01_STAGED_ENABLED=False, C8_APPOINTMENT_INBOX_ENABLED=False)
     appointment = make_appointment(
         appointment_id=13,
         reminder_sent=False,
@@ -2600,8 +2601,8 @@ def test_send_appointment_reminder_marks_reminder_sent(
     )
 
     assert result is None
-    assert appointment.reminder_sent is True
-    assert committed is True
+    assert appointment.reminder_sent is False
+    assert committed is False
 
 
 def test_send_appointment_reminder_rejects_invalid_id(

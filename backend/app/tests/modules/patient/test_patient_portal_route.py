@@ -393,3 +393,296 @@ def test_win07_revoked_staff_policy_denies_new_booking(client, enrolled, make_st
     r = client.post('/api/v1/patient-portal/appointments', headers={**headers,
         'Idempotency-Key': 'win07-revoked-policy-01'}, json=_booking(nurse.id))
     assert r.status_code == 404
+
+
+# C8 focused synthetic tests; use existing grant-aware patient test module.
+def _c8_appointment(db_session, patient, staff, start, *, status=AppointmentStatus.SCHEDULED):
+    row = Appointment(clinic_id=patient.clinic_id, patient_id=patient.id, staff_id=staff.id,
+        scheduled_start=start, scheduled_end=start+timedelta(minutes=30), status=status,
+        appointment_type=AppointmentType.IN_PERSON, notes='never expose staff note')
+    db_session.add(row)
+    db_session.flush()
+    return row
+
+
+def test_c8_patient_workspace_pagination_search_and_ownership(client, enrolled, make_staff, make_patient, db_session):
+    _, patient, headers = enrolled
+    doctor = make_staff(patient.clinic, role=Role.DOCTOR, first_name='Synthetic', last_name='Clinician')
+    other = make_patient(patient.clinic)
+    start = datetime.now(timezone.utc).replace(tzinfo=None)+timedelta(days=3)
+    a = _c8_appointment(db_session, patient, doctor, start)
+    b = _c8_appointment(db_session, patient, doctor, start+timedelta(hours=1))
+    foreign = _c8_appointment(db_session, other, doctor, start+timedelta(hours=2))
+    ids = [a.id,b.id,foreign.id]
+    db_session.commit()
+    url='/api/v1/patient-portal/appointments/workspace'
+    r=client.get(url, headers=headers, query_string={'per_page':1,'view':'upcoming','search':'synthetic clinician'})
+    assert r.status_code==200, r.get_json()
+    d=r.json['data']; assert d['total']==2 and d['has_next'] and not d['has_previous']
+    assert d['items'][0]['id']==ids[0] and d['items'][0]['clinician_name']=='Synthetic Clinician'
+    assert 'notes' not in d['items'][0]
+    r=client.get(url,headers=headers,query_string={'per_page':1,'page':2,'view':'upcoming'})
+    assert r.status_code==200 and r.json['data']['items'][0]['id']==ids[1] and r.json['data']['has_previous']
+    r=client.get(url,headers=headers,query_string={'appointment_id':ids[2]})
+    assert r.status_code==200 and r.json['data']['total']==0
+    r=client.get(url,headers=headers,query_string={'search':'%'})
+    assert r.status_code==200 and r.json['data']['total']==0
+    assert client.get(url+'?patient_id=1',headers=headers).status_code==422
+
+
+def test_c8_doctor_workspace_assignment_lifecycle_timezone(client, enrolled, make_staff, make_patient, auth_headers_for, db_session):
+    _, patient, patient_headers=enrolled
+    patient.clinic.timezone='Africa/Lagos'
+    doctor=make_staff(patient.clinic,role=Role.DOCTOR)
+    other_doctor=make_staff(patient.clinic,role=Role.DOCTOR)
+    headers=auth_headers_for(doctor.user)
+    now=datetime.now(timezone.utc).replace(tzinfo=None)
+    a=_c8_appointment(db_session,patient,doctor,now+timedelta(days=2))
+    b=_c8_appointment(db_session,patient,doctor,now-timedelta(days=2))
+    c=_c8_appointment(db_session,patient,doctor,now-timedelta(minutes=5),status=AppointmentStatus.CONFIRMED)
+    d=_c8_appointment(db_session,patient,other_doctor,now+timedelta(days=3))
+    ids=[a.id,b.id,c.id,d.id];pid=patient.id
+    db_session.commit()
+    url='/api/v1/appointments/me/workspace'
+    r=client.get(url,headers=headers)
+    assert r.status_code==200,r.get_json()
+    result=r.json['data']; rows={x['id']:x for x in result['items']}
+    assert set(rows)==set(ids[:3]) and result['counts']['upcoming']==1 and result['counts']['expired_review']==1 and result['counts']['active']==1
+    assert rows[ids[0]]['patient_id']==pid and rows[ids[0]]['scheduled_start_local'].endswith('+01:00')
+    assert rows[ids[1]]['status']=='scheduled' and rows[ids[1]]['display_status']=='expired_review'
+    assert rows[ids[2]]['display_status']=='active_window'
+    assert rows[ids[0]]['consultation_link_state']=='not_linked'
+    r=client.get(url,headers=headers,query_string={'appointment_id':ids[3]})
+    assert r.status_code==200 and r.json['data']['total']==0
+    assert client.get(url,headers=patient_headers).status_code==403
+    assert client.get(url+'?staff_id=1',headers=headers).status_code==422
+
+
+def test_c8_appointment_filter_validation_and_local_day():
+    from werkzeug.datastructures import MultiDict
+    from zoneinfo import ZoneInfo
+    from app.core.exceptions import ValidationError
+    from app.modules.appointment.services.c8_workspace_service import parse_filters, local_day_bounds
+    for args in [MultiDict([('page','1'),('page','2')]),MultiDict({'view':'bad'}),MultiDict({'page':'0'}),MultiDict({'status':'bad'}),MultiDict({'per_page':'101'})]:
+        with pytest.raises(ValidationError):parse_filters(args)
+    start,end=local_day_bounds(datetime(2026,12,11,23,30,tzinfo=timezone.utc),ZoneInfo('Africa/Lagos'))
+    assert start==datetime(2026,12,11,23) and end==datetime(2026,12,12,23)
+
+
+def test_c8_appointment_notification_opt_in_reconcile_and_dedup(app, enrolled, make_staff, db_session):
+    from app.core.notifications.services import business_event_service as events
+    from app.core.notifications.models.notification_models import Notification
+    from app.modules.appointment.services.c8_reconcile_service import reconcile_future_booking
+    from app.core.exceptions import ValidationError
+    user,patient,_=enrolled
+    doctor=make_staff(patient.clinic,role=Role.DOCTOR)
+    unrelated=make_staff(patient.clinic,role=Role.DOCTOR)
+    a=_c8_appointment(db_session,patient,doctor,datetime.now(timezone.utc).replace(tzinfo=None)+timedelta(days=3))
+    aid,pid,cid,sid,uid,duid,unrelated_uid=a.id,patient.id,patient.clinic_id,doctor.id,user.id,doctor.user_id,unrelated.user_id
+    db_session.commit()
+    app.config.update(BUSINESS_OPERATIONAL_INBOX_ENABLED=False,NOTIFY_01_STAGED_ENABLED=False,C8_APPOINTMENT_INBOX_ENABLED=False,C8_APPOINTMENT_RECONCILE_ENABLED=False)
+    assert not events.appointment_enabled()
+    assert events.emit('appointment_booked',cid,aid,staff_ids=(sid,),patient_id=pid)==[]
+    args=dict(clinic_id=cid,appointment_id=aid,expected_patient_id=pid,expected_staff_id=sid)
+    with pytest.raises(ValidationError):reconcile_future_booking(**args)
+    app.config.update(C8_APPOINTMENT_INBOX_ENABLED=True,C8_APPOINTMENT_RECONCILE_ENABLED=True)
+    assert events.appointment_enabled() and not events.enabled()
+    assert not events._event_enabled('invoice_issued')
+    assert reconcile_future_booking(**args)==2
+    assert reconcile_future_booking(**args)==0
+    rows=Notification.query.filter_by(clinic_id=cid,reference_type='appointment_booked',reference_id=aid).all()
+    assert {r.user_id for r in rows}=={uid,duid} and unrelated_uid not in {r.user_id for r in rows}
+
+
+def test_c8_booking_emits_when_only_appointment_gate_enabled(app, client, enrolled, make_staff, db_session):
+    from app.core.notifications.models.notification_models import Notification
+    user, patient, headers=enrolled
+    doctor=make_staff(patient.clinic,role=Role.DOCTOR)
+    cid,uid,duid=patient.clinic_id,user.id,doctor.user_id
+    body=_booking(doctor.id)
+    db_session.commit()
+    app.config.update(BUSINESS_OPERATIONAL_INBOX_ENABLED=False,NOTIFY_01_STAGED_ENABLED=False,C8_APPOINTMENT_INBOX_ENABLED=True)
+    r=client.post('/api/v1/patient-portal/appointments',headers={**headers,'Idempotency-Key':'c8-synthetic-notification-001'},json=body)
+    assert r.status_code==201,r.get_json()
+    aid=r.json['data']['id']
+    rows=Notification.query.filter_by(clinic_id=cid,reference_type='appointment_booked',reference_id=aid).all()
+    assert {row.user_id for row in rows}=={uid,duid}
+
+
+# C8-B LINK: exact appointment identity and existing consultation review.
+def test_c8_link_duplicate_consultation_denied(client, enrolled, make_staff, auth_headers_for, db_session, monkeypatch):
+    from app.modules.consultation.services import consultation_service as cs
+    from app.modules.consultation.models.consultation_model import Consultation
+    from app.core.exceptions import ConflictError
+    _, patient, _ = enrolled
+    doctor = make_staff(patient.clinic, role=Role.DOCTOR)
+    headers = auth_headers_for(doctor.user)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    a = _c8_appointment(db_session, patient, doctor, now-timedelta(minutes=5), status=AppointmentStatus.CONFIRMED)
+    cid,pid,sid,aid = patient.clinic_id,patient.id,doctor.id,a.id
+    db_session.commit()
+    # This service-level probe verifies persistence and locking path, not route authorization.
+    monkeypatch.setattr(cs,'create_audit_log',lambda **kwargs: None)
+    args=dict(clinic_id=cid,patient_id=pid,staff_id=sid,appointment_id=aid)
+    row=cs.start_consultation(**args)
+    first=row.id
+    with pytest.raises(ConflictError,match='already has a linked consultation'):
+        cs.start_consultation(**args)
+    assert Consultation.query.filter_by(appointment_id=aid).count()==1
+    r=client.get('/api/v1/appointments/me/workspace',headers=headers,query_string={'appointment_id':aid})
+    assert r.status_code==200,r.get_json()
+    item=r.json['data']['items'][0]
+    assert item['consultation_id']==first and item['consultation_link_state']=='existing'
+
+
+def test_c8_link_pending_not_active(client, enrolled, make_staff, auth_headers_for, db_session):
+    _,patient,_=enrolled
+    doctor=make_staff(patient.clinic,role=Role.DOCTOR)
+    headers=auth_headers_for(doctor.user)
+    now=datetime.now(timezone.utc).replace(tzinfo=None)
+    a=_c8_appointment(db_session,patient,doctor,now-timedelta(minutes=5))
+    aid=a.id
+    db_session.commit()
+    url='/api/v1/appointments/me/workspace'
+    r=client.get(url,headers=headers,query_string={'view':'active'})
+    assert r.status_code==200,r.get_json()
+    d=r.json['data']; assert d['total']==0 and d['counts']['active']==0 and d['counts']['pending']==1
+    r=client.get(url,headers=headers,query_string={'appointment_id':aid})
+    assert r.status_code==200 and r.json['data']['items'][0]['display_status']=='awaiting_confirmation'
+
+
+# C8 FINAL: real persistence, no real patient data.
+def test_c8_final_reminder_delivers_only_when_enabled_and_due(app, enrolled, make_staff, db_session):
+    from app.modules.appointment.services import appointment_service as svc
+    from app.modules.appointment.services.c8_final_service import deliver_reminder
+    from app.core.notifications.models.notification_models import Notification
+    user,p,_=enrolled
+    doctor=make_staff(p.clinic,role=Role.DOCTOR)
+    now=datetime.now(timezone.utc).replace(tzinfo=None)
+    a=_c8_appointment(db_session,p,doctor,now+timedelta(hours=24))
+    expired=_c8_appointment(db_session,p,doctor,now-timedelta(days=2))
+    cancelled=_c8_appointment(db_session,p,doctor,now+timedelta(hours=23),status=AppointmentStatus.CANCELLED)
+    aid,eid,xid,cid,uid,duid=a.id,expired.id,cancelled.id,p.clinic_id,user.id,doctor.user_id
+    db_session.commit()
+    app.config.update(BUSINESS_OPERATIONAL_INBOX_ENABLED=False,NOTIFY_01_STAGED_ENABLED=False,C8_APPOINTMENT_INBOX_ENABLED=False)
+    svc.send_appointment_reminder(cid,aid)
+    assert not db_session.get(Appointment,aid).reminder_sent
+    app.config['BUSINESS_OPERATIONAL_INBOX_ENABLED']=True
+    assert deliver_reminder(cid,aid,now=now)==2
+    assert deliver_reminder(cid,aid,now=now)==0
+    assert deliver_reminder(cid,eid,now=now)==0 and deliver_reminder(cid,xid,now=now)==0
+    rows=Notification.query.filter_by(clinic_id=cid,reference_type='appointment_reminder',reference_id=aid).all()
+    assert {r.user_id for r in rows}=={uid,duid} and len(rows)==2
+    assert all(r.message=='Open Clinic System Pro to verify the current status.' for r in rows)
+    assert db_session.get(Appointment,aid).reminder_sent
+    assert not db_session.get(Appointment,eid).reminder_sent and not db_session.get(Appointment,xid).reminder_sent
+
+
+def test_c8_final_linked_completion_and_no_show(app,enrolled,make_staff,db_session,monkeypatch):
+    from app.modules.appointment.services import appointment_service as svc
+    from app.modules.consultation.services import consultation_service as cs
+    from app.modules.appointment.services import c8_final_service as f
+    from app.core.exceptions import ConflictError
+    _,p,_=enrolled;d=make_staff(p.clinic,role=Role.DOCTOR)
+    now=datetime.now(timezone.utc).replace(tzinfo=None)
+    attended=_c8_appointment(db_session,p,d,now-timedelta(hours=2),status=AppointmentStatus.CONFIRMED)
+    absent=_c8_appointment(db_session,p,d,now-timedelta(days=2),status=AppointmentStatus.CONFIRMED)
+    future=_c8_appointment(db_session,p,d,now+timedelta(days=2),status=AppointmentStatus.CONFIRMED)
+    aid,mid,fid,cid,pid,sid=attended.id,absent.id,future.id,p.clinic_id,p.id,d.id
+    db_session.commit()
+    monkeypatch.setattr(svc,'create_audit_log',lambda **kwargs:None)
+    monkeypatch.setattr(cs,'create_audit_log',lambda **kwargs:None)
+    monkeypatch.setattr(f,'create_audit_log',lambda **kwargs:None)
+    with pytest.raises(ConflictError,match='has not ended'):svc.mark_no_show(fid,clinic_id=cid)
+    c=cs.start_consultation(cid,pid,sid,appointment_id=aid)
+    ci=c.id
+    with pytest.raises(ConflictError,match='Linked consultation'):svc.mark_no_show(aid,clinic_id=cid)
+    cs.complete_consultation(ci,cid,'Synthetic test only')
+    assert db_session.get(Appointment,aid).status==AppointmentStatus.COMPLETED
+    assert svc.mark_no_show(mid,clinic_id=cid).status==AppointmentStatus.NO_SHOW
+    assert db_session.get(Appointment,fid).status==AppointmentStatus.CONFIRMED
+
+
+def test_c8_final_doctor_assignment_writes(client,enrolled,make_staff,auth_headers_for,db_session):
+    _,p,ph=enrolled;d=make_staff(p.clinic,role=Role.DOCTOR);other=make_staff(p.clinic,role=Role.DOCTOR)
+    h,oh=auth_headers_for(d.user),auth_headers_for(other.user)
+    a=_c8_appointment(db_session,p,d,datetime.now(timezone.utc).replace(tzinfo=None)+timedelta(days=3))
+    aid=a.id;db_session.commit()
+    base=f'/api/v1/appointments/{aid}'
+    start=datetime.now(timezone.utc)+timedelta(days=5)
+    for action,body in [('confirm',{}),('cancel',{'cancellation_reason':'Synthetic cancellation'}),('complete',{'notes':'Synthetic note'}),('no-show',{}),('reschedule',{'scheduled_start':start.isoformat(),'scheduled_end':(start+timedelta(minutes=30)).isoformat()})]:
+        r=client.post(base+'/'+action,headers=oh,json=body)
+        assert r.status_code==404,r.get_json()
+    assert client.post(base+'/confirm',headers=ph,json={}).status_code==403
+    assert db_session.get(Appointment,aid).status==AppointmentStatus.SCHEDULED
+    r=client.post(base+'/confirm',headers=h,json={})
+    assert r.status_code==200,r.get_json()
+    assert r.json['data']['status']=='confirmed'
+
+
+def test_c8_final_assigned_patient_avatar(client,enrolled,make_staff,auth_headers_for,db_session,tmp_path,monkeypatch):
+    from app.modules.profile.services import win09_private_avatar as avatar
+    from cryptography.fernet import Fernet
+    from io import BytesIO
+    from PIL import Image
+    from uuid import uuid4
+    u,p,ph=enrolled;d=make_staff(p.clinic,role=Role.DOCTOR);other=make_staff(p.clinic,role=Role.DOCTOR)
+    h,oh=auth_headers_for(d.user),auth_headers_for(other.user)
+    a=_c8_appointment(db_session,p,d,datetime.now(timezone.utc).replace(tzinfo=None)+timedelta(days=2))
+    aid=a.id;key=f'private_avatars/{u.id}/{uuid4().hex}.bin';root=tmp_path.resolve();path=root.joinpath(*key.split('/'));path.parent.mkdir(parents=True)
+    out=BytesIO();Image.new('RGB',(16,16),'blue').save(out,format='PNG');raw=out.getvalue();cipher=Fernet(Fernet.generate_key())
+    path.write_bytes(cipher.encrypt(b'CSP_AVATAR_V1\0'+key.encode('ascii')+b'\0'+raw));u.profile_image_storage_key=key
+    monkeypatch.setattr(avatar,'_configured',lambda:(root,cipher,None));db_session.commit()
+    url=f'/api/v1/appointments/me/{aid}/patient-avatar'
+    r=client.get(url,headers=h);assert r.status_code==200,r.get_json(silent=True)
+    assert r.data==raw and r.mimetype=='image/png' and 'no-store' in r.headers['Cache-Control']
+    assert client.get(url,headers=oh).status_code==404
+    assert client.get(url,headers=ph).status_code==403
+    assert client.get(url).status_code==401
+    path.write_bytes(cipher.encrypt(b'wrong identity'+raw))
+    assert client.get(url,headers=h).status_code==404
+
+
+def test_c8_final_expired_review_and_linked_status(client,enrolled,make_staff,auth_headers_for,db_session,monkeypatch):
+    from app.modules.consultation.services import consultation_service as cs
+    _,p,_=enrolled;d=make_staff(p.clinic,role=Role.DOCTOR);h=auth_headers_for(d.user)
+    p.clinic.timezone='Africa/Lagos'
+    now=datetime.now(timezone.utc).replace(tzinfo=None)
+    a=_c8_appointment(db_session,p,d,now-timedelta(days=2),status=AppointmentStatus.CONFIRMED)
+    b=_c8_appointment(db_session,p,d,now+timedelta(days=2))
+    aid,bid,cid,pid,sid=a.id,b.id,p.clinic_id,p.id,d.id;db_session.commit()
+    monkeypatch.setattr(cs,'create_audit_log',lambda **kwargs:None)
+    c=cs.start_consultation(cid,pid,sid,appointment_id=aid);ci=c.id
+    r=client.get('/api/v1/appointments/me/workspace',headers=h,query_string={'view':'expired_review'})
+    assert r.status_code==200,r.get_json()
+    data=r.json['data'];assert data['timezone']=='Africa/Lagos' and data['total']==1 and data['counts']['upcoming']==1
+    row=data['items'][0];assert row['id']==aid and row['consultation_id']==ci and row['consultation_status']=='in_progress'
+    assert row['scheduled_start_local'].endswith('+01:00') and row['display_status']=='expired_review'
+
+
+def test_c8_final_linked_consultation_actor(client,enrolled,make_staff,auth_headers_for,db_session):
+    _,p,_=enrolled;d=make_staff(p.clinic,role=Role.DOCTOR);other=make_staff(p.clinic,role=Role.DOCTOR)
+    h,oh=auth_headers_for(d.user),auth_headers_for(other.user)
+    a=_c8_appointment(db_session,p,d,datetime.now(timezone.utc).replace(tzinfo=None)-timedelta(minutes=5),status=AppointmentStatus.CONFIRMED)
+    aid,pid,sid=a.id,p.id,d.id;db_session.commit()
+    url='/api/v1/consultations/'
+    body={'patient_id':pid,'staff_id':sid,'appointment_id':aid}
+    denied=client.post(url,headers=oh,json=body)
+    assert denied.status_code==404,denied.get_json()
+    r=client.post(url,headers=h,json=body);assert r.status_code==201,r.get_json()
+    cid=r.json['data']['id']
+    r=client.post(f'/api/v1/consultations/{cid}/complete',headers=oh,json={'diagnosis':'Synthetic'})
+    assert r.status_code==404,r.get_json()
+    r=client.post(f'/api/v1/consultations/{cid}/complete',headers=h,json={'diagnosis':'Synthetic'})
+    assert r.status_code==200,r.get_json()
+    assert db_session.get(Appointment,aid).status==AppointmentStatus.COMPLETED
+
+
+def test_c8_final_clinic_day_dst_boundaries():
+    from zoneinfo import ZoneInfo
+    from app.modules.appointment.services.c8_workspace_service import local_day_bounds
+    for day,hours in [(datetime(2026,3,8,12,tzinfo=timezone.utc),23),(datetime(2026,11,1,12,tzinfo=timezone.utc),25)]:
+        start,end=local_day_bounds(day,ZoneInfo('America/New_York'))
+        assert (end-start)==timedelta(hours=hours)
+    start,end=local_day_bounds(datetime(2026,12,11,23,30,tzinfo=timezone.utc),ZoneInfo('Africa/Lagos'))
+    assert start==datetime(2026,12,11,23) and end==datetime(2026,12,12,23)

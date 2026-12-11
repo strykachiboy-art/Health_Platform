@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import (
     BaseModel,
@@ -23,6 +24,8 @@ from app.core.enums.chat_enums import (
 
 
 class ConversationPaginationQuery(BaseModel):
+    inbox: Literal["visible", "hidden", "all"] = "visible"
+
     page: int = Field(
         default=1,
         ge=1,

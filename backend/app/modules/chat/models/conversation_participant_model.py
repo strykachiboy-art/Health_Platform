@@ -112,6 +112,8 @@ class ConversationParticipant(db.Model):
         nullable=True,
     )
 
+    inbox_hidden_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
     last_read_message_id = db.Column(
         db.Integer,
         db.ForeignKey("chat_messages.id"),

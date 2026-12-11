@@ -423,12 +423,22 @@ def start_consultation(
         template_id=template_id,
     )
 
-    _validate_appointment(
+    appointment = _validate_appointment(
         clinic_id=clinic.id,
         patient_id=patient.id,
         staff_id=staff.id,
         appointment_id=appointment_id,
     )
+    # The canonical validation already holds the appointment row lock. Check
+    # all linked records before inserting, even when a new idempotency key is
+    # supplied. Existing/cancelled/ambiguous links require explicit review;
+    # never silently reuse a different clinical record or disclose its ID.
+    if appointment is not None and db.session.execute(
+        db.select(Consultation.id).where(
+            Consultation.appointment_id == appointment.id,
+        ).limit(1)
+    ).first() is not None:
+        raise ConflictError("Appointment already has a linked consultation; review the existing record")
 
     consultation = Consultation(
         clinic_id=clinic.id,
@@ -1155,6 +1165,8 @@ def complete_consultation(
 
     consultation.status = ConsultationStatus.COMPLETED
     consultation.ended_at = _utcnow()
+    from app.modules.appointment.services.c8_final_service import sync_completed_consultation
+    sync_completed_consultation(consultation)
 
     create_audit_log(
         action=AuditAction.STATUS_CHANGE,

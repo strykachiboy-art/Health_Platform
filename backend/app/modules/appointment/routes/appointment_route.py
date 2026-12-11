@@ -374,6 +374,7 @@ def reschedule(
     try:
         clinic_id = _current_clinic_id()
 
+        _c8_require_doctor_assignment(clinic_id, appointment_id)
         appointment = reschedule_appointment(
             appointment_id=appointment_id,
             clinic_id=clinic_id,
@@ -416,6 +417,7 @@ def confirm(
     try:
         clinic_id = _current_clinic_id()
 
+        _c8_require_doctor_assignment(clinic_id, appointment_id)
         appointment = confirm_appointment(
             appointment_id=appointment_id,
             clinic_id=clinic_id,
@@ -463,6 +465,7 @@ def cancel(
     try:
         clinic_id = _current_clinic_id()
 
+        _c8_require_doctor_assignment(clinic_id, appointment_id)
         appointment = cancel_appointment(
             appointment_id=appointment_id,
             clinic_id=clinic_id,
@@ -511,6 +514,7 @@ def complete(
     try:
         clinic_id = _current_clinic_id()
 
+        _c8_require_doctor_assignment(clinic_id, appointment_id)
         appointment = complete_appointment(
             appointment_id=appointment_id,
             clinic_id=clinic_id,
@@ -552,6 +556,7 @@ def no_show(
     try:
         clinic_id = _current_clinic_id()
 
+        _c8_require_doctor_assignment(clinic_id, appointment_id)
         appointment = mark_no_show(
             appointment_id=appointment_id,
             clinic_id=clinic_id,
@@ -672,3 +677,83 @@ def staff_appointments(
         if exc.code is not None:
             body["code"] = exc.code
         return jsonify(body), exc.status_code
+
+# C8: derive clinician identity from the authenticated actor, never caller IDs.
+@appointment_bp.get('/me/workspace')
+@role_required(Role.DOCTOR)
+@active_staff_required
+def c8_my_appointment_workspace():
+    from app.modules.appointment.services.c8_workspace_service import parse_filters, workspace
+    try:
+        actor = _current_user()
+        clinic_id = _current_clinic_id()
+        from app.modules.clinic.services.tenant_boundary import require_tenant_clinic_access
+        from app.modules.clinic.services.tenant_boundary import TenantAccessDenied
+        from app.modules.clinic.models.clinic_model import Clinic
+        clinic = db.session.get(Clinic, clinic_id)
+        if clinic is None or clinic.organization_id is None:
+            raise ValidationError('Verified clinic required')
+        try:
+            require_tenant_clinic_access(user_id=actor.id, organization_id=str(clinic.organization_id), clinic_id=clinic_id)
+        except TenantAccessDenied:
+            return jsonify({'success': False, 'error': 'Appointment workspace unavailable'}), 403
+        response = jsonify({'success': True, 'data': workspace(clinic_id=clinic_id,
+            actor=actor, filters=parse_filters(request.args))})
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+        return response, 200
+    except DomainError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), exc.status_code
+
+
+def _c8_require_doctor_assignment(clinic_id, appointment_id):
+    from app.modules.appointment.models.appointment_model import Appointment
+    from app.core.enums.staff_enums import StaffStatus
+    from app.core.exceptions import NotFoundError
+    actor = _current_user()
+    if actor.role != Role.DOCTOR:
+        return
+    staff = actor.staff
+    if actor.clinic_id != clinic_id or staff is None or staff.clinic_id != clinic_id or staff.user_id != actor.id or staff.status != StaffStatus.ACTIVE:
+        raise NotFoundError('Assigned appointment unavailable')
+    row = db.session.scalar(db.select(Appointment.id).where(Appointment.id == appointment_id,
+        Appointment.clinic_id == clinic_id, Appointment.staff_id == staff.id))
+    if row is None:
+        raise NotFoundError('Assigned appointment unavailable')
+
+
+@appointment_bp.get('/me/<int:appointment_id>/patient-avatar')
+@role_required(Role.DOCTOR)
+@active_staff_required
+def c8_appointment_patient_avatar(appointment_id):
+    from flask import Response
+    from app.core.exceptions import NotFoundError
+    from app.modules.appointment.models.appointment_model import Appointment
+    from app.modules.patient.models.patient_model import Patient
+    from app.modules.profile.services import win09_private_avatar as avatar
+    from app.modules.clinic.services.tenant_boundary import require_tenant_clinic_access, TenantAccessDenied
+    try:
+        if request.args or request.headers.get('X-Emergency-Access-ID') is not None:
+            raise ValidationError('Unexpected avatar parameters')
+        cid = _current_clinic_id()
+        actor = _current_user()
+        clinic = db.session.get(Clinic, cid)
+        if clinic is None or clinic.organization_id is None:
+            raise NotFoundError('Assigned appointment unavailable')
+        try:
+            require_tenant_clinic_access(user_id=actor.id, organization_id=str(clinic.organization_id), clinic_id=cid)
+        except TenantAccessDenied:
+            raise NotFoundError('Assigned appointment unavailable') from None
+        _c8_require_doctor_assignment(cid, appointment_id)
+        user = db.session.scalar(db.select(User).join(Patient, Patient.user_id == User.id).join(Appointment,
+            db.and_(Appointment.patient_id == Patient.id, Appointment.clinic_id == Patient.clinic_id)).where(
+            Appointment.id == appointment_id, Appointment.clinic_id == cid, Appointment.staff_id == actor.staff.id,
+            Patient.is_active.is_(True), User.clinic_id == cid, User.is_active.is_(True), User.role == Role.PATIENT))
+        if user is None:
+            raise NotFoundError('Private profile image unavailable')
+        raw = avatar._read_authorized_user(user)
+        return Response(raw, mimetype='image/png', headers={'Cache-Control':'private, no-store, max-age=0',
+            'X-Content-Type-Options':'nosniff', 'Content-Security-Policy':'sandbox'})
+    except DomainError as exc:
+        response = jsonify({'success':False,'error':str(exc)})
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+        return response, exc.status_code

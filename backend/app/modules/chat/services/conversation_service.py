@@ -651,6 +651,7 @@ def create_conversation(
     appointment_id: int | None = None,
     consultation_id: int | None = None,
     participant_user_ids: list[int] | None = None,
+    *, creation_outcome: dict | None = None,
 ) -> Conversation:
     _validate_positive_id(
         clinic_id,
@@ -780,6 +781,8 @@ def create_conversation(
             )).scalar_one_or_none()
             if member is None:
                 raise NotFoundError("Conversation not found")
+            if creation_outcome is not None:
+                creation_outcome['state'] = 'existing'
             return existing
 
     else:
@@ -860,6 +863,8 @@ def create_conversation(
         },
     )
 
+    if creation_outcome is not None:
+        creation_outcome['state'] = 'created'
     return conversation
 
 
@@ -891,7 +896,10 @@ def list_conversations(
     patient_id: int | None = None,
     search: str | None = None,
     user_id: int | None = None,
+    *, inbox: str = "all",
 ):
+    if inbox not in ("visible", "hidden", "all") or (user_id is None and inbox != "all"):
+        raise ValidationError("Invalid personal inbox filter")
     _validate_positive_id(
         clinic_id,
         "Clinic ID",
@@ -983,6 +991,14 @@ def list_conversations(
             ConversationParticipant.status
             == ParticipantStatus.ACCEPTED,
         )
+
+    if user_id is not None and inbox != "all":
+        from app.modules.chat.services.chat_management_service import _ordinary_conditions
+        ordinary = db.and_(*_ordinary_conditions())
+        hidden = db.and_(ConversationParticipant.inbox_hidden_at.is_not(None), ordinary)
+        visibility = ~hidden if inbox == "visible" else hidden
+        query = query.where(visibility)
+        count_query = count_query.where(visibility)
 
     if status is not None:
         query = query.where(

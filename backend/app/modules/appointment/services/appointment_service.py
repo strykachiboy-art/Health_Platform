@@ -616,7 +616,7 @@ def create_appointment(
         idempotency_record.entity_id = appointment.id
 
     from app.core.notifications.services import business_event_service as notify_events
-    if notify_events.enabled():
+    if notify_events.appointment_enabled():
         notify_events.emit('appointment_booked', appointment.clinic_id, appointment.id, staff_ids=(appointment.staff_id,), patient_id=appointment.patient_id)
     return appointment
 
@@ -729,7 +729,7 @@ def reschedule_appointment(
     )
 
     from app.core.notifications.services import business_event_service as notify_events
-    if notify_events.enabled() and (old_value["scheduled_start"] != new_start.isoformat() or old_value["scheduled_end"] != new_end.isoformat()):
+    if notify_events.appointment_enabled() and (old_value["scheduled_start"] != new_start.isoformat() or old_value["scheduled_end"] != new_end.isoformat()):
         db.session.flush()
         notify_events.emit("appointment_rescheduled", appointment.clinic_id, notification_audit.id, staff_ids=(appointment.staff_id,), patient_id=appointment.patient_id)
     return appointment
@@ -792,7 +792,7 @@ def confirm_appointment(
     )
 
     from app.core.notifications.services import business_event_service as notify_events
-    if notify_events.enabled():
+    if notify_events.appointment_enabled():
         notify_events.emit('appointment_confirmed', appointment.clinic_id, appointment.id, staff_ids=(appointment.staff_id,), patient_id=appointment.patient_id)
     return appointment
 
@@ -859,7 +859,7 @@ def cancel_appointment(
     )
 
     from app.core.notifications.services import business_event_service as notify_events
-    if notify_events.enabled():
+    if notify_events.appointment_enabled():
         notify_events.emit('appointment_cancelled', appointment.clinic_id, appointment.id, staff_ids=(appointment.staff_id,), patient_id=appointment.patient_id)
     return appointment
 
@@ -948,6 +948,8 @@ def mark_no_show(
         AppointmentStatus.CONFIRMED,
     )
 
+    from app.modules.appointment.services.c8_final_service import require_no_show_eligible
+    require_no_show_eligible(appointment, _utcnow())
     old_status = appointment.status.value
 
     appointment.status = AppointmentStatus.NO_SHOW
@@ -1116,23 +1118,10 @@ def send_appointment_reminder(
         "Appointment ID",
     )
 
-    appointment = db.session.get(
-        Appointment,
-        appointment_id,
-    )
-
-    if appointment is None:
-        return
-
-    if appointment.clinic_id != clinic_id:
-        return
-
-    if appointment.reminder_sent:
-        return
-
-    appointment.reminder_sent = True
-
-    db.session.commit()
+    from app.modules.appointment.services.c8_final_service import deliver_reminder
+    from app.core.notifications.services import business_event_service as events
+    if events.appointment_enabled():
+        deliver_reminder(clinic_id, appointment_id, now=_utcnow())
 @celery.task(
     name="check_upcoming_appointments"
 )

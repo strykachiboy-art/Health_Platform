@@ -522,6 +522,9 @@ def start():
     if error is not None:
         return error
 
+    if payload.appointment_id is not None:
+        _c8_linked_actor(clinic_id, payload.staff_id)
+
     consultation = start_consultation(
         clinic_id=clinic_id,
         **payload.model_dump(),
@@ -757,6 +760,7 @@ def complete(consultation_id: int):
     if error is not None:
         return error
 
+    _c8_linked_consultation_write(clinic_id, consultation_id)
     consultation = complete_consultation(
         consultation_id=consultation_id,
         clinic_id=clinic_id,
@@ -787,6 +791,7 @@ def cancel(consultation_id: int):
     if error is not None:
         return error
 
+    _c8_linked_consultation_write(clinic_id, consultation_id)
     consultation = cancel_consultation(
         consultation_id=consultation_id,
         clinic_id=clinic_id,
@@ -1011,3 +1016,24 @@ def active_templates():
         pagination,
         _serialize_template,
     )
+
+
+
+def _c8_linked_actor(clinic_id, staff_id):
+    from app.core.enums.staff_enums import StaffStatus
+    from app.core.exceptions import NotFoundError
+    from app.core.utils.decorators import get_current_clinic_id
+    actor = _get_current_user()
+    staff = actor.staff
+    if (get_current_clinic_id(required=True) != clinic_id or actor.clinic_id != clinic_id
+            or staff is None or staff.user_id != actor.id or staff.clinic_id != clinic_id
+            or staff.id != staff_id or staff.status != StaffStatus.ACTIVE):
+        raise NotFoundError('Assigned consultation unavailable')
+
+
+def _c8_linked_consultation_write(clinic_id, consultation_id):
+    from app.modules.consultation.models.consultation_model import Consultation
+    row = db.session.execute(db.select(Consultation.appointment_id, Consultation.staff_id).where(
+        Consultation.id == consultation_id, Consultation.clinic_id == clinic_id)).one_or_none()
+    if row is not None and row.appointment_id is not None:
+        _c8_linked_actor(clinic_id, row.staff_id)

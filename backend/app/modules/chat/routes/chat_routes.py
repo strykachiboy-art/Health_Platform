@@ -759,6 +759,7 @@ def create_chat_conversation():
             management.require_eligible_staff(clinic_id, actor.id)
             for target_id in payload.participant_user_ids:
                 management.require_eligible_staff(clinic_id, target_id)
+        creation_outcome = {}
         conversation = create_conversation(
             clinic_id=clinic_id,
             created_by_id=user_id,
@@ -769,6 +770,7 @@ def create_chat_conversation():
             appointment_id=payload.appointment_id,
             consultation_id=payload.consultation_id,
             participant_user_ids=payload.participant_user_ids,
+            creation_outcome=creation_outcome,
         )
 
         # A deduplicated direct conversation may belong to a pending invitee.
@@ -777,6 +779,7 @@ def create_chat_conversation():
         return jsonify(
             {
                 "success": True,
+                "creation_outcome": creation_outcome.get('state', 'unconfirmed'),
                 "data": _serialize_conversation(
                     conversation,
                 ),
@@ -810,6 +813,7 @@ def list_chat_conversations():
             patient_id=payload.patient_id,
             search=payload.search,
             user_id=user_id,
+            inbox=payload.inbox,
         )
 
         return jsonify(
@@ -1540,3 +1544,18 @@ def download_chat_media(message_id: int, attachment_id: int):
         raise
 
 register_capture_routes(chat_bp, _current_user_id, _current_clinic_id, _domain_error)
+
+
+@chat_bp.put('/conversations/<int:conversation_id>/inbox-visibility')
+@login_required
+def c8_inbox_visibility(conversation_id):
+    try:
+        body = request.get_json(silent=True)
+        if request.args or not isinstance(body, dict) or set(body) != {'hidden'} or type(body['hidden']) is not bool:
+            raise ValidationError('A boolean hidden choice is required')
+        data = management.set_inbox_visibility(_current_clinic_id(), _current_user_id(), conversation_id, body['hidden'])
+        response = jsonify({'success': True, 'data': data})
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+        return response, 200
+    except DomainError as exc:
+        return _domain_error(exc)

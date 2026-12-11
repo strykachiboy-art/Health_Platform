@@ -344,3 +344,16 @@ def invoices():
         } for i in rows], 'page': page, 'has_next': len(rows) == 30})
     except (DomainError, SchemaError) as exc:
         return _failure(exc)
+
+
+# C8: additive patient-owned history, paged and searchable. Existing route unchanged.
+@patient_portal_bp.get('/appointments/workspace')
+@role_required(Role.PATIENT)
+def c8_appointment_workspace():
+    from app.modules.appointment.services.c8_workspace_service import parse_filters, workspace
+    try:
+        _, patient, clinic_id = _patient_context()
+        return _response(workspace(clinic_id=clinic_id, patient_id=patient.id,
+                                   filters=parse_filters(request.args)))
+    except (DomainError, SchemaError) as exc:
+        return _failure(exc)

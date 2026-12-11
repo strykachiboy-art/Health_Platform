@@ -1365,3 +1365,104 @@ def test_chat01_priority_does_not_reorder_server_history(client, app, clinic, us
     assert result.status_code == 200
     assert [r['id'] for r in _json(result)['data']] == [r['id'] for r in reversed(sent)]
     assert [r['priority'] for r in _json(result)['data']] == ['normal', 'stat', 'urgent', 'normal']
+
+
+# C8: new and deduplicated direct receipts plus two-member group contract.
+def test_c8_chat_direct_outcome_and_two_member_group(client, app, clinic, make_staff, make_clinic_settings, no_audit):
+    from app.core.enums.role_enums import Role
+    creator, headers=_chat01_staff(app,clinic,make_staff,Role.DOCTOR)
+    target,_=_chat01_staff(app,clinic,make_staff,Role.NURSE)
+    make_clinic_settings(clinic=clinic,operational_preferences={'chat':{'max_group_participants':5}})
+    target_id=target.id
+    db.session.commit()
+    url=f'{CHAT_BASE}/conversations'
+    body={'conversation_type':'direct','participant_user_ids':[target_id]}
+    r=client.post(url,json=body,headers=headers)
+    assert r.status_code==201,r.get_json()
+    assert r.json['creation_outcome']=='created'
+    cid=r.json['data']['id']
+    r=client.post(url,json=body,headers=headers)
+    assert r.status_code==201,r.get_json()
+    assert r.json['creation_outcome']=='existing' and r.json['data']['id']==cid
+    r=client.post(url,json={**body,'conversation_type':'group','title':'Synthetic two-person group'},headers=headers)
+    assert r.status_code==201,r.get_json()
+    assert r.json['creation_outcome']=='created' and r.json['data']['id']!=cid
+    state=client.get(f"{url}/{r.json['data']['id']}/management",headers=headers)
+    assert state.status_code==200,state.get_json()
+    assert state.json['data']['member_count']==2 and state.json['data']['can_invite'] is True
+
+
+# C8-B LINK: exercise the pre-existing lifecycle instead of duplicating it.
+def test_c8_link_chat_archive_reopen_close(client, app, clinic, make_staff, make_conversation, make_conversation_participant, make_clinic_settings, no_audit):
+    from app.core.enums.role_enums import Role
+    creator,headers=_chat01_staff(app,clinic,make_staff,Role.DOCTOR)
+    member,mh=_chat01_staff(app,clinic,make_staff,Role.NURSE)
+    outsider,oh=_chat01_staff(app,clinic,make_staff,Role.DOCTOR)
+    make_clinic_settings(clinic=clinic,operational_preferences={'chat':{'max_group_participants':5}})
+    c=make_conversation(clinic=clinic,created_by=creator,conversation_type=ConversationType.GROUP,status=ConversationStatus.ACTIVE)
+    _accepted_participant(make_conversation_participant,clinic,c,creator,ParticipantRole.ADMIN)
+    _accepted_participant(make_conversation_participant,clinic,c,member)
+    cid=c.id;db.session.commit()
+    base=f'{CHAT_BASE}/conversations/{cid}'
+    for h in (mh,oh):
+        assert client.post(base+'/status',json={'status':'archived'},headers=h).status_code in (400,403,404,422)
+    for state in ('archived','active','closed'):
+        r=client.post(base+'/status',json={'status':state},headers=headers)
+        assert r.status_code==200,r.get_json()
+        assert r.json['data']['status']==state
+    assert client.post(base+'/status',json={'status':'active'},headers=headers).status_code==409
+    r=client.get(base+'/messages',headers=headers)
+    assert r.status_code==200,r.get_json()
+    assert client.get(base+'/messages',headers=oh).status_code in (403,404)
+
+
+def test_c8_link_chat_pending_invite_inbox(client, app, clinic, make_staff, make_clinic_settings, no_audit):
+    from app.core.enums.role_enums import Role
+    creator,headers=_chat01_staff(app,clinic,make_staff,Role.DOCTOR)
+    member,mh=_chat01_staff(app,clinic,make_staff,Role.NURSE)
+    outsider,oh=_chat01_staff(app,clinic,make_staff,Role.DOCTOR)
+    make_clinic_settings(clinic=clinic,operational_preferences={'chat':{'max_group_participants':5}})
+    uid=member.id;db.session.commit()
+    r=client.post(f'{CHAT_BASE}/conversations',headers=headers,json={'conversation_type':'group','title':'Synthetic pending test','participant_user_ids':[uid]})
+    assert r.status_code==201,r.get_json()
+    cid=r.json['data']['id'];base=f'{CHAT_BASE}/conversations/{cid}'
+    url=f'{CHAT_BASE}/management/invitations'
+    r=client.get(url,headers=mh);assert r.status_code==200,r.get_json()
+    rows=[x for x in r.json['data']['items'] if x['conversation_id']==cid]
+    assert len(rows)==1 and rows[0]['status']=='pending' and 'title' not in rows[0]
+    inv=rows[0]['id']
+    assert client.get(base+'/messages',headers=mh).status_code in (403,404)
+    assert client.post(f'{url}/{inv}/respond',headers=oh,json={'status':'accepted'}).status_code in (403,404)
+    r=client.post(f'{url}/{inv}/respond',headers=mh,json={'status':'accepted'})
+    assert r.status_code==200,r.get_json()
+    assert client.get(base+'/messages',headers=mh).status_code==200
+    assert all(x['id']!=inv for x in client.get(url,headers=mh).json['data']['items'])
+
+
+def test_c8_final_personal_inbox_hide_restore(client,app,clinic,make_staff,make_conversation,make_conversation_participant,make_clinic_settings,no_audit):
+    from app.core.enums.role_enums import Role
+    from app.modules.chat.models.conversation_model import Conversation
+    creator,h=_chat01_staff(app,clinic,make_staff,Role.DOCTOR)
+    member,mh=_chat01_staff(app,clinic,make_staff,Role.NURSE)
+    outsider,oh=_chat01_staff(app,clinic,make_staff,Role.DOCTOR)
+    make_clinic_settings(clinic=clinic,operational_preferences={'chat':{'max_group_participants':5}})
+    c=make_conversation(clinic=clinic,created_by=creator,conversation_type=ConversationType.GROUP,status=ConversationStatus.ACTIVE)
+    p=_accepted_participant(make_conversation_participant,clinic,c,creator,ParticipantRole.ADMIN)
+    _accepted_participant(make_conversation_participant,clinic,c,member)
+    cid,pid=c.id,p.id;db.session.commit()
+    base=f'{CHAT_BASE}/conversations';url=f'{base}/{cid}/inbox-visibility'
+    def ids(headers,**params):
+        r=client.get(base,headers=headers,query_string=params);assert r.status_code==200,r.get_json()
+        return [x['id'] for x in r.json['data']]
+    assert cid in ids(h) and cid in ids(mh)
+    assert client.put(url,headers=oh,json={'hidden':True}).status_code in (403,404)
+    assert client.put(url,headers=h,json={'hidden':'true'}).status_code==422
+    for _ in range(2):
+        r=client.put(url,headers=h,json={'hidden':True});assert r.status_code==200,r.get_json()
+    assert cid not in ids(h) and cid in ids(h,inbox='hidden') and cid in ids(h,inbox='all')
+    assert cid in ids(mh) and cid not in ids(mh,inbox='hidden')
+    assert client.get(f'{base}/{cid}/messages',headers=h).status_code==200
+    assert db.session.get(ConversationParticipant,pid).status==ParticipantStatus.ACCEPTED
+    assert db.session.get(Conversation,cid).status==ConversationStatus.ACTIVE
+    r=client.put(url,headers=h,json={'hidden':False});assert r.status_code==200,r.get_json()
+    assert cid in ids(h) and cid not in ids(h,inbox='hidden')

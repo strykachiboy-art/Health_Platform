@@ -190,6 +190,8 @@ def respond(clinic_id, actor_id, invitation_id, status):
     # Recheck actor's eligibility after waiting for the parent lock.
     require_eligible_staff(clinic_id, actor_id)
     p.status = ParticipantStatus(status)
+    if status == "accepted":
+        p.inbox_hidden_at = None
     p.joined_at = datetime.now(timezone.utc) if status == 'accepted' else None
     p.left_at = None
     p.removed_at = None
@@ -200,3 +202,31 @@ def respond(clinic_id, actor_id, invitation_id, status):
     ordinary_decided(c, p, actor_id)
     db.session.flush()
     return _invitation_row(p, c)
+
+
+@transactional
+def set_inbox_visibility(clinic_id, actor_id, conversation_id, hidden):
+    """Personal presentation only; never delete, revoke, mute or change other members."""
+    if type(hidden) is not bool:
+        raise ValidationError('Invalid inbox visibility')
+    ensure_clinic_active(clinic_id)
+    ChatPolicyService.ensure_chat_enabled(clinic_id)
+    require_eligible_staff(clinic_id, actor_id)
+    c = lock_management(clinic_id, conversation_id)
+    if not ordinary(c):
+        raise NotFoundError('Personal removal is unavailable for clinical conversations')
+    ChatSecurityService.ensure_user_can_access_conversation(actor_id, c.id)
+    p = db.session.execute(db.select(ConversationParticipant).where(
+        ConversationParticipant.clinic_id == clinic_id, ConversationParticipant.conversation_id == c.id,
+        ConversationParticipant.user_id == actor_id, ConversationParticipant.status == ParticipantStatus.ACCEPTED
+    ).with_for_update().execution_options(populate_existing=True)).scalar_one_or_none()
+    if p is None:
+        raise NotFoundError('Conversation unavailable')
+    require_eligible_staff(clinic_id, actor_id)
+    old = p.inbox_hidden_at is not None
+    if old != hidden:
+        p.inbox_hidden_at = datetime.now(timezone.utc) if hidden else None
+        create_audit_log(action=AuditAction.UPDATE, entity_type='ConversationParticipant', entity_id=p.id,
+                         user_id=actor_id, clinic_id=clinic_id, description='Personal chat inbox visibility changed',
+                         old_value={'hidden': old}, new_value={'hidden': hidden})
+    return {'conversation_id': c.id, 'hidden': hidden}
