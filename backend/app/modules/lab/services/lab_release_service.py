@@ -185,6 +185,8 @@ def withdraw_report(*, order_id, clinic_id, doctor_user_id, reason_code):
     from app.modules.lab.services.lab_replacement_service import withdraw_current
     replacement = withdraw_current(order, doctor, reason_code)
     if replacement is not None:
+        from app.modules.printing.services.lifecycle import invalidate
+        invalidate(kind='released_lab_result', clinic_id=clinic_id, record_id=order.id, state='revoked', reason='report_withdrawn')
         return replacement
     if order.patient_released_at is None or order.patient_release_withdrawn_at is not None:
         raise ConflictError('No current released laboratory report')
@@ -194,6 +196,8 @@ def withdraw_report(*, order_id, clinic_id, doctor_user_id, reason_code):
     order.patient_release_withdrawn_at = now
     order.patient_release_withdrawn_by_id = doctor.id
     order.patient_release_withdrawal_reason = reason_code
+    from app.modules.printing.services.lifecycle import invalidate
+    invalidate(kind='released_lab_result', clinic_id=clinic_id, record_id=order.id, state='revoked', reason='report_withdrawn')
     create_audit_log(action=AuditAction.STATUS_CHANGE, entity_type='LabOrder', entity_id=order.id, clinic_id=clinic_id, patient_id=order.patient_id, user_id=doctor_user_id, description='Patient laboratory report withdrawn', old_value={'patient_release': 'released'}, new_value={'patient_release': 'withdrawn', 'reason_code': reason_code})
     return {'order_id': order.id, 'release_status': 'withdrawn'}
 

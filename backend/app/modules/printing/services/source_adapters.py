@@ -16,8 +16,11 @@ from . import hospital_grade as grade
 def _row(model, *, record_id: int, clinic_id: int):
     if type(record_id) is not int or record_id <= 0 or type(clinic_id) is not int or clinic_id <= 0:
         raise PrintDenied('Print unavailable')
-    row=db.session.execute(select(model).where(model.id==record_id,
-                                       model.clinic_id==clinic_id)).scalar_one_or_none()
+    query=select(model).where(model.id==record_id, model.clinic_id==clinic_id)
+    from . import lifecycle
+    if lifecycle.enabled():
+        query=query.with_for_update().execution_options(populate_existing=True)
+    row=db.session.execute(query).scalar_one_or_none()
     if row is None:
         raise PrintDenied('Print unavailable')
     return row

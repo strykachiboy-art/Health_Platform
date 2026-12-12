@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from flask import current_app
 from app.extensions import db
 from .print_policy import PrintDenied
+from . import lifecycle
 
 NOTICE = 'Historical issuance only; does not establish current clinical validity, signature, delivery or payment.'
 
@@ -22,7 +23,7 @@ class PrintIssuance(db.Model):
     source_sha256 = db.Column(db.String(64), nullable=False)
     pdf_sha256 = db.Column(db.String(64), nullable=False)
     issued_at = db.Column(db.DateTime(timezone=True), nullable=False)
-    __table_args__ = (db.CheckConstraint('record_id > 0 AND source_version >= 0', name='ck_print_issuance_record'),)
+    __table_args__ = (db.CheckConstraint('record_id > 0 AND source_version >= 0', name='ck_print_issuance_record'), db.Index('ix_print_issuance_source', 'clinic_id', 'kind', 'record_id'))
 
 
 def enabled():
@@ -56,6 +57,7 @@ def store(doc, token, data, issued_at):
                         source_version=doc.source_version, source_sha256=doc.source_digest, pdf_sha256=sha256(data).hexdigest(), issued_at=issued_at)
     db.session.add(row)
     db.session.flush()  # The original route commits only after its audit succeeds.
+    lifecycle.store_lifecycle(doc, row)
     return row.token_sha256
 
 
@@ -67,5 +69,6 @@ def lookup(token, candidate=None):
     row = db.session.get(PrintIssuance, sha256(token.encode('ascii')).hexdigest())
     if row is None:
         raise PrintDenied('Document verification unavailable')
+    state = lifecycle.status(row) if lifecycle.enabled() else 'historical_issuance_only'
     return {'issuance_record_found':True, 'file_hash_match':None if candidate is None else hmac.compare_digest(row.pdf_sha256,candidate),
-            'status':'historical_issuance_only','notice':NOTICE}
+            'status':state,'notice':lifecycle.NOTICES[state]}

@@ -711,6 +711,9 @@ def reschedule_appointment(
     appointment.scheduled_start = new_start
     appointment.scheduled_end = new_end
     appointment.reminder_sent = False
+    from app.modules.printing.services.lifecycle import invalidate, utc
+    if utc(datetime.fromisoformat(old_value['scheduled_start'])) != utc(new_start) or utc(datetime.fromisoformat(old_value['scheduled_end'])) != utc(new_end):
+        invalidate(kind='appointment', clinic_id=appointment.clinic_id, record_id=appointment.id, state='superseded', reason='source_rescheduled')
 
     notification_audit = create_audit_log(
         action=AuditAction.UPDATE,
@@ -843,6 +846,8 @@ def cancel_appointment(
     appointment.status = AppointmentStatus.CANCELLED
     appointment.cancelled_at = now
     appointment.cancellation_reason = reason
+    from app.modules.printing.services.lifecycle import invalidate
+    invalidate(kind='appointment', clinic_id=appointment.clinic_id, record_id=appointment.id, state='revoked', reason='source_cancelled')
 
     create_audit_log(
         action=AuditAction.STATUS_CHANGE,

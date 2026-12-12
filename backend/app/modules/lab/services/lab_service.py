@@ -1651,6 +1651,8 @@ def cancel_order(
 
     order.status = LabOrderStatus.CANCELLED
     order.cancellation_reason = reason
+    from app.modules.printing.services.lifecycle import invalidate
+    invalidate(kind='lab_order', clinic_id=clinic_id, record_id=order.id, state='revoked', reason='source_cancelled')
 
     create_audit_log(
         action=AuditAction.STATUS_CHANGE,

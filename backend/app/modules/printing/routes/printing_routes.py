@@ -22,6 +22,7 @@ from app.modules.printing.services.print_policy import PrintDenied, supported_ki
 from app.modules.printing.services.rust_print_bridge import render_pdf
 from app.modules.printing.services.branding_payload import render_authorized
 from app.modules.printing.services.source_adapters import snapshot
+from app.modules.printing.services import lifecycle
 
 printing_bp = Blueprint('printing',__name__,url_prefix='/printing')
 
@@ -74,11 +75,14 @@ def print_document(kind: str,record_id:int):
             from app.modules.printing.services.branding_payload import prepare_branding
             from app.modules.chat.services.chat_management_service import require_eligible_staff
             require_eligible_staff(clinic_id,user.id)
-            branding=prepare_branding(doc,owning_clinic_id=clinic_id)
-            data=render_pdf(doc,branding=branding)
-            from hashlib import sha256
-            branding_audit={'pdf_sha256':sha256(data).hexdigest()}
-            if branding is not None:branding_audit['branding_sha256']=branding.branding_sha256
+            if lifecycle.enabled():
+                data, branding_audit = render_authorized(doc, render_pdf, owning_clinic_id=clinic_id)
+            else:
+                branding=prepare_branding(doc,owning_clinic_id=clinic_id)
+                data=render_pdf(doc,branding=branding)
+                from hashlib import sha256
+                branding_audit={'pdf_sha256':sha256(data).hexdigest()}
+                if branding is not None:branding_audit['branding_sha256']=branding.branding_sha256
         else:
             data, branding_audit = render_authorized(doc, render_pdf, owning_clinic_id=clinic_id)
         # Print request is auditable and must commit successfully before release.
@@ -117,8 +121,13 @@ def verify_issued_document(token):
             if not isinstance(body,dict) or set(body)!={'pdf_sha256'} or not isinstance(body['pdf_sha256'],str):
                 raise PrintDenied('Verification unavailable')
             candidate=body['pdf_sha256']
-        return jsonify({'data':lookup(token,candidate)})
+        data = lookup(token,candidate)
+        if lifecycle.enabled() and _doc_browser():
+            return _doc_page(data['status'])
+        return jsonify({'data':data})
     except PrintDenied:
+        if _doc_browser() and current_app.config.get('DOC_VERIFY_01_STAGED_ENABLED') is True:
+            return _doc_page('not_recognized', 404)
         abort(404)
 
 
@@ -140,3 +149,55 @@ def thermal_payment_copy(paper,payment_id):
     except Exception:
         db.session.rollback();raise
     return send_file(BytesIO(data),mimetype='application/octet-stream',as_attachment=True,download_name=f'payment-{payment_id}.escpos',max_age=0)
+
+
+# Public browser presentation. Fixed text only; no document identifiers,
+# patient data, salary data, external assets, scripts or token reflection.
+def _doc_browser():
+    return request.method == 'GET' and request.accept_mimetypes.best == 'text/html'
+
+
+def _doc_page(state, code=200):
+    from flask import Response
+    from html import escape
+    titles = {'current_copy':'CURRENT COPY','revoked':'REVOKED / VOIDED','superseded':'SUPERSEDED','expired':'EXPIRED',
+        'verification_unavailable':'VERIFICATION UNAVAILABLE','historical_issuance_only':'HISTORICAL ISSUANCE ONLY','not_recognized':'NOT RECOGNIZED'}
+    title = titles[state]
+    notice = lifecycle.NOTICES.get(state, 'No recognized verification record. Do not accept as valid.')
+    body = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<meta name="robots" content="noindex,nofollow"><title>Clinic System Pro verification</title></head>'
+        '<body><main><h1>Clinic System Pro</h1><h2>'+escape(title)+'</h2><p>'+escape(notice)+'</p>'
+        '<p>A QR code can be copied. Compare the document with its authorized source; this page is not a signature or proof of payment.</p></main></body></html>')
+    response = Response(body, status=code, content_type='text/html; charset=utf-8')
+    response.headers['Content-Security-Policy'] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    response.headers['X-Robots-Tag'] = 'noindex, nofollow'
+    return response
+
+
+@printing_bp.post('/documents/<kind>/<int:record_id>/revoke-copies')
+@role_required(Role.ADMIN, Role.ACCOUNTANT)
+def revoke_financial_copies(kind, record_id):
+    # Copy revocation only; never void an invoice, reverse a payment, or
+    # change a payroll record. Source-specific business authority is retained.
+    try:
+        if not lifecycle.enabled() or not current_app.config.get('RAD6_PRINTING_ENABLED', False) or kind not in ('invoice','payroll') or request.query_string or request.headers.get('Idempotency-Key') is not None or record_id <= 0:
+            raise PrintDenied('Copy revocation unavailable')
+        body = request.get_json(silent=True) if request.is_json and request.content_length is not None and request.content_length <= 256 else None
+        if body != {'reason_code':'financial_copy_void'}:
+            raise PrintDenied('Copy revocation unavailable')
+        user, staff, clinic_id = _actor()
+        snapshot(kind=kind, record_id=record_id, clinic_id=clinic_id, actor_role=user.role.name, actor_staff_id=staff.id)
+        if kind == 'payroll':
+            from app.modules.chat.services.chat_management_service import require_eligible_staff
+            require_eligible_staff(clinic_id,user.id)
+        count = lifecycle.invalidate(kind=kind, clinic_id=clinic_id, record_id=record_id, state='revoked', reason='financial_copy_void')
+        create_audit_log(action=AuditAction.STATUS_CHANGE,entity_type='PrintedDocument',entity_id=record_id,user_id=user.id,clinic_id=clinic_id,
+            description='Authorized financial document copies revoked',new_value={'kind':kind,'revoked_count':count,'reason_code':'financial_copy_void'})
+        db.session.commit()
+        return jsonify({'data':{'revoked_count':count,'source_record_changed':False}})
+    except PrintDenied:
+        db.session.rollback()
+        abort(404)
+    except Exception:
+        db.session.rollback()
+        raise

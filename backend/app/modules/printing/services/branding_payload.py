@@ -125,6 +125,11 @@ def render_authorized(doc, renderer, *, owning_clinic_id, lab_rows=None, correct
     branding = prepare_branding(doc, owning_clinic_id=owning_clinic_id)
     from . import verification
     verify = verification.enabled()
+    from . import lifecycle
+    if lifecycle.enabled():
+        if branding is None:
+            raise PrintDenied('Verification branding unavailable')
+        lifecycle.lock_source(doc)
     if branding is None:
         return renderer(doc), {}
     if lab_rows is not None:
