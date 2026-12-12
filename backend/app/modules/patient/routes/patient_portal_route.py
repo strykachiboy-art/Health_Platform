@@ -357,3 +357,29 @@ def c8_appointment_workspace():
                                    filters=parse_filters(request.args)))
     except (DomainError, SchemaError) as exc:
         return _failure(exc)
+
+
+@patient_portal_bp.get('/documents/<kind>/<int:record_id>/history')
+@role_required(Role.PATIENT)
+def patient_document_history(kind,record_id):
+    from app.modules.printing.services.document_closure import patient_history
+    from app.modules.printing.services.print_policy import PrintDenied
+    import re
+    try:
+        if set(request.args)-{'page'} or len(request.args.getlist('page'))>1 or request.headers.get('Idempotency-Key') is not None:
+            raise PrintDenied('Document history unavailable')
+        raw=request.args.get('page','1')
+        if not re.fullmatch(r'[1-9][0-9]{0,3}',raw):raise PrintDenied('Invalid page')
+        user,patient,clinic_id=_patient_context()
+        data=patient_history(kind,record_id,clinic_id,patient.id,user.id,int(raw))
+        from app.core.audit.services.audit_service import create_audit_log
+        from app.core.enums.audit_enums import AuditAction
+        create_audit_log(action=AuditAction.VIEW,entity_type='PrintedDocument',entity_id=record_id,clinic_id=clinic_id,user_id=user.id,patient_id=patient.id,description='Patient document issuance history viewed',new_value={'kind':kind,'returned_count':len(data['items'])})
+        db.session.commit()
+        return _response(data)
+    except PrintDenied:
+        db.session.rollback();return _failure(NotFoundError('Document history unavailable'))
+    except DomainError as exc:
+        db.session.rollback();return _failure(exc)
+    except Exception:
+        db.session.rollback();raise

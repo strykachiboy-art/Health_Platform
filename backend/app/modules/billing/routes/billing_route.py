@@ -697,3 +697,25 @@ def b3_billing_invoices():
 def b3_billing_payments(invoice_id):
     from app.core.utils import administrative_selection as b3_selection
     return b3_selection.payments(_current_clinic_id(), invoice_id)
+
+
+@billing_bp.post('/invoices/<int:invoice_id>/void-unpaid')
+@role_required(Role.ADMIN)
+def void_unpaid_invoice_route(invoice_id):
+    from app.modules.printing.services.document_closure import void_unpaid
+    from app.modules.printing.services.print_policy import PrintDenied
+    from flask import abort
+    try:
+        if request.query_string or request.headers.get('Idempotency-Key') is not None or request.content_length is None or request.content_length>256 or not request.is_json or request.get_json(silent=True)!={'reason_code':'unpaid_invoice_void'}:
+            raise PrintDenied('Invoice void unavailable')
+        user=_current_user();clinic_id=_current_clinic_id()
+        data=void_unpaid(clinic_id,invoice_id,user.id)
+        db.session.commit()
+        response=jsonify({'success':True,'data':data});response.headers['Cache-Control']='private, no-store'
+        return response
+    except PrintDenied:
+        db.session.rollback();abort(404)
+    except DomainError as exc:
+        db.session.rollback();return _domain_error_response(exc)
+    except Exception:
+        db.session.rollback();raise

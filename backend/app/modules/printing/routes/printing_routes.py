@@ -231,3 +231,21 @@ def document_history(kind, record_id):
         db.session.rollback();abort(404)
     except Exception:
         db.session.rollback();raise
+
+
+@printing_bp.get('/thermal/<int:paper>/payment/<int:payment_id>/verified-pair')
+@role_required(Role.ADMIN, Role.ACCOUNTANT)
+def verified_thermal_pair(paper,payment_id):
+    from app.core.exceptions import DomainError
+    from app.modules.printing.services.document_closure import thermal_pair
+    try:
+        if not current_app.config.get('RAD6_PRINTING_ENABLED',False) or request.query_string or request.headers.get('Idempotency-Key') is not None:
+            raise PrintDenied('Thermal proof unavailable')
+        user,staff,clinic_id=_actor()
+        data=thermal_pair(clinic_id,payment_id,paper,user.role.name,staff.id,user.id)
+        db.session.commit()
+        return jsonify({'data':data})
+    except (PrintDenied,DomainError):
+        db.session.rollback();abort(404)
+    except Exception:
+        db.session.rollback();raise

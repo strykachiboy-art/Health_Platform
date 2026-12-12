@@ -262,7 +262,6 @@ class Layout:
             if self.verification:
                 top=self.paragraph('Generated: '+self.b.issued_at,L,top,fw,7,False,self.gray,'footer',9)
                 top=self.paragraph('Verification: '+self.b.verification_url.rsplit('/',1)[1],L,top,fw,7,False,self.gray,'footer',9)
-                top=self.paragraph('Powered by Stryka-Max',L,top,fw,8,True,self.gray,'footer',10)
                 self.qr(self.b.verification_url)
             self.text(f'Page {index+1} of {len(self.pages)}',L,H-34,8,False,self.gray,'footer','right',WIDTH)
             if top>H-42:raise PrintDenied('Presentation footer overflow')
@@ -288,7 +287,7 @@ def make_plan(doc,branding):
         if doc.kind!='released_lab_result' or canonical_lab_text(branding.lab_rows,branding.correction)!=vals.get('Report Text'):raise PrintDenied('Structured laboratory source mismatch')
     if (branding.verification_url is None) != (branding.issued_at is None):raise PrintDenied('Incomplete verification metadata')
     if branding.verification_url is not None and (not re.fullmatch(r'https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?/api/v1/printing/verify/[0-9a-f]{32}',branding.verification_url) or not isinstance(branding.issued_at,str) or len(branding.issued_at)>100 or any(ord(c)<32 for c in branding.issued_at)):raise PrintDenied('Invalid verification metadata')
-    text='\n'.join([branding.issued_at or '', branding.verification_url or '', 'Generated: Verification: Powered by Stryka-Max', *branding.lines,doc.title,doc.watermark,DISCLAIMER,doc.source_digest,branding.branding_sha256,*[s for pair in doc.fields for s in pair],*[display_lab_value(v) for row in (branding.lab_rows or ()) for v in row], 'Laboratory Results Clinic reference Record reference Source version CONTROLLED DOCUMENT COPY SOURCE SHA-256 BRANDING SHA-256 Description Quantity Unit price Subtotal Test LOINC Recorded at Result Unit Reference range Flag Page of 0123456789 No itemized charges recorded Ordered Tests Specimen Priority Balance Due , |'])
+    text='\n'.join([branding.issued_at or '', branding.verification_url or '', 'Generated: Verification:', *branding.lines,doc.title,doc.watermark,DISCLAIMER,doc.source_digest,branding.branding_sha256,*[s for pair in doc.fields for s in pair],*[display_lab_value(v) for row in (branding.lab_rows or ()) for v in row], 'Laboratory Results Clinic reference Record reference Source version CONTROLLED DOCUMENT COPY SOURCE SHA-256 BRANDING SHA-256 Description Quantity Unit price Subtotal Test LOINC Recorded at Result Unit Reference range Flag Page of 0123456789 No itemized charges recorded Ordered Tests Specimen Priority Balance Due , |'])
     faces=faces_for(text);p=Layout(doc,branding,faces)
     pairs=[(k,v) for k,v in doc.fields if k not in ('Invoice Items','Outstanding Balance','Report Text','Ordered Tests')]
     if p.enriched:

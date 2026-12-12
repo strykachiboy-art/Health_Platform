@@ -10,6 +10,22 @@ from .print_policy import PrintDenied
 from .hospital_grade import stamp
 
 
+def _tenant_lines(clinic_id):
+    from app.modules.clinic.models.clinic_model import Clinic
+    from app.modules.clinic.models.organization_model import HospitalOrganization
+    from app.core.enums.clinic_enums import ClinicStatus
+    identity = db.session.execute(select(HospitalOrganization.name, Clinic.name).select_from(HospitalOrganization).join(
+        Clinic, Clinic.organization_id == HospitalOrganization.id).where(
+        Clinic.id == clinic_id, Clinic.status == ClinicStatus.ACTIVE)).one_or_none()
+    if identity is None:
+        raise PrintDenied('Thermal identity unavailable')
+    # Keep legacy ESC/POS ASCII boundary; never emit control bytes or guess an identity.
+    if any(not isinstance(v,str) or not v.strip() or len(v)>255 or
+           any(not 32<=ord(c)<=126 for c in v) for v in identity):
+        raise PrintDenied('Unsupported thermal identity')
+    return [identity[0], 'Clinic: '+identity[1]]
+
+
 def render_payment(*, payment_id, clinic_id, paper):
     if not current_app.testing or current_app.config.get('PRINT_THERMAL_STAGED_ENABLED') is not True or type(paper) is not int or paper not in (58,80):
         raise PrintDenied('Thermal copy unavailable')
@@ -22,7 +38,7 @@ def render_payment(*, payment_id, clinic_id, paper):
         raise PrintDenied('Thermal copy unavailable')
     from app.core.billing_money import display_amount
     amount = display_amount(payment.currency, payment.amount)
-    lines=['STRYKA-MAX', 'PAYMENT RECORD COPY', 'NOT A BANK SETTLEMENT CERTIFICATE', f'Clinic reference: {clinic_id}', f'Invoice: {invoice.invoice_number}', f'Payment reference: {payment.id}', 'Payment status: successful', f'Paid amount: {payment.currency} {amount}', 'Recorded paid at: '+stamp(payment.paid_at), 'Powered by Stryka-Max']
+    lines=[*_tenant_lines(clinic_id), 'PAYMENT RECORD COPY', 'NOT A BANK SETTLEMENT CERTIFICATE', f'Clinic reference: {clinic_id}', f'Invoice: {invoice.invoice_number}', f'Payment reference: {payment.id}', 'Payment status: successful', f'Paid amount: {payment.currency} {amount}', 'Recorded paid at: '+stamp(payment.paid_at)]
     width = 32 if paper==58 else 48
     result=[]
     for line in lines:
