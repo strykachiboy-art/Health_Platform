@@ -5,6 +5,8 @@ import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:clinic_system_pro/features/lab/data/lab_release_remote_data_source.dart';
 import 'package:clinic_system_pro/features/printing/data/clinic_print_service.dart';
 import 'package:clinic_system_pro/features/printing/presentation/clinic_print_action.dart';
+import 'package:clinic_system_pro/features/printing/data/print_tools_remote.dart';
+import 'package:clinic_system_pro/features/printing/presentation/document_history_screen.dart';
 
 /// Standalone staged workspace; router and notification integration belong to Run B.
 class LabReleaseWorkspaceScreen extends StatefulWidget {
@@ -632,6 +634,12 @@ class _LabReleaseWorkspaceScreenState extends State<LabReleaseWorkspaceScreen> {
       ],
       if (_detail case final detail?) ...[
         _report(detail),
+        if (clinicPrintStaged)
+          DocumentHistoryButton(
+            source: PrintToolsRemote(api: widget.source.apiClient,
+              guard: widget.source.guard, loadSession: widget.source.loadSession),
+            kind: 'released_lab_result', recordId: detail.orderId, patient: true, enabled: !_busy,
+          ),
         if (clinicPrintStaged)
           ClinicPrintAction(
             api: widget.source.apiClient,

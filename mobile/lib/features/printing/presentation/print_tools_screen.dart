@@ -81,7 +81,7 @@ class _PrintToolsScreenState extends State<PrintToolsScreen> {
     }
   }
 
-  Future<void> _run({required bool thermal}) async {
+  Future<void> _run({required bool thermal, bool paired = false}) async {
     if (_busy || !widget.source.staging || (thermal && !_thermal)) {
       return;
     }
@@ -98,9 +98,9 @@ class _PrintToolsScreenState extends State<PrintToolsScreen> {
         final approved = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('Validate payment stream?'),
+            title: Text(paired ? 'Issue and validate paired payment copy?' : 'Validate payment stream?'),
             content: Text(
-              'One online request for payment #$id, $_paper mm. No printing or dispatch.',
+              'One online request for payment #$id, $_paper mm. ${paired ? 'Creates a server-audited PDF and QR stream. ' : ''}No printing or dispatch.',
             ),
             actions: [
               TextButton(
@@ -115,6 +115,14 @@ class _PrintToolsScreenState extends State<PrintToolsScreen> {
           ),
         );
         if (approved != true || !active()) {
+          return;
+        }
+        if (paired) {
+          final receipt = await widget.source.thermalPair(id,_paper,active);
+          if (active()) {
+            setState(() => _message =
+            'Validated ${receipt.paper} mm paired PDF (${receipt.pdfLength} bytes) and QR raster stream (${receipt.streamLength} bytes).\nPDF SHA-256: ${receipt.pdfSha256}\nStream SHA-256: ${receipt.streamSha256}\nStructural and hash checks only. No physical scan or print job.');
+          }
           return;
         }
         final receipt = await widget.source.thermal(id, _paper, active);
@@ -134,11 +142,11 @@ class _PrintToolsScreenState extends State<PrintToolsScreen> {
         if (active()) {
           setState(
             () => _message =
-                'Historical issuance found. ${receipt.hashMatch == null
+                '${receipt.label}. ${receipt.hashMatch == null
                     ? 'Exact PDF hash not checked.'
                     : receipt.hashMatch!
                     ? 'Submitted PDF hash matches.'
-                    : 'Submitted PDF hash does not match.'}\n${HistoricalVerification.notice}',
+                    : 'Submitted PDF hash does not match.'}\n${receipt.statusNotice}',
           );
         }
       }
@@ -167,7 +175,7 @@ class _PrintToolsScreenState extends State<PrintToolsScreen> {
         : ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              const Text(HistoricalVerification.notice),
+              const Text('Verification status and file hash are separate. A matching hash does not override revocation, expiry or clinical and payment restrictions.'),
               TextField(
                 controller: _token,
                 enabled: !_busy,
@@ -227,6 +235,10 @@ class _PrintToolsScreenState extends State<PrintToolsScreen> {
                       ? null
                       : () => unawaited(_run(thermal: true)),
                   child: const Text('Validate thermal stream'),
+                ),
+                OutlinedButton(
+                  onPressed: _busy ? null : () => unawaited(_run(thermal: true, paired: true)),
+                  child: const Text('Issue and validate QR-linked PDF and thermal pair'),
                 ),
               ],
               if (_busy) const LinearProgressIndicator(),

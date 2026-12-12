@@ -673,8 +673,18 @@ class ApiClient {
     final isThermal = RegExp(
       r'^/api/v1/printing/thermal/(58|80)/payment/[1-9][0-9]{0,9}\.escpos$',
     ).hasMatch(path);
+    final isDocumentHistory = RegExp(
+      r'^/api/v1/(?:printing/documents/(?:invoice|payroll|appointment|lab_order|prescription_record|payment_record)|patient-portal/documents/(?:appointment|invoice|prescription_record|released_lab_result))/[1-9][0-9]{0,9}/history$',
+    ).hasMatch(path);
+    final isDocumentPair = RegExp(
+      r'^/api/v1/printing/thermal/(58|80)/payment/[1-9][0-9]{0,9}/verified-pair$',
+    ).hasMatch(path);
+    final isDocumentMutation = RegExp(
+      r'^/api/v1/(?:printing/documents/(?:invoice|payroll|payment_record)/[1-9][0-9]{0,9}/revoke-copies|billing/invoices/[1-9][0-9]{0,9}/void-unpaid)$',
+    ).hasMatch(path);
     final validQuery =
         !request.url.hasQuery ||
+        (isDocumentHistory && RegExp(r'^page=(?:[1-9][0-9]{0,2}|1000)$').hasMatch(request.url.query)) ||
         (path == '/api/v1/clinics/branding/organizations' &&
             RegExp(r'^after=[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$')
                 .hasMatch(request.url.query));
@@ -688,13 +698,14 @@ class ApiClient {
             !isDirectory &&
             !isCapabilities &&
             !isVerify &&
-            !isThermal) ||
+            !isThermal && !isDocumentHistory && !isDocumentPair && !isDocumentMutation) ||
         request.followRedirects ||
         !const {'GET', 'PUT', 'DELETE', 'POST'}.contains(request.method) ||
-        ((isDirectory || isCapabilities || isThermal) &&
+        ((isDirectory || isCapabilities || isThermal || isDocumentHistory || isDocumentPair) &&
             request.method != 'GET') ||
         (isVerify && !const {'GET', 'POST'}.contains(request.method)) ||
-        (!isVerify && request.method == 'POST') ||
+        (isDocumentMutation && request.method != 'POST') ||
+        (!isVerify && !isDocumentMutation && request.method == 'POST') ||
         (image != path.endsWith('/logo')) ||
         (image && request.method != 'GET') ||
         (path.endsWith('/colors') && request.method != 'PUT') ||
@@ -717,6 +728,8 @@ class ApiClient {
         ? 2 * 1024 * 1024
         : isThermal
         ? 4096
+        : isDocumentPair
+        ? 4 * 1024 * 1024 + 32768
         : 32768;
     final http.StreamedResponse response;
     try {

@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'package:clinic_system_pro/features/printing/data/doc_verify_contract.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -140,7 +142,7 @@ void main() {
   for (final paper in [58, 80]) {
     test('validated $paper mm stream has correct reference and no dispatch', () async {
       final text =
-          'STRYKA-MAX\nPAYMENT RECORD COPY\nNOT A BANK SETTLEMENT\nCERTIFICATE\nClinic reference: 2\nInvoice: SYNTH\nPayment reference: 7\nPayment status: successful\nPaid amount: NGN 40.00\nPowered by Stryka-Max\n\n\n';
+          'Synthetic Tenant\nClinic: Main Clinic\nPAYMENT RECORD COPY\nNOT A BANK SETTLEMENT\nCERTIFICATE\nClinic reference: 2\nInvoice: SYNTH\nPayment reference: 7\nPayment status: successful\nPaid amount: NGN 40.00\nRecorded paid at: 12 Dec 2026\n\n\n';
       reply = (req) async {
         expect(
           req.url.path,
@@ -163,6 +165,118 @@ void main() {
       expect(calls.length, 1);
     });
   }
+  for (final state in documentNotices.keys) {
+    test('DOC VERIFY exact status $state independent of hash', () async {
+      reply = (_) async => json({...verified(false), 'status': state, 'notice': documentNotices[state]});
+      final result = await tools.verify(token,digest,active);
+      expect(result.status,state);
+      expect(result.statusNotice,documentNotices[state]);
+      expect(result.hashMatch,isFalse);
+      expect(calls.single.headers.containsKey('Authorization'),isFalse);
+    });
+  }
+  test('DOC VERIFY current status with altered notice denied', () async {
+    reply = (_) async => json({...verified(null),'status':'current_copy','notice':'Clinically valid'});
+    await expectLater(tools.verify(token,null,active),throwsFormatException);
+  });
+  Map<String,dynamic> historyData({bool patient=false}) => {
+    'kind':'invoice','record_id':7,'page':1,'has_next':false,
+    'items':[{'source_version':0,'issued_at':'2026-12-12T10:49:02.073454+00:00',
+      'status':'revoked','expires_at':null,'terminal_at':'2026-12-12T11:00:00+00:00',
+      if (!patient) 'pdf_sha256':digest}],
+  };
+  test('DOC VERIFY staff issuance history exact scope and UTC', () async {
+    reply = (req) async {
+      expect(req.url.path,'/api/v1/printing/documents/invoice/7/history');
+      expect(req.url.queryParameters,{'page':'1'});
+      expect(req.headers['Authorization'],'Bearer token');
+      return json(historyData());
+    };
+    final page = await tools.history('invoice',7,1,active,patient:false);
+    expect(page.items.single.status,'revoked');
+    expect(readableDocumentUtc(page.items.single.issuedAt),'12 Dec 2026, 10:49:02 AM UTC');
+    expect(calls.length,1);
+  });
+  test('DOC VERIFY patient-owned path and no staff digest', () async {
+    current = actor('patient');
+    reply = (req) async {
+      expect(req.url.path,'/api/v1/patient-portal/documents/invoice/7/history');
+      expect(req.url.queryParameters,{'page':'1'});
+      return http.Response(jsonEncode({'success':true,'data':historyData(patient:true)}),200,headers:headers);
+    };
+    expect((await tools.history('invoice',7,1,active,patient:true)).items.length,1);
+    await expectLater(tools.history('payroll',7,1,active,patient:true),throwsA(isA<BrandingUnavailable>()));
+    await expectLater(tools.history('invoice',7,1,active,patient:false),throwsA(isA<BrandingUnavailable>()));
+    expect(calls.length,1);
+  });
+  test('DOC VERIFY forged history record and stale session rejected', () async {
+    reply = (_) async => json({...historyData(),'record_id':9});
+    await expectLater(tools.history('invoice',7,1,active,patient:false),throwsFormatException);
+    final initial = current;
+    current = actor('admin',clinic:3);
+    await expectLater(tools.history('invoice',7,1,active,patient:false,expectedActor:initial),throwsA(isA<BrandingUnavailable>()));
+    expect(calls.length,1);
+  });
+  test('DOC VERIFY copy revocation does not change source record', () async {
+    reply = (req) async {
+      expect(req.method,'POST');
+      expect(req.url.path,'/api/v1/printing/documents/invoice/7/revoke-copies');
+      expect(jsonDecode(req.body),{'reason_code':'financial_copy_void'});
+      expect(req.headers.containsKey('Idempotency-Key'),isFalse);
+      return json({'revoked_count':2,'source_record_changed':false});
+    };
+    expect(await tools.revokeCopies('invoice',7,active),2);
+    expect(calls.length,1);
+  });
+  test('DOC VERIFY unpaid void separate admin only and exact receipt', () async {
+    current = actor('accountant');
+    await expectLater(tools.voidUnpaidInvoice(7,active),throwsA(isA<BrandingUnavailable>()));
+    expect(calls,isEmpty);
+    current = actor('admin');
+    reply = (req) async {
+      expect(req.url.path,'/api/v1/billing/invoices/7/void-unpaid');
+      expect(jsonDecode(req.body),{'reason_code':'unpaid_invoice_void'});
+      return http.Response(jsonEncode({'success':true,'data':{'status':'cancelled','revoked_count':1,'payment_reversed':false}}),200,headers:headers);
+    };
+    expect(await tools.voidUnpaidInvoice(7,active),1);
+    expect(calls.length,1);
+  });
+  test('DOC VERIFY mutation failure sends once and never retries', () async {
+    reply = (_) async => http.Response('unavailable',500);
+    await expectLater(tools.revokeCopies('invoice',7,active),throwsA(anything));
+    expect(calls.length,1);
+  });
+  for (final paper in [58,80]) {
+    test('DOC VERIFY actual backend paired proof $paper mm', () async {
+      current = actor('accountant',clinic:1);
+      final fixtures = jsonDecode(File('test/fixtures/doc_verify_thermal_proof.json').readAsStringSync()) as Map<String,dynamic>;
+      final pair = fixtures['$paper'] as Map<String,dynamic>;
+      reply = (req) async {
+        expect(req.url.path,'/api/v1/printing/thermal/$paper/payment/1/verified-pair');
+        expect(req.method,'GET');
+        return json(pair);
+      };
+      final result = await tools.thermalPair(1,paper,active);
+      expect(result.pdfSha256,pair['pdf_sha256']);
+      expect(result.streamSha256,pair['stream_sha256']);
+      expect(result.paper,paper);
+      expect(calls.length,1);
+    });
+  }
+  test('DOC VERIFY private transport denies forged document path or method', () async {
+    for (final entry in [
+      ('GET','api/v1/printing/documents/payroll/7/revoke-copies'),
+      ('POST','api/v1/printing/documents/invoice/7/history'),
+      ('GET','api/v1/patient-portal/documents/payroll/7/history'),
+      ('POST','api/v1/billing/invoices/7/refund'),
+      ('GET','api/v1/printing/thermal/40/payment/7/verified-pair'),
+    ]) {
+      final req = http.Request(entry.$1,api.config.endpoint(entry.$2))
+        ..followRedirects=false..headers['Authorization']='Bearer token';
+      await expectLater(api.sendPrivateBranding(req,image:false,active:active),throwsA(anything));
+    }
+    expect(calls,isEmpty);
+  });
   test('thermal role and invalid paper deny before HTTP', () async {
     current = actor('doctor');
     await expectLater(

@@ -7,7 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/dashboard/data/dashboard_remote_data_source.dart';
-import 'package:clinic_system_pro/features/printing/data/rad7_print_contract.dart';
+import '../data/print_tools_remote.dart';
+import 'document_history_screen.dart';
 
 /// Shared staff workspace. The staged device action never bypasses Flask.
 /// Ordinary release builds retain the hold unless explicitly opted in.
@@ -30,8 +31,8 @@ class Rad7PrintingScreen extends StatefulWidget {
 
 class _Rad7PrintingScreenState extends State<Rad7PrintingScreen> {
   final _recordId = TextEditingController();
-  List<Rad7PrintKind> _kinds = const <Rad7PrintKind>[];
-  Rad7PrintKind? _selected;
+  List<ClinicPrintSource> _kinds = const <ClinicPrintSource>[];
+  ClinicPrintSource? _selected;
   String? _notice;
   int _generation = 0;
 
@@ -63,7 +64,7 @@ class _Rad7PrintingScreenState extends State<Rad7PrintingScreen> {
     _recordId.clear();
     if (!mounted) return;
     setState(() {
-      _kinds = const <Rad7PrintKind>[];
+      _kinds = const <ClinicPrintSource>[];
       _selected = null;
       _notice = null;
     });
@@ -91,7 +92,9 @@ class _Rad7PrintingScreenState extends State<Rad7PrintingScreen> {
           actor.accessToken.isEmpty) {
         return;
       }
-      final kinds = Rad7PrintContract.permitted(actor.role);
+      final kinds = ClinicPrintSource.values.where((kind) =>
+          kind != ClinicPrintSource.releasedLab && kind != ClinicPrintSource.stagedRadiology &&
+          kind.allowsRole(actor.role)).toList(growable: false);
       setState(() {
         _kinds = kinds;
         _selected = kinds.isEmpty ? null : kinds.first;
@@ -131,7 +134,10 @@ class _Rad7PrintingScreenState extends State<Rad7PrintingScreen> {
                     ? Icons.radio_button_checked
                     : Icons.radio_button_unchecked,
               ),
-              onTap: () => setState(() => _selected = kind),
+              onTap: () => setState(() {
+                if (_selected != kind) _recordId.clear();
+                _selected = kind;
+              }),
             ),
           TextField(
             controller: _recordId,
@@ -148,18 +154,20 @@ class _Rad7PrintingScreenState extends State<Rad7PrintingScreen> {
               api: widget.dashboard.apiClient,
               loadSession: widget.dashboard.loadSession,
               guard: widget.guard,
-              source: switch (_selected!) {
-                Rad7PrintKind.invoice => ClinicPrintSource.invoice,
-                Rad7PrintKind.appointment => ClinicPrintSource.appointment,
-                Rad7PrintKind.labOrder => ClinicPrintSource.labOrder,
-                Rad7PrintKind.radiologyDraft => ClinicPrintSource.radiologyDraft,
-              },
+              source: _selected!,
               recordId: int.tryParse(_recordId.text) ?? 0,
             )
           else
             const FilledButton(
               onPressed: null,
               child: Text('Download / print (pending approval)'),
+            ),
+          if (_printingEnabled && _selected?.historyKind != null)
+            DocumentHistoryButton(
+              source: PrintToolsRemote(api: widget.dashboard.apiClient,
+                guard: widget.guard, loadSession: widget.dashboard.loadSession),
+              kind: _selected!.historyKind!, recordId: int.tryParse(_recordId.text) ?? 0,
+              patient: false,
             ),
           Text(_printingEnabled
             ? 'Staged test only. Server authorization and audit are required for every copy. No automatic print or offline replay.'

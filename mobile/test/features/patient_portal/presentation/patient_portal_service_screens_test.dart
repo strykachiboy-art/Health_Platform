@@ -114,6 +114,9 @@ void main() {
       160,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.text('Prescription #12'));
+    await tester.pumpAndSettle();
+    expect(find.text('Prescription #12').hitTestable(), findsOneWidget);
     await tester.tap(find.text('Prescription #12'));
     await tester.pumpAndSettle();
     expect(find.text('My prescription details'), findsOneWidget);

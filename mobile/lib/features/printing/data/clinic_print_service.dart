@@ -11,7 +11,7 @@ import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.
 
 import 'rad7_print_contract.dart';
 
-/// Seven canonical PDF paths; patient copies are not staff paths.
+/// Canonical PDF paths; patient copies are not staff paths.
 enum ClinicPrintSource {
   invoice,
   appointment,
@@ -19,7 +19,9 @@ enum ClinicPrintSource {
   radiologyDraft,
   releasedLab,
   stagedRadiology,
-  payroll;
+  payroll,
+  prescriptionRecord,
+  paymentRecord;
 
   String get label => switch (this) {
     invoice => Rad7PrintKind.invoice.label,
@@ -29,6 +31,8 @@ enum ClinicPrintSource {
     releasedLab => 'Released laboratory patient copy (unsigned)',
     stagedRadiology => 'Synthetic radiology patient copy (not diagnostic)',
     payroll => 'Payroll record copy (not payment evidence)',
+    prescriptionRecord => 'Unsigned prescription record (not authority to dispense)',
+    paymentRecord => 'Payment record copy (not bank settlement)',
   };
 
   bool allowsRole(String role) => switch (this) {
@@ -37,10 +41,17 @@ enum ClinicPrintSource {
     labOrder => Rad7PrintKind.labOrder.allowsRole(role),
     radiologyDraft => Rad7PrintKind.radiologyDraft.allowsRole(role),
     releasedLab || stagedRadiology => role.trim().toLowerCase() == 'patient',
-    payroll => const {
+    prescriptionRecord => role.trim().toLowerCase() == 'doctor',
+    payroll || paymentRecord => const {
       'admin',
       'accountant',
     }.contains(role.trim().toLowerCase()),
+  };
+
+  String? get historyKind => switch (this) {
+    invoice => 'invoice', appointment => 'appointment', labOrder => 'lab_order',
+    payroll => 'payroll', prescriptionRecord => 'prescription_record', paymentRecord => 'payment_record',
+    releasedLab => 'released_lab_result', radiologyDraft || stagedRadiology => null,
   };
 
   String path(int id) {
@@ -55,6 +66,8 @@ enum ClinicPrintSource {
       releasedLab => 'api/v1/lab/me/released-results/$id/pdf',
       stagedRadiology => 'api/v1/radiology/me/staged-reports/$id/pdf',
       payroll => 'api/v1/printing/payroll/$id.pdf',
+      prescriptionRecord => 'api/v1/printing/prescription_record/$id.pdf',
+      paymentRecord => 'api/v1/printing/payment_record/$id.pdf',
     };
   }
 
@@ -67,6 +80,8 @@ enum ClinicPrintSource {
       radiologyDraft => 'radiology_draft-$id.pdf',
       stagedRadiology => 'staged-radiology-copy.pdf',
       payroll => 'payroll-$id.pdf',
+      prescriptionRecord => 'prescription_record-$id.pdf',
+      paymentRecord => 'payment_record-$id.pdf',
       releasedLab => null,
     };
     final match = RegExp(

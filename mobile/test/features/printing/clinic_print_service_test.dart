@@ -66,6 +66,8 @@ Map<String, String> _headers(ClinicPrintSource kind, int id) => {
         ClinicPrintSource.releasedLab => 'released-lab-$id-v2.pdf',
         ClinicPrintSource.stagedRadiology => 'staged-radiology-copy.pdf',
         ClinicPrintSource.payroll => 'payroll-$id.pdf',
+        ClinicPrintSource.prescriptionRecord => 'prescription_record-$id.pdf',
+        ClinicPrintSource.paymentRecord => 'payment_record-$id.pdf',
       }}"',
   if (kind == ClinicPrintSource.stagedRadiology)
     'x-radiology-scope': 'synthetic-nondiagnostic-only'
@@ -131,9 +133,10 @@ void main() {
     test('authorized server bytes only ${source.name}', () async {
       kind = source;
       actor = _actor(switch (source) {
-        ClinicPrintSource.invoice || ClinicPrintSource.payroll => 'accountant',
+        ClinicPrintSource.invoice || ClinicPrintSource.payroll || ClinicPrintSource.paymentRecord => 'accountant',
         ClinicPrintSource.labOrder => 'lab_technician',
         ClinicPrintSource.appointment ||
+        ClinicPrintSource.prescriptionRecord ||
         ClinicPrintSource.radiologyDraft => 'doctor',
         _ => 'patient',
       });

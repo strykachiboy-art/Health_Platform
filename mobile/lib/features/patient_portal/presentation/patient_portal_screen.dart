@@ -10,6 +10,8 @@ import 'package:clinic_system_pro/features/patient_portal/data/patient_portal_re
 import 'patient_portal_service_screens.dart';
 import 'patient_identity_panel.dart';
 import '../data/live01_booking_policy.dart';
+import 'package:clinic_system_pro/features/printing/data/print_tools_remote.dart';
+import 'package:clinic_system_pro/features/printing/presentation/document_history_screen.dart';
 
 /// Patient-specific, owned-data portal. Server authorization is authoritative.
 /// Neither queued mutations nor arbitrary patient IDs are supported here.
@@ -330,8 +332,14 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
   Widget _group(
     String title,
     List<Map<String, dynamic>> rows,
-    Widget Function(Map<String, dynamic>) tile,
+    Widget Function(Map<String, dynamic>) tile, {String? historyKind}
   ) {
+    final source = widget.source;
+    final dashboard = source is BackendPatientPortalDataSource ? source.dashboard : null;
+    final guard = dashboard?.sessionNavigationGuard;
+    final tools = dashboard != null && guard != null
+        ? PrintToolsRemote(api: dashboard.apiClient, guard: guard, loadSession: dashboard.loadSession)
+        : null;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -342,7 +350,12 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             const SizedBox(height: 8),
             if (rows.isEmpty)
               const Text('No records returned for this patient.'),
-            for (final item in rows) tile(item),
+            for (final item in rows) ...[
+              tile(item),
+              if (tools != null && tools.staging && historyKind != null && item['id'] is int && (item['id'] as int) > 0)
+                DocumentHistoryButton(source: tools, kind: historyKind,
+                  recordId: item['id'] as int, patient: true, enabled: !_saving),
+            ],
           ],
         ),
       ),
@@ -440,6 +453,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                           )
                         : null,
                   ),
+                  historyKind: 'appointment',
                 ),
                 Card(
                   child: Padding(
@@ -586,6 +600,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                       'Status: ${_display(item['status'])} · Issued: ${_display(item['issued_at'])}',
                     ),
                   ),
+                  historyKind: 'prescription_record',
                 ),
                 _group(
                   'My invoices',
@@ -619,6 +634,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                     ),
                     isThreeLine: true,
                   ),
+                  historyKind: 'invoice',
                 ),
                 const Text(
                   'Invoice details, test-only payment checkout and approved care messages are available where authorized by your clinic. Clinical record release is separate.',
