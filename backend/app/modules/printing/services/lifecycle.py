@@ -13,7 +13,7 @@ from sqlalchemy import select
 from app.extensions import db
 from .print_policy import PrintDenied
 
-KINDS = frozenset({'invoice', 'payroll', 'appointment', 'lab_order', 'released_lab_result'})
+KINDS = frozenset({'invoice', 'payroll', 'appointment', 'lab_order', 'released_lab_result', 'prescription_record', 'payment_record'})
 NOTICES = {
     'current_copy': 'Issuance verified. No recorded revocation or expiry. Not proof of payment, signature, clinical validity, or access permission.',
     'revoked': 'REVOKED / VOIDED — This document copy was voided or re-issued by the clinic. Do not accept as valid.',
@@ -75,6 +75,9 @@ def source_state(kind, clinic, record, version, expected_digest=None):
     from .source_adapters import snapshot
     if kind not in KINDS:
         return 'historical_issuance_only', None, None
+    if kind in ('prescription_record', 'payment_record'):
+        from .document_extension import state
+        return state(kind, clinic, record, version, expected_digest)
     expiry = None
     revision = None
     if kind == 'invoice':
@@ -158,7 +161,7 @@ def classify(terminal, fingerprint, live_state, live_fingerprint, expires_at, no
         return 'revoked'
     if terminal == 'superseded' or live_state == 'superseded':
         return 'superseded'
-    if expires_at is not None and utc(now) >= utc(expires_at):
+    if live_state == 'expired' or (expires_at is not None and utc(now) >= utc(expires_at)):
         return 'expired'
     if live_state != 'current_copy':
         return 'verification_unavailable'

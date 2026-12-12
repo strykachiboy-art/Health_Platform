@@ -63,7 +63,7 @@ def secure_headers(resp):
 def print_document(kind: str,record_id:int):
     if not current_app.config.get('RAD6_PRINTING_ENABLED',False):
         abort(404)
-    if (kind not in supported_kinds() or record_id<=0 or request.query_string
+    if ((kind not in supported_kinds() and kind not in ('prescription_record','payment_record')) or record_id<=0 or request.query_string
             or request.headers.get('Idempotency-Key') is not None):
         abort(404)
     try:
@@ -71,7 +71,12 @@ def print_document(kind: str,record_id:int):
         role=user.role.name
         doc=snapshot(kind=kind,record_id=record_id,clinic_id=clinic_id,
                      actor_role=role,actor_staff_id=staff.id)
-        if kind == 'payroll':
+        if kind in ('prescription_record','payment_record'):
+            from app.modules.printing.services.professional_layout import render_professional
+            from app.modules.chat.services.chat_management_service import require_eligible_staff
+            require_eligible_staff(clinic_id,user.id)
+            data, branding_audit = render_authorized(doc, render_professional, owning_clinic_id=clinic_id)
+        elif kind == 'payroll':
             from app.modules.printing.services.branding_payload import prepare_branding
             from app.modules.chat.services.chat_management_service import require_eligible_staff
             require_eligible_staff(clinic_id,user.id)
@@ -180,14 +185,14 @@ def revoke_financial_copies(kind, record_id):
     # Copy revocation only; never void an invoice, reverse a payment, or
     # change a payroll record. Source-specific business authority is retained.
     try:
-        if not lifecycle.enabled() or not current_app.config.get('RAD6_PRINTING_ENABLED', False) or kind not in ('invoice','payroll') or request.query_string or request.headers.get('Idempotency-Key') is not None or record_id <= 0:
+        if not lifecycle.enabled() or not current_app.config.get('RAD6_PRINTING_ENABLED', False) or kind not in ('invoice','payroll','payment_record') or request.query_string or request.headers.get('Idempotency-Key') is not None or record_id <= 0:
             raise PrintDenied('Copy revocation unavailable')
         body = request.get_json(silent=True) if request.is_json and request.content_length is not None and request.content_length <= 256 else None
         if body != {'reason_code':'financial_copy_void'}:
             raise PrintDenied('Copy revocation unavailable')
         user, staff, clinic_id = _actor()
         snapshot(kind=kind, record_id=record_id, clinic_id=clinic_id, actor_role=user.role.name, actor_staff_id=staff.id)
-        if kind == 'payroll':
+        if kind in ('payroll','payment_record'):
             from app.modules.chat.services.chat_management_service import require_eligible_staff
             require_eligible_staff(clinic_id,user.id)
         count = lifecycle.invalidate(kind=kind, clinic_id=clinic_id, record_id=record_id, state='revoked', reason='financial_copy_void')
@@ -201,3 +206,28 @@ def revoke_financial_copies(kind, record_id):
     except Exception:
         db.session.rollback()
         raise
+
+
+@printing_bp.get('/documents/<kind>/<int:record_id>/history')
+@role_required(*PRINT_ROLES)
+def document_history(kind, record_id):
+    from app.core.exceptions import DomainError
+    from app.modules.printing.services.document_extension import history, require_enabled
+    from app.modules.chat.services.chat_management_service import require_eligible_staff
+    import re
+    try:
+        require_enabled()
+        if not current_app.config.get('RAD6_PRINTING_ENABLED', False) or record_id<=0 or set(request.args)-{'page'} or len(request.args.getlist('page'))>1 or request.headers.get('Idempotency-Key') is not None:
+            raise PrintDenied('Document history unavailable')
+        page=request.args.get('page','1')
+        if not re.fullmatch(r'[1-9][0-9]{0,3}',page):raise PrintDenied('Invalid page')
+        user,staff,clinic_id=_actor()
+        require_eligible_staff(clinic_id,user.id)
+        data=history(kind,record_id,clinic_id,user.role.name,staff.id,int(page))
+        create_audit_log(action=AuditAction.VIEW,entity_type='PrintedDocument',entity_id=record_id,user_id=user.id,clinic_id=clinic_id,description='Authorized document issuance history viewed',new_value={'kind':kind,'page':int(page),'returned_count':len(data['items'])})
+        db.session.commit()
+        return jsonify({'data':data})
+    except (PrintDenied,DomainError):
+        db.session.rollback();abort(404)
+    except Exception:
+        db.session.rollback();raise

@@ -32,6 +32,9 @@ def _text(value):
 
 def snapshot(*, kind: str, record_id: int, clinic_id: int,
              actor_role: str, actor_staff_id: int):
+    if kind in ('prescription_record','payment_record'):
+        from .document_extension import snapshot as extension_snapshot
+        return extension_snapshot(kind, record_id, clinic_id, actor_role, actor_staff_id)
     if kind=='payroll':
         from flask import current_app
         from app.modules.staff.models.staff_model import PayrollRecord, Staff

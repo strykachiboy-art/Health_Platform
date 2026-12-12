@@ -11,6 +11,8 @@ from hashlib import sha256
 from typing import Mapping
 
 _ALLOWED = {
+    'prescription_record': frozenset(('DOCTOR',)),
+    'payment_record': frozenset(('ADMIN','ACCOUNTANT')),
     "payroll": frozenset(("ADMIN", "ACCOUNTANT")),
     'invoice': frozenset(('ADMIN', 'ACCOUNTANT')),
     'appointment': frozenset(('ADMIN', 'RECEPTIONIST', 'DOCTOR')),
@@ -20,6 +22,8 @@ _ALLOWED = {
     'radiology_draft': frozenset(('DOCTOR',)),
 }
 _WATERMARK = {
+    'prescription_record': 'UNSIGNED MEDICATION RECORD COPY - NOT AUTHORITY TO DISPENSE',
+    'payment_record': 'PAYMENT RECORD COPY - NOT A BANK SETTLEMENT CERTIFICATE',
     "payroll": "PAYROLL RECORD COPY - NOT PROOF OF PAYMENT",
     'invoice': 'BILLING DOCUMENT COPY - NOT A PAYMENT RECEIPT',
     'appointment': 'APPOINTMENT INFORMATION - NOT PROOF OF ATTENDANCE',
@@ -29,6 +33,8 @@ _WATERMARK = {
     'staged_radiology_copy': 'SYNTHETIC TEST COPY - NOT FOR DIAGNOSIS OR CHART RELEASE',
 }
 _FIELDS = {
+    'prescription_record': ('patient_id','patient_name','prescribed_by','status','issued_at','expires_at','report_text'),
+    'payment_record': ('invoice_number','payment_reference','currency','amount','payment_status','recorded_paid_at','payment_method'),
     "payroll": ("staff_id", "pay_period_start", "pay_period_end", "currency", "base_salary", "bonuses", "deductions", "net_pay", "payment_status"),
     'invoice': ('invoice_number', 'patient_id', 'status', 'currency', 'total_amount', 'amount_paid'),
     'appointment': ('patient_id', 'assigned_staff_id', 'status', 'scheduled_start', 'scheduled_end'),
@@ -38,6 +44,8 @@ _FIELDS = {
     'radiology_draft': ('imaging_order_id', 'accession_number', 'report_revision', 'report_text'),
 }
 _ENRICHED = {
+    'prescription_record': (),
+    'payment_record': (),
     "payroll": (),
     'invoice': ('patient_name', 'created_date'),
     'appointment': ('patient_name', 'assigned_staff_name'),
@@ -66,7 +74,7 @@ def ordered_test_rows(raw):
     return rows
 
 
-_MAX_TEXT = {'invoice': 300, 'appointment': 300, 'lab_order': 300, 'radiology_draft': 12000, 'released_lab_result': 12000, 'staged_radiology_copy': 12000}
+_MAX_TEXT = {'prescription_record': 12000, 'payment_record': 300, 'invoice': 300, 'appointment': 300, 'lab_order': 300, 'radiology_draft': 12000, 'released_lab_result': 12000, 'staged_radiology_copy': 12000}
 
 class PrintDenied(ValueError):
     """Deliberately generic authorization/validation denial, safe for 404 response."""
@@ -114,7 +122,7 @@ def authorize(*, kind: str, actor_clinic_id: int, record_clinic_id: int,
         raise PrintDenied('Print unavailable')
     if actor_role not in _ALLOWED[kind]:
         raise PrintDenied('Print unavailable')
-    if kind in ('radiology_draft',) or (kind == 'appointment' and actor_role == 'DOCTOR'):
+    if kind in ('radiology_draft', 'prescription_record') or (kind == 'appointment' and actor_role == 'DOCTOR'):
         if (_positive(actor_staff_id) != _positive(owner_staff_id)):
             raise PrintDenied('Print unavailable')
 
@@ -195,4 +203,4 @@ def build_document(*, kind: str, clinic_id: int, record_id: int,
 
 def supported_kinds() -> tuple[str, ...]:
     # Patient-only print contract is not exposed via the generic staff endpoint.
-    return tuple(sorted(k for k in _ALLOWED if k not in ('released_lab_result','staged_radiology_copy')))
+    return tuple(sorted(k for k in _ALLOWED if k not in ('released_lab_result','staged_radiology_copy','prescription_record','payment_record')))

@@ -2061,6 +2061,8 @@ def cancel_prescription(
     prescription.status = (
         PrescriptionStatus.CANCELLED
     )
+    from app.modules.printing.services.lifecycle import invalidate
+    invalidate(kind='prescription_record', clinic_id=clinic_id, record_id=prescription.id, state='revoked', reason='source_cancelled')
 
     if reason:
         existing_notes = (
