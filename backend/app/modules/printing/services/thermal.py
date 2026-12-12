@@ -7,7 +7,7 @@ from flask import current_app
 from app.extensions import db
 from app.core.enums.billing_enums import PaymentStatus
 from .print_policy import PrintDenied
-from .hospital_grade import stamp
+from .display_time import readable, zone_for
 
 
 def _tenant_lines(clinic_id):
@@ -38,7 +38,7 @@ def render_payment(*, payment_id, clinic_id, paper):
         raise PrintDenied('Thermal copy unavailable')
     from app.core.billing_money import display_amount
     amount = display_amount(payment.currency, payment.amount)
-    lines=[*_tenant_lines(clinic_id), 'PAYMENT RECORD COPY', 'NOT A BANK SETTLEMENT CERTIFICATE', f'Clinic reference: {clinic_id}', f'Invoice: {invoice.invoice_number}', f'Payment reference: {payment.id}', 'Payment status: successful', f'Paid amount: {payment.currency} {amount}', 'Recorded paid at: '+stamp(payment.paid_at)]
+    lines=[*_tenant_lines(clinic_id), 'PAYMENT RECORD COPY', 'NOT A BANK SETTLEMENT CERTIFICATE', f'Clinic reference: {clinic_id}', f'Invoice: {invoice.invoice_number}', f'Payment reference: {payment.id}', 'Payment status: successful', f'Paid amount: {payment.currency} {amount}', 'Recorded paid at: '+readable(payment.paid_at,zone_for(clinic_id),known_utc=True)]
     width = 32 if paper==58 else 48
     result=[]
     for line in lines:

@@ -173,6 +173,16 @@ def classify(terminal, fingerprint, live_state, live_fingerprint, expires_at, no
 
 
 def status(issuance):
+    from . import radiology_status
+    if issuance.kind in radiology_status.KINDS:
+        # These documents remain non-diagnostic/historical even when source is live.
+        state=radiology_status.status(issuance)
+        row=db.session.get(PrintLifecycle,issuance.token_sha256,populate_existing=True)
+        if state=='revoked' or (row is not None and row.terminal_state=='revoked'):
+            return 'revoked'
+        if state=='superseded' or (row is not None and row.terminal_state=='superseded'):
+            return 'superseded'
+        return state
     if issuance.kind not in KINDS:
         return 'historical_issuance_only'
     # Read source before ledger to match writer lock order. Old rows never
@@ -196,7 +206,8 @@ def invalidate(*, kind, clinic_id, record_id, state, reason):
     """
     if not enabled():
         return 0
-    if kind not in KINDS or state not in ('revoked', 'superseded') or reason not in ('source_cancelled', 'source_rescheduled', 'report_withdrawn', 'financial_copy_void'):
+    from .radiology_status import KINDS as RAD_KINDS
+    if kind not in KINDS | RAD_KINDS or state not in ('revoked', 'superseded') or reason not in ('source_cancelled', 'source_rescheduled', 'report_withdrawn', 'financial_copy_void'):
         raise PrintDenied('Invalid lifecycle transition')
     from .verification import PrintIssuance
     rows = db.session.execute(select(PrintIssuance).where(PrintIssuance.kind == kind, PrintIssuance.clinic_id == clinic_id, PrintIssuance.record_id == record_id).with_for_update()).scalars()

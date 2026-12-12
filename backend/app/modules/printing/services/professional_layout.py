@@ -282,6 +282,11 @@ def make_plan(doc,branding):
         if len(matches)!=1 or any(c in line for c in ('\n','\t')):raise PrintDenied('Invalid branding line')
         positions+=matches
     if positions[:2]!=[0,1] or positions!=sorted(set(positions)):raise PrintDenied('Invalid branding identity order')
+    from dataclasses import replace
+    from .display_time import field, readable, zone_for
+    zone=zone_for(doc.clinic_id)
+    if branding.issued_at is not None:
+        branding=replace(branding,issued_at=readable(branding.issued_at,zone,known_utc=True))
     vals=dict(doc.fields)
     if branding.lab_rows is not None:
         if doc.kind!='released_lab_result' or canonical_lab_text(branding.lab_rows,branding.correction)!=vals.get('Report Text'):raise PrintDenied('Structured laboratory source mismatch')
@@ -289,7 +294,7 @@ def make_plan(doc,branding):
     if branding.verification_url is not None and (not re.fullmatch(r'https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?/api/v1/printing/verify/[0-9a-f]{32}',branding.verification_url) or not isinstance(branding.issued_at,str) or len(branding.issued_at)>100 or any(ord(c)<32 for c in branding.issued_at)):raise PrintDenied('Invalid verification metadata')
     text='\n'.join([branding.issued_at or '', branding.verification_url or '', 'Generated: Verification:', *branding.lines,doc.title,doc.watermark,DISCLAIMER,doc.source_digest,branding.branding_sha256,*[s for pair in doc.fields for s in pair],*[display_lab_value(v) for row in (branding.lab_rows or ()) for v in row], 'Laboratory Results Clinic reference Record reference Source version CONTROLLED DOCUMENT COPY SOURCE SHA-256 BRANDING SHA-256 Description Quantity Unit price Subtotal Test LOINC Recorded at Result Unit Reference range Flag Page of 0123456789 No itemized charges recorded Ordered Tests Specimen Priority Balance Due , |'])
     faces=faces_for(text);p=Layout(doc,branding,faces)
-    pairs=[(k,v) for k,v in doc.fields if k not in ('Invoice Items','Outstanding Balance','Report Text','Ordered Tests')]
+    pairs=[(k,field(doc.kind,k,v,zone)) for k,v in doc.fields if k not in ('Invoice Items','Outstanding Balance','Report Text','Ordered Tests')]
     if p.enriched:
         pairs.sort(key=lambda pair: 0 if pair[0]=='Patient Name' else 1 if pair[0]=='Patient Id' else 2)
     p.grid(pairs+[('Clinic reference',str(doc.clinic_id)),('Record reference',str(doc.record_id)),('Source version',str(doc.source_version))])
@@ -309,10 +314,11 @@ def make_plan(doc,branding):
     if 'Report Text' in vals:
         p.section('Report Text')
         if doc.kind=='released_lab_result' and branding.lab_rows is not None:
-            if branding.correction is not None:p.block('Correction verified at: '+display_lab_value(branding.correction))
+            if branding.correction is not None:p.block('Correction verified at: '+readable(display_lab_value(branding.correction),zone,known_utc=True))
             rows=[]
             for i,(name,loinc,result,unit,bounds,flag,recorded) in enumerate(branding.lab_rows,1):
                 name,loinc,result,unit,bounds,flag,recorded=map(display_lab_value,(name,loinc,result,unit,bounds,flag,recorded))
+                recorded=readable(recorded,zone,known_utc=True)
                 rows.append((f'{i}. Test: {name}\nLOINC: {loinc}\nRecorded at: {recorded}',result,unit,bounds,flag))
             if rows:p.table(('Test / LOINC / Recorded at','Result','Unit','Reference range','Flag'),rows,(.33,.16,.13,.23,.15),alerts=(4,))
         else:p.block(vals['Report Text'])

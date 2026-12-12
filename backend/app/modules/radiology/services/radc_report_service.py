@@ -208,6 +208,8 @@ def withdraw(*,expected_version,**args):
     if staged is None or staged.publication_id!=args['publication_id'] or row is None: raise ConflictError('No current staged copy')
     _version(expected_version,row.version)
     row.withdrawn_at=delivery.now();row.withdrawn_by_staff_id=actor.id
+    from app.modules.printing.services.lifecycle import invalidate
+    invalidate(kind='staged_radiology_copy',clinic_id=order.clinic_id,record_id=exam.id,state='revoked',reason='report_withdrawn')
     ris._audit(actor,exam.id,AuditAction.UPDATE,'Staged synthetic patient copy withdrawn',{'report_id':report.id,'record_version':row.version})
     return {'exam_id':exam.id,'record_version':row.version,'staged_patient_released':False,'synthetic_only':True,'diagnostic_report_signed':False,'released_to_chart':False}
 
