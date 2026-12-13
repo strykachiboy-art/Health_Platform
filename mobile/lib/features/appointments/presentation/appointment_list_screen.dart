@@ -48,6 +48,7 @@ class _AppointmentListScreenState extends State<AppointmentListScreen> {
   int _generation = 0;
   int? _loadedSessionRevision;
   bool _loading = false;
+  bool _canChange = false;
   String? _error;
   String? _dateError;
   String? _staffDate;
@@ -102,6 +103,7 @@ class _AppointmentListScreenState extends State<AppointmentListScreen> {
     _total = null;
     _page = 0;
     _loadedSessionRevision = null;
+    _canChange = false;
   }
 
   void _sessionChanged() {
@@ -161,6 +163,9 @@ class _AppointmentListScreenState extends State<AppointmentListScreen> {
         guard.canAccessProtectedRoutes;
 
     try {
+      final session = (await source.loadSession()).session;
+      if (!current()) return;
+      final canChange = const {'doctor', 'receptionist'}.contains(session?.role.trim().toLowerCase());
       final AppointmentPage result;
       if (patientId != null) {
         result = await source.fetchForPatient(
@@ -193,6 +198,7 @@ class _AppointmentListScreenState extends State<AppointmentListScreen> {
         _total = result.total;
         _page = result.page;
         _loadedSessionRevision = revision;
+        _canChange = canChange;
         _loading = false;
       });
     } catch (error) {
@@ -256,7 +262,7 @@ class _AppointmentListScreenState extends State<AppointmentListScreen> {
       return;
     }
     final change = widget.onChangeRequested;
-    if (change == null) return;
+    if (change == null || !_canChange) return;
     final source = widget.dataSource;
     final revision = _guard.revision;
     final patient = widget.patientId;
@@ -445,7 +451,7 @@ class _AppointmentListScreenState extends State<AppointmentListScreen> {
                 ),
                 isThreeLine: true,
                 trailing:
-                    widget.onChangeRequested != null &&
+                    _canChange && widget.onChangeRequested != null &&
                         (record.status == AppointmentRecordStatus.scheduled ||
                             record.status == AppointmentRecordStatus.confirmed)
                     ? IconButton(

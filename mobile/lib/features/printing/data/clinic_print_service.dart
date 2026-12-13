@@ -42,7 +42,8 @@ enum ClinicPrintSource {
     radiologyDraft => Rad7PrintKind.radiologyDraft.allowsRole(role),
     releasedLab || stagedRadiology => role.trim().toLowerCase() == 'patient',
     prescriptionRecord => role.trim().toLowerCase() == 'doctor',
-    payroll || paymentRecord => const {
+    paymentRecord => role.trim().toLowerCase() == 'accountant',
+    payroll => const {
       'admin',
       'accountant',
     }.contains(role.trim().toLowerCase()),

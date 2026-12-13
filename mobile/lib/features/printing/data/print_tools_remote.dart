@@ -56,7 +56,7 @@ class PrintToolsRemote {
       a.accessToken == b.accessToken &&
       a.refreshToken == b.refreshToken;
   static bool thermalRole(AuthTokenResponse a) =>
-      const {'admin', 'accountant'}.contains(a.role) &&
+      a.role == 'accountant' &&
       (a.clinicContextId ?? 0) > 0 &&
       a.tenantId != null &&
       validBrandingUuid(a.tenantId!);
@@ -196,7 +196,7 @@ class PrintToolsRemote {
     final data = await _documentRequest(actor,revision,active,
       'api/v1/billing/invoices/$id/void-unpaid', success: true,
       body: const {'reason_code':'unpaid_invoice_void'},
-      authorized: (a) => thermalRole(a) && a.role == 'admin');
+      authorized: (a) => thermalRole(a) && a.role == 'accountant');
     if (!exactDocumentKeys(data, {'status','revoked_count','payment_reversed'}) ||
         data['status'] != 'cancelled' || data['payment_reversed'] != false ||
         data['revoked_count'] is! int || (data['revoked_count'] as int) < 0) {

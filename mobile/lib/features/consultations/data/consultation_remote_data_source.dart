@@ -126,12 +126,16 @@ class ConsultationRemoteDataSource {
     int? expectedStaffId,
     int? expectedAppointmentId,
     int? expectedConsultationId,
+    bool doctorOnly = false,
   }) async {
     final revision = sessionNavigationGuard.revision;
     if (!_current(revision)) {
       throw const ConsultationSessionMismatchException();
     }
     final before = await _session();
+    if (doctorOnly && before.role.trim().toLowerCase() != 'doctor') {
+      throw const ConsultationSessionMismatchException();
+    }
     if (!_current(revision)) {
       throw const ConsultationSessionMismatchException();
     }
@@ -173,6 +177,7 @@ class ConsultationRemoteDataSource {
       expectedPatientId: command.patientId,
       expectedStaffId: command.staffId,
       expectedAppointmentId: command.appointmentId,
+      doctorOnly: true,
     );
     if (record.status != PatientConsultationStatus.inProgress) {
       throw const FormatException('Unexpected consultation start status.');

@@ -41,7 +41,7 @@ class AppointmentMutationRemoteDataSource {
   final Future<AuthSessionState> Function() loadSession;
   final SessionNavigationGuard sessionNavigationGuard;
 
-  static const _roles = <String>{'admin', 'doctor', 'nurse', 'receptionist'};
+  static const _roles = <String>{'doctor', 'receptionist'};
   static const _definitiveRejectionCodes = <int>{400, 401, 403, 404, 409, 422};
 
   final Set<int> _inFlight = <int>{};
@@ -238,7 +238,8 @@ class AppointmentMutationRemoteDataSource {
       final first = await _session();
       if (!_isCurrent(revision) ||
           first == null ||
-          first.clinicContextId != appointment.clinicId) {
+          first.clinicContextId != appointment.clinicId ||
+          (action == 'complete' && first.role.trim().toLowerCase() != 'doctor')) {
         return const AppointmentMutationResult(
           AppointmentMutationOutcome.sessionUnavailable,
         );

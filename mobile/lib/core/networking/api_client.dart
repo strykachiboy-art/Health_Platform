@@ -97,6 +97,21 @@ class ApiClient {
     return _client.send(request);
   }
 
+  /// Exact authenticated report downloads; borrow the configured TLS client.
+  Future<http.StreamedResponse> sendScopedReportRequest(http.Request request) async {
+    final uri = request.url;
+    final secure = uri.scheme == 'https' || (uri.scheme == 'http' &&
+        const ['127.0.0.1', 'localhost', '::1'].contains(uri.host));
+    final bearer = request.headers['Authorization'] ?? '';
+    if (!secure || uri.origin != config.baseUri.origin || uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment ||
+        request.method != 'GET' || request.followRedirects || request.bodyBytes.isNotEmpty ||
+        !RegExp(r'^/api/v1/reports/[1-9][0-9]{0,9}/download$').hasMatch(uri.path) ||
+        !bearer.startsWith('Bearer ') || bearer.length <= 7 || request.headers['Cache-Control'] != 'no-store') {
+      throw StateError('Invalid scoped report request.');
+    }
+    return _client.send(request);
+  }
+
   /// Exact WIN09 private account endpoints; borrow the pinned client without
   /// permitting redirects or arbitrary bearer-token destinations.
   Future<http.StreamedResponse> sendScopedWin09AccountRequest(http.Request request) async {

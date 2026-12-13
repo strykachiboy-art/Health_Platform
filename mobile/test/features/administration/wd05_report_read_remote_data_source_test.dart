@@ -14,7 +14,7 @@ import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.
 
 AuthSessionState _ready({
   int clinic = 7,
-  String role = 'admin',
+  String role = 'accountant',
   String token = 'test-only-token',
 }) => AuthSessionState.ready(
   AuthTokenResponse(

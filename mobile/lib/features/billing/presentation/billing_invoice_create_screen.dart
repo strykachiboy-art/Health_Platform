@@ -243,7 +243,7 @@ class _BillingInvoiceCreateScreenState
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
-          Text('Patient #${widget.patientId} — admin-only invoice creation.'),
+          Text('Patient #${widget.patientId} — accountant-only invoice creation.'),
           const Text(
             'Server-generated invoice number, totals and status. No payment is recorded.',
           ),

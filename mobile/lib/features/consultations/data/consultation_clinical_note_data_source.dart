@@ -283,7 +283,7 @@ class ConsultationClinicalNoteDataSource {
       record: record,
       path: 'api/v1/consultations/${record.id}',
       body: Map<String, dynamic>.from(changedFields),
-      doctorOnly: false,
+      doctorOnly: true,
       patch: true,
       allowed: (r) =>
           r.status != PatientConsultationStatus.cancelled &&
@@ -309,7 +309,7 @@ class ConsultationClinicalNoteDataSource {
         if (treatmentPlan != null) 'treatment_plan': treatmentPlan.trim(),
         if (notes != null) 'notes': notes.trim(),
       },
-      doctorOnly: false,
+      doctorOnly: true,
       patch: false,
       allowed: (r) =>
           r.status == PatientConsultationStatus.inProgress &&
@@ -329,7 +329,7 @@ class ConsultationClinicalNoteDataSource {
       record: record,
       path: 'api/v1/consultations/${record.id}/cancel',
       body: <String, dynamic>{if (reason != null) 'reason': reason.trim()},
-      doctorOnly: false,
+      doctorOnly: true,
       patch: false,
       allowed: (r) =>
           r.status == PatientConsultationStatus.inProgress &&

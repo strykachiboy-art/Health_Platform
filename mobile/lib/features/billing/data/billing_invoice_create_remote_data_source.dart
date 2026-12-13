@@ -44,7 +44,7 @@ class BillingInvoiceCreateRemoteDataSource {
           session.clinicContextId! <= 0 ||
           session.accessToken.isEmpty ||
           session.accessToken.trim() != session.accessToken ||
-          session.role.trim().toLowerCase() != 'admin' ||
+          session.role.trim().toLowerCase() != 'accountant' ||
           !_current(revision)) {
         throw const BillingInvoiceCreateScopeUnavailable();
       }

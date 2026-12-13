@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/core/session/rel01_role_policy.dart';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -143,7 +145,7 @@ List<HomeDestination> homeDestinationsFor({
   // is rechecked by the backend and source-bound session guards.
   if (clinicContextId != null &&
       clinicContextId > 0 &&
-      normalizedRole == 'admin') {
+      normalizedRole == 'accountant') {
     destinations.insert(
       0,
       const HomeDestination(
@@ -157,7 +159,6 @@ List<HomeDestination> homeDestinationsFor({
   if (clinicContextId != null &&
       clinicContextId > 0 &&
       const <String>{
-        'admin',
         'ambulance_coordinator',
         'ambulance_dispatcher',
         'driver',
@@ -181,7 +182,7 @@ List<HomeDestination> homeDestinationsFor({
   // with a selected clinic. Backend RBAC and session guards remain binding.
   if (clinicContextId != null &&
       clinicContextId > 0 &&
-      const <String>{'admin', 'pharmacist'}.contains(normalizedRole)) {
+      normalizedRole == 'pharmacist') {
     destinations.insert(
       0,
       const HomeDestination(
@@ -196,12 +197,7 @@ List<HomeDestination> homeDestinationsFor({
   // Only the four appointment roles with an active clinic see this entry.
   if (clinicContextId != null &&
       clinicContextId > 0 &&
-      const <String>{
-        'admin',
-        'doctor',
-        'nurse',
-        'receptionist',
-      }.contains(normalizedRole)) {
+      rel01AppointmentReaders.contains(normalizedRole)) {
     destinations.insert(
       0,
       const HomeDestination(
@@ -261,12 +257,7 @@ List<HomeDestination> homeDestinationsFor({
   // This navigation is not backend authorization.
   if (clinicContextId != null &&
       clinicContextId > 0 &&
-      const <String>{
-        'admin',
-        'doctor',
-        'nurse',
-        'receptionist',
-      }.contains(normalizedRole)) {
+      rel01AppointmentSchedulers.contains(normalizedRole)) {
     destinations.insert(
       0,
       const HomeDestination(
@@ -417,12 +408,7 @@ List<HomeDestination> homeDestinationsFor({
   // Surgery A: navigation only; CE1 checks selected clinic, role and assignment.
   if (clinicContextId != null &&
       clinicContextId > 0 &&
-      const <String>{
-        'super_admin',
-        'admin',
-        'doctor',
-        'nurse',
-      }.contains(normalizedRole)) {
+      const <String>{'doctor', 'nurse'}.contains(normalizedRole)) {
     destinations.insert(
       0,
       const HomeDestination(

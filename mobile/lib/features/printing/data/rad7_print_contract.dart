@@ -21,16 +21,13 @@ extension Rad7PrintKindContract on Rad7PrintKind {
     final normalized = role.trim().toLowerCase();
     return switch (this) {
       Rad7PrintKind.invoice => const <String>{
-        'admin',
         'accountant',
       }.contains(normalized),
       Rad7PrintKind.appointment => const <String>{
-        'admin',
         'receptionist',
         'doctor',
       }.contains(normalized),
       Rad7PrintKind.labOrder => const <String>{
-        'admin',
         'lab_technician',
       }.contains(normalized),
       Rad7PrintKind.radiologyDraft => normalized == 'doctor',

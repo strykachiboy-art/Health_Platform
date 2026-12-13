@@ -25,12 +25,7 @@ class AppointmentRemoteDataSource {
   final Future<AuthSessionState> Function() loadSession;
   final SessionNavigationGuard sessionNavigationGuard;
 
-  static const _readerRoles = <String>{
-    'admin',
-    'doctor',
-    'nurse',
-    'receptionist',
-  };
+  static const _readerRoles = <String>{'doctor', 'nurse', 'receptionist'};
 
   bool _current(int revision) =>
       sessionNavigationGuard.canAccessProtectedRoutes &&

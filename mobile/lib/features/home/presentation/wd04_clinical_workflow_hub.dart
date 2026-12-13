@@ -45,7 +45,6 @@ List<Wd04ClinicalWorkflowLink> wd04ClinicalWorkflowLinks({
   final links = <Wd04ClinicalWorkflowLink>[];
 
   if (const <String>{
-    'admin',
     'doctor',
     'nurse',
     'receptionist',
@@ -102,7 +101,7 @@ List<Wd04ClinicalWorkflowLink> wd04ClinicalWorkflowLinks({
       ),
     );
   }
-  if (const <String>{'admin', 'pharmacist'}.contains(normalizedRole)) {
+  if (normalizedRole == 'pharmacist') {
     links.add(
       const Wd04ClinicalWorkflowLink(
         id: 'pharmacy',
@@ -148,7 +147,7 @@ List<Wd04ClinicalWorkflowLink> wd04ClinicalWorkflowLinks({
       ),
     );
   }
-  if (const <String>{'admin', 'doctor', 'nurse'}.contains(normalizedRole)) {
+  if (const <String>{'doctor', 'nurse'}.contains(normalizedRole)) {
     links.add(
       const Wd04ClinicalWorkflowLink(
         id: 'surgery',
@@ -160,7 +159,6 @@ List<Wd04ClinicalWorkflowLink> wd04ClinicalWorkflowLinks({
     );
   }
   if (const <String>{
-    'admin',
     'ambulance_coordinator',
     'ambulance_dispatcher',
     'driver',

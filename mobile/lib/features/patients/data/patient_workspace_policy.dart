@@ -17,7 +17,7 @@ class PatientWorkspacePolicy {
   static const status = {'admin'};
   static const timeline = {'doctor', 'nurse'};
   static const vitals = {'admin', 'doctor', 'nurse'};
-  static const consultations = {'admin', 'doctor', 'nurse'};
+  static const consultations = {'doctor', 'nurse'};
   static const prescriptions = {'doctor', 'pharmacist'};
   static const admission = {'admin', 'doctor', 'nurse', 'receptionist'};
   static const medrec = {'doctor', 'nurse', 'pharmacist'};

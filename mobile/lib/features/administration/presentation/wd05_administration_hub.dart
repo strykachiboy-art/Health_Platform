@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/core/session/rel01_role_policy.dart';
+
 import 'package:clinic_system_pro/features/branding/data/branding_remote.dart';
 
 import 'package:flutter/material.dart';
@@ -198,6 +200,8 @@ List<Wd05AdministrationLink> wd05AdministrationLinks({
         icon: Icons.groups_outlined,
       ),
     );
+  }
+  if (normalized == 'accountant') {
     links.add(
       const Wd05AdministrationLink(
         id: 'billing',
@@ -208,15 +212,11 @@ List<Wd05AdministrationLink> wd05AdministrationLinks({
       ),
     );
   }
+  if (normalized == 'pharmacist') {
+    links.add(const Wd05AdministrationLink(id: 'pharmacy_stock', title: 'Pharmacy stock', path: '/pharmacy/stock', description: 'Verified pharmacy inventory', icon: Icons.inventory_2_outlined));
+  }
   if (normalized == 'admin' || normalized == 'pharmacist') {
     links.addAll(const <Wd05AdministrationLink>[
-      Wd05AdministrationLink(
-        id: 'pharmacy_stock',
-        title: 'Pharmacy stock',
-        path: '/pharmacy/stock',
-        description: 'Verified pharmacy inventory',
-        icon: Icons.inventory_2_outlined,
-      ),
       Wd05AdministrationLink(
         id: 'inventory',
         title: 'Hospital supplies inventory',
@@ -226,21 +226,13 @@ List<Wd05AdministrationLink> wd05AdministrationLinks({
       ),
     ]);
   }
-  if (const <String>{
-    'admin',
-    'doctor',
-    'nurse',
-    'receptionist',
-    'accountant',
-    'pharmacist',
-    'lab_technician',
-  }.contains(normalized)) {
+  if (rel01ReportTypesFor(normalized).isNotEmpty) {
     links.add(
       const Wd05AdministrationLink(
         id: 'reports',
-        title: 'Generated report records',
+        title: 'Reports and exports',
         path: '/reports',
-        description: 'Verified current-clinic report metadata',
+        description: 'Server-authorized report generation and protected downloads',
         icon: Icons.assessment_outlined,
       ),
     );

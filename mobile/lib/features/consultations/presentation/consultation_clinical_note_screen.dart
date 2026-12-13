@@ -394,7 +394,7 @@ class _ConsultationClinicalNoteScreenState
   Widget build(BuildContext context) {
     final record = _record;
     final editable =
-        record != null &&
+        _role == 'doctor' && record != null &&
         record.status != PatientConsultationStatus.cancelled &&
         (record.recordStatus == PatientClinicalRecordStatus.draft ||
             (_role == 'doctor' &&
@@ -464,10 +464,10 @@ class _ConsultationClinicalNoteScreenState
                     labelText: 'Reason (cancellation or amendment)',
                   ),
                   maxLines: 2,
-                  enabled: _canAct,
+                  enabled: _canAct && _role == 'doctor',
                 ),
                 const SizedBox(height: 12),
-                if (draft)
+                if (draft && _role == 'doctor')
                   ElevatedButton(
                     key: const ValueKey('p23c-note-save'),
                     onPressed:
@@ -477,13 +477,13 @@ class _ConsultationClinicalNoteScreenState
                         : null,
                     child: const Text('Save draft'),
                   ),
-                if (inProgress && draft)
+                if (inProgress && draft && _role == 'doctor')
                   ElevatedButton(
                     key: const ValueKey('p23c-note-complete'),
                     onPressed: _canAct ? _complete : null,
                     child: const Text('Complete consultation'),
                   ),
-                if (inProgress && draft)
+                if (inProgress && draft && _role == 'doctor')
                   OutlinedButton(
                     key: const ValueKey('p23c-note-cancel'),
                     onPressed: _canAct ? _cancel : null,

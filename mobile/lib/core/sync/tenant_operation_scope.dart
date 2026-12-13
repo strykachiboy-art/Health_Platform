@@ -10,12 +10,7 @@ class TenantOperationScope {
   static final RegExp _uuid = RegExp(
     r'^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$',
   );
-  static const _appointmentRoles = <String>{
-    'admin',
-    'doctor',
-    'nurse',
-    'receptionist',
-  };
+  static const _appointmentRoles = <String>{'doctor', 'receptionist'};
 
   static OperationPayloadContext? fromSession(AuthTokenResponse? session) {
     if (session == null ||

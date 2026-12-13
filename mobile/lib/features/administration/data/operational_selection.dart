@@ -110,11 +110,11 @@ class OperationalSelection {
   );
   static const invoice = OperationalSelection(
     'api/v1/billing/selection/invoices',
-    {'admin'},
+    {'accountant'},
   );
   static OperationalSelection payments(int invoiceId) => OperationalSelection(
     'api/v1/billing/selection/invoices/$invoiceId/payments',
-    const {'admin'},
+    const {'accountant'},
     inheritedClinic: true,
     parents: {'invoice_id': invoiceId},
   );

@@ -49,12 +49,7 @@ String surgeryViewForRole(String role) => switch (role.toLowerCase()) {
   _ => 'restricted',
 };
 
-bool surgeryCanReadCases(String role) => const <String>{
-  'super_admin',
-  'admin',
-  'doctor',
-  'nurse',
-}.contains(role.toLowerCase());
+bool surgeryCanReadCases(String role) => const <String>{'doctor', 'nurse'}.contains(role.trim().toLowerCase());
 
 class SurgeryCasePreview {
   const SurgeryCasePreview({

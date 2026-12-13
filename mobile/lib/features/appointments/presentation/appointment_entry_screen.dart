@@ -37,13 +37,14 @@ class AppointmentEntryScreen extends StatefulWidget {
 }
 
 class _AppointmentEntryScreenState extends State<AppointmentEntryScreen> {
-  static const _roles = <String>{'admin', 'doctor', 'nurse', 'receptionist'};
+  static const _roles = <String>{'doctor', 'nurse', 'receptionist'};
 
   final _patient = TextEditingController();
   final _staff = TextEditingController();
   bool _loading = true;
   bool _authorized = false;
   bool _doctor = false;
+  bool _canSchedule = false;
   String? _patientError;
   String? _staffError;
   int _generation = 0;
@@ -134,7 +135,8 @@ class _AppointmentEntryScreenState extends State<AppointmentEntryScreen> {
       setState(() {
         _loading = false;
         _authorized = allowed;
-        _doctor = session?.role.toLowerCase() == 'doctor';
+        _doctor = session?.role.trim().toLowerCase() == 'doctor';
+        _canSchedule = allowed && const {'doctor', 'receptionist'}.contains(session.role.trim().toLowerCase());
       });
     } on Object {
       if (!mounted ||
@@ -244,7 +246,7 @@ class _AppointmentEntryScreenState extends State<AppointmentEntryScreen> {
                 const SizedBox(height: 24),
                 // A visible action is not a server booking. It only opens
                 // the existing encrypted offline-queue request form.
-                if (widget.onCreateRequested != null) ...[
+                if (_canSchedule && widget.onCreateRequested != null) ...[
                   FilledButton(
                     key: const ValueKey('appointments-open-create'),
                     onPressed: () {
@@ -261,7 +263,7 @@ class _AppointmentEntryScreenState extends State<AppointmentEntryScreen> {
                   ),
                   const SizedBox(height: 20),
                 ],
-                if (widget.onSyncStatusRequested != null) ...[
+                if (_canSchedule && widget.onSyncStatusRequested != null) ...[
                   OutlinedButton(
                     key: const ValueKey('appointments-open-sync-status'),
                     onPressed: () {

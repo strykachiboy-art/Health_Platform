@@ -246,7 +246,7 @@ class _BillingPaymentScreenState extends State<BillingPaymentScreen> {
             'Already paid: ${widget.invoice.currency ?? 'Currency not recorded'} ${widget.invoice.amountPaid}',
           ),
           const Text(
-            'Finance operations are admin-only and online-only. '
+            'Finance operations are accountant-only and online-only. '
             'The server validates balance and owns all payment status.',
           ),
           if (!knownCurrency)

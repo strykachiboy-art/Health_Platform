@@ -48,7 +48,7 @@ class AppointmentCreateScreen extends StatefulWidget {
 }
 
 class _AppointmentCreateScreenState extends State<AppointmentCreateScreen> {
-  static const _roles = <String>{'admin', 'doctor', 'nurse', 'receptionist'};
+  static const _roles = <String>{'doctor', 'receptionist'};
   static const _types = <String>{
     'in_person',
     'telemedicine',

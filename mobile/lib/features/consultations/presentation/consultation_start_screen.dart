@@ -117,7 +117,7 @@ class _ConsultationStartScreenState extends State<ConsultationStartScreen> {
             session.userId > 0 &&
             session.clinicContextId != null &&
             session.clinicContextId! > 0 &&
-            const <String>{'doctor', 'nurse'}.contains(
+            const <String>{'doctor'}.contains(
               session.role.trim().toLowerCase(),
             );
         _loading = false;

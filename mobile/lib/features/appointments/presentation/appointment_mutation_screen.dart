@@ -51,6 +51,7 @@ class _AppointmentMutationScreenState extends State<AppointmentMutationScreen> {
   bool _blocked = false;
   bool _uncertain = false;
   bool _readMatches = false;
+  bool _canComplete = false;
   String? _message;
   AppointmentRecord? _confirmedRecord;
   _MutationAction? _attemptedAction;
@@ -104,6 +105,7 @@ class _AppointmentMutationScreenState extends State<AppointmentMutationScreen> {
     _revision = _guard.revision;
     _guard.addListener(_sessionChanged);
     _armExpiryRefresh();
+    unawaited(_loadCompletionRole());
   }
 
   @override
@@ -126,8 +128,21 @@ class _AppointmentMutationScreenState extends State<AppointmentMutationScreen> {
       _message = null;
       _attemptedAction = null;
       _confirmedRecord = null;
+      _canComplete = false;
       _armExpiryRefresh();
+      unawaited(_loadCompletionRole());
     }
+  }
+
+  Future<void> _loadCompletionRole() async {
+    final generation = _generation;
+    final source = widget.mutationDataSource;
+    try {
+      final state = await source.loadSession();
+      if (_current(generation) && identical(source, widget.mutationDataSource)) {
+        setState(() => _canComplete = state.session?.role.trim().toLowerCase() == 'doctor');
+      }
+    } on Object { /* Fail closed. */ }
   }
 
   void _clearForm() {
@@ -145,6 +160,7 @@ class _AppointmentMutationScreenState extends State<AppointmentMutationScreen> {
   void _sessionChanged() {
     _expiryRefresh?.cancel();
     _generation++;
+    _canComplete = false;
     _clearForm();
     if (!mounted) {
       return;
@@ -505,7 +521,7 @@ class _AppointmentMutationScreenState extends State<AppointmentMutationScreen> {
                   ),
                 if (widget.appointment.status ==
                     AppointmentRecordStatus.confirmed) ...[
-                  TextField(
+                  if (_canComplete) TextField(
                     key: const ValueKey('s04d-notes'),
                     controller: _completionNotes,
                     enabled: !_busy && !_blocked,
@@ -514,7 +530,7 @@ class _AppointmentMutationScreenState extends State<AppointmentMutationScreen> {
                       labelText: 'Completion notes (optional)',
                     ),
                   ),
-                  ElevatedButton(
+                  if (_canComplete) ElevatedButton(
                     key: const ValueKey('s04d-complete'),
                     onPressed: enabled
                         ? () => unawaited(_submit(_MutationAction.complete))

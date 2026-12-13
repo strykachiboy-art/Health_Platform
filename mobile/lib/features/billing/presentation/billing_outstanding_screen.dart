@@ -187,7 +187,7 @@ class _BillingOutstandingScreenState extends State<BillingOutstandingScreen> {
     }
     final picker = SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.sessionNavigationGuard);
     final option = await pickOperational(context, picker,
-      const OperationalSelection('api/v1/billing/selection/invoices', {'admin'}, extra: {'operation': 'payment'}),
+      const OperationalSelection('api/v1/billing/selection/invoices', {'accountant'}, extra: {'operation': 'payment'}),
       title: 'Search eligible invoices by patient name, number or invoice reference');
     if (!mounted || option == null || !_current(source, generation, revision) || _loading || _paymentOpen) {
       return;

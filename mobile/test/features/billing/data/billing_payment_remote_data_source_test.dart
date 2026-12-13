@@ -14,7 +14,7 @@ import 'package:clinic_system_pro/features/billing/data/billing_payment_remote_d
 import 'package:clinic_system_pro/features/billing/data/models/billing_payment.dart';
 import 'package:clinic_system_pro/features/billing/data/models/outstanding_invoice.dart';
 
-AuthSessionState _session({String role = 'ADMIN', int clinic = 3}) =>
+AuthSessionState _session({String role = 'ACCOUNTANT', int clinic = 3}) =>
     AuthSessionState.ready(
       AuthTokenResponse(
         accessToken: 'payment-token',
@@ -285,6 +285,7 @@ void main() {
       final guard = SessionNavigationGuard()..markSessionAvailable();
       addTearDown(guard.dispose);
       for (final role in <String>[
+        'admin',
         'patient',
         'doctor',
         'nurse',

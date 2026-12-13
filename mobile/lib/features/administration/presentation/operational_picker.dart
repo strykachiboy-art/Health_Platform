@@ -40,7 +40,7 @@ Future<SpecializedOption?> pickOutstandingInvoice(
       context,
       title: 'Outstanding invoices — search current page or browse pages',
       path: 'api/v1/billing/selection/invoices',
-      roles: const {'admin'},
+      roles: const {'accountant'},
       customFetch: (term, page) async {
         final result = await source.fetchOutstanding(page: page, perPage: 20);
         final query = term.trim().toLowerCase();
@@ -88,9 +88,9 @@ SpecializedPage strictCloseSelectionPage(Map<String, dynamic> raw, {
 
 Future<SpecializedOption?> _pickCloseSelection(BuildContext context,
     SpecializedPicker picker, {required bool linkedUsers}) {
-  final path = linkedUsers ? 'api/v1/staff/selection/linked-users'
+  final path = linkedUsers ? 'api/v1/staff/selection/unlinked-accounts'
       : 'api/v1/inventory/selection/inactive-suppliers';
-  final roles = linkedUsers ? OperationalSelection.managerRoles : const {'admin'};
+  final roles = const <String>{'admin'};
   return picker.choose(context, title: linkedUsers ? 'Select eligible unlinked clinic user'
       : 'Select inactive clinic supplier', path: path, roles: roles,
     customFetch: (term, page) async {
@@ -105,10 +105,27 @@ Future<SpecializedOption?> _pickCloseSelection(BuildContext context,
       if (!SpecializedPicker.same(actor, await picker.session(revision, roles))) {
         throw const FormatException('Session changed.');
       }
+      if (linkedUsers) {
+        return rel01UnlinkedStaffPage(raw, clinicId: actor.clinicContextId!, page: page, exactId: int.tryParse(filters['exact_id'] ?? ''));
+      }
       return strictCloseSelectionPage(raw, clinicId: actor.clinicContextId!,
         page: page, linkedUsers: linkedUsers,
         exactId: int.tryParse(filters['exact_id'] ?? ''));
     });
+}
+
+SpecializedPage rel01UnlinkedStaffPage(Map<String, dynamic> raw, {required int clinicId, required int page, int? exactId}) {
+  final data = raw['data'];
+  if (raw['success'] != true || data is! Map<String, dynamic> || data['per_page'] != 25 || data['items'] is! List) {
+    throw const FormatException('Invalid unlinked account page.');
+  }
+  for (final row in data['items'] as List) {
+    if (row is! Map<String, dynamic> || row['id'] != row['user_id'] ||
+        !const {'admin','doctor','nurse','pharmacist','lab_technician','receptionist','accountant','paramedic','emt','driver','ambulance_dispatcher','ambulance_coordinator'}.contains(row['role'])) {
+      throw const FormatException('Invalid eligible account.');
+    }
+  }
+  return SpecializedPage.parse(raw, clinicId: clinicId, page: page, exactId: exactId);
 }
 
 Future<SpecializedOption?> pickInactiveSupplier(BuildContext context, SpecializedPicker picker) =>

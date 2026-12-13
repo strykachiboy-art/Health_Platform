@@ -42,7 +42,7 @@ bool canReadDocumentHistory(String role, String kind) => switch (role) {
 };
 
 bool canRevokeDocumentCopies(String role, String kind) =>
-    const {'admin', 'accountant'}.contains(role) &&
+    role == 'accountant' &&
     const {'invoice', 'payroll', 'payment_record'}.contains(kind);
 
 Map<String, dynamic> documentEnvelope(List<int> bytes, {bool success = false}) {

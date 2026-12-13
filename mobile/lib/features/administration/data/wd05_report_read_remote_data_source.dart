@@ -1,8 +1,11 @@
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+import 'package:clinic_system_pro/core/session/rel01_role_policy.dart';
 import 'package:clinic_system_pro/core/networking/api_client.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
-import 'package:clinic_system_pro/features/administration/data/wd09cf_operation_contract.dart';
 
 class Wd05ReportSessionUnavailable implements Exception {
   const Wd05ReportSessionUnavailable();
@@ -30,6 +33,7 @@ class Wd05GeneratedReport {
     required this.type,
     required this.format,
     required this.createdUtc,
+    this.downloadAvailable = false,
   });
 
   final int id;
@@ -37,6 +41,7 @@ class Wd05GeneratedReport {
   final String type;
   final String format;
   final DateTime createdUtc;
+  final bool downloadAvailable;
 
   factory Wd05GeneratedReport.fromJson(
     Map<String, dynamic> json, {
@@ -67,13 +72,14 @@ class Wd05GeneratedReport {
     if (when == null || !RegExp(r'(Z|[+-]\d{2}:\d{2})$').hasMatch(created)) {
       throw const FormatException('Report creation timestamp lacks timezone.');
     }
-    // file_url is deliberately ignored: no unapproved download/export action.
+    // Only the exact canonical relative download path is recognized. Never follow file_url.
     return Wd05GeneratedReport(
       id: id,
       clinicId: clinic,
       type: type,
       format: format,
       createdUtc: when.toUtc(),
+      downloadAvailable: json['file_url'] == '/api/v1/reports/$id/download',
     );
   }
 }
@@ -175,8 +181,7 @@ class Wd05ReportReadRemoteDataSource {
           session.clinicContextId! <= 0 ||
           session.accessToken.isEmpty ||
           session.accessToken.trim() != session.accessToken ||
-          !(wd09cfReportRoles.contains(session.role.trim().toLowerCase()) &&
-              session.role.trim().toLowerCase() != 'super_admin') ||
+          rel01ReportTypesFor(session.role).isEmpty ||
           !_current(revision)) {
         throw const Wd05ReportSessionUnavailable();
       }
@@ -214,7 +219,7 @@ class Wd05ReportReadRemoteDataSource {
   Future<Wd05GeneratedReport> detail(Wd05GeneratedReport selected) async {
     final revision = sessionNavigationGuard.revision;
     final before = await _authorized(revision);
-    if (selected.clinicId != before.clinicContextId || selected.id <= 0) {
+    if (selected.clinicId != before.clinicContextId || selected.id <= 0 || !rel01ReportTypesFor(before.role).contains(selected.type)) {
       throw const Wd05ReportSessionUnavailable();
     }
     final raw = await apiClient.getJson('api/v1/reports/${selected.id}', bearerToken: before.accessToken);
@@ -225,7 +230,7 @@ class Wd05ReportReadRemoteDataSource {
       throw const FormatException('Invalid report detail.');
     }
     final row = Wd05GeneratedReport.fromJson(raw['data'] as Map<String, dynamic>, expectedClinicId: before.clinicContextId!);
-    if (row.id != selected.id) {
+    if (row.id != selected.id || row.type != selected.type || row.format != selected.format) {
       throw const FormatException('Report identity mismatch.');
     }
     return row;
@@ -253,6 +258,9 @@ class Wd05ReportReadRemoteDataSource {
     }
     final revision = sessionNavigationGuard.revision;
     final before = await _authorized(revision);
+    if (reportType != null && !rel01ReportTypesFor(before.role).contains(reportType)) {
+      throw const Wd05ReportSessionUnavailable();
+    }
     final query = <String, String>{
       'page': '$page',
       'per_page': '$perPage',
@@ -270,7 +278,7 @@ class Wd05ReportReadRemoteDataSource {
     if (!_same(before, after) || !_current(revision)) {
       throw const Wd05ReportSessionUnavailable();
     }
-    return Wd05ReportPage.fromEnvelope(
+    final result = Wd05ReportPage.fromEnvelope(
       envelope,
       clinicId: before.clinicContextId!,
       requestedPage: page,
@@ -278,5 +286,124 @@ class Wd05ReportReadRemoteDataSource {
       type: reportType,
       format: reportFormat,
     );
+    if (result.items.any((r) => !rel01ReportTypesFor(before.role).contains(r.type))) {
+      throw const FormatException('Report category is not authorized for the role.');
+    }
+    return result;
+  }
+
+  Future<Map<String, Set<String>>> _capabilities(AuthTokenResponse before, int revision) async {
+    final raw = await apiClient.getJson('api/v1/reports/capabilities', bearerToken: before.accessToken);
+    if (!_same(before, await _authorized(revision)) || !_current(revision)) {
+      throw const Wd05ReportSessionUnavailable();
+    }
+    return rel01ParseReportCapabilities(raw, before.clinicContextId!, before.role);
+  }
+
+  Future<Map<String, Set<String>>> capabilities() async {
+    final revision = sessionNavigationGuard.revision;
+    return _capabilities(await _authorized(revision), revision);
+  }
+
+  static final _attemptedGenerations = Expando<Set<String>>();
+
+  /// Explicit, one-shot generation; no implicit retry or offline replay.
+  /// A caller must reconcile uncertain results with history before another action.
+  Future<Wd05GeneratedReport> generate({required String type, required String format,
+    String? dateFrom, String? dateTo, bool activeOnly = true}) async {
+    final from = _day(dateFrom), to = _day(dateTo);
+    if (from != null && to != null && from.compareTo(to) > 0) {
+      throw ArgumentError('Invalid report period.');
+    }
+    final revision = sessionNavigationGuard.revision;
+    final before = await _authorized(revision);
+    final allowed = await _capabilities(before, revision);
+    if (allowed[type]?.contains(format) != true || !_current(revision)) {
+      throw const Wd05ReportSessionUnavailable();
+    }
+    final attempts = _attemptedGenerations[this] ??= <String>{};
+    final key = '${before.userId}|${before.tenantId}|${before.clinicContextId}|$type|$format|$from|$to|$activeOnly';
+    if (!attempts.add(key)) throw StateError('Report generation requires reconciliation.');
+    final raw = await apiClient.postJson('api/v1/reports', bearerToken: before.accessToken,
+      body: {'report_type': type, 'report_format': format, 'filters': {
+        'date_from': ?from, 'date_to': ?to, 'active_only': activeOnly,
+      }});
+    if (!_same(before, await _authorized(revision)) || !_current(revision)) {
+      throw const Wd05ReportSessionUnavailable();
+    }
+    if (raw['success'] != true || raw['data'] is! Map<String, dynamic>) {
+      throw const FormatException('Generation not confirmed.');
+    }
+    final result = Wd05GeneratedReport.fromJson(raw['data'] as Map<String, dynamic>, expectedClinicId: before.clinicContextId!);
+    if (result.type != type || result.format != format || !result.downloadAvailable) {
+      throw const FormatException('Report generation receipt mismatch.');
+    }
+    attempts.remove(key);
+    return result;
+  }
+
+  /// Download only from the fixed authenticated same-origin endpoint. Never
+  /// open a browser URL, follow redirects, or cache report contents.
+  Future<Uint8List> download(Wd05GeneratedReport selected) async {
+    final revision = sessionNavigationGuard.revision;
+    final before = await _authorized(revision);
+    if (!selected.downloadAvailable || selected.clinicId != before.clinicContextId ||
+        selected.id <= 0 || selected.id > 2147483647 || !rel01ReportTypesFor(before.role).contains(selected.type)) {
+      throw const Wd05ReportSessionUnavailable();
+    }
+    final mime = const {'csv':'text/csv', 'pdf':'application/pdf',
+      'xlsx':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}[selected.format];
+    if (mime == null) throw const FormatException('Unsupported report format.');
+    final uri = apiClient.config.baseUri.resolve('/api/v1/reports/${selected.id}/download');
+    final request = http.Request('GET', uri)..followRedirects = false;
+    request.headers.addAll({'Authorization': 'Bearer ${before.accessToken}', 'Cache-Control': 'no-store', 'Accept': mime});
+    final response = await apiClient.sendScopedReportRequest(request).timeout(apiClient.requestTimeout);
+    if (response.statusCode == 401) apiClient.onAuthenticationRejected?.call();
+    final builder = BytesBuilder(copy: true);
+    var valid = response.statusCode == 200 && response.headers['content-type']?.split(';').first.trim().toLowerCase() == mime;
+    const limit = 32 * 1024 * 1024;
+    final length = response.contentLength;
+    valid = valid && (length == null || (length > 0 && length <= limit));
+    await for (final chunk in response.stream.timeout(apiClient.requestTimeout)) {
+      if (!valid || !_current(revision) || builder.length + chunk.length > limit) {
+        throw const FormatException('Invalid report download.');
+      }
+      builder.add(chunk);
+    }
+    if (!valid || builder.isEmpty || (length != null && length != builder.length) ||
+        !_same(before, await _authorized(revision)) || !_current(revision)) {
+      throw const Wd05ReportSessionUnavailable();
+    }
+    final bytes = builder.takeBytes();
+    if (selected.format == 'pdf' && (bytes.length < 5 || String.fromCharCodes(bytes.take(5)) != '%PDF-')) {
+      throw const FormatException('Invalid PDF header.');
+    }
+    if (selected.format == 'xlsx' && (bytes.length < 4 || bytes[0] != 80 || bytes[1] != 75 || bytes[2] != 3 || bytes[3] != 4)) {
+      throw const FormatException('Invalid XLSX header.');
+    }
+    return bytes;
   }
 }
+
+Map<String, Set<String>> rel01ParseReportCapabilities(Map<String, dynamic> raw, int clinicId, String role) {
+  final data = raw['data'];
+  if (raw['success'] != true || data is! Map<String, dynamic> || data['clinic_id'] != clinicId ||
+      data['assignment_scoped_exports_available'] != false || data['items'] is! List) {
+    throw const FormatException('Invalid report capabilities.');
+  }
+  final permitted = rel01ReportTypesFor(role);
+  final result = <String, Set<String>>{};
+  for (final row in data['items'] as List) {
+    if (row is! Map<String, dynamic> || row['report_type'] is! String || !permitted.contains(row['report_type']) ||
+        result.containsKey(row['report_type']) || row['formats'] is! List) {
+      throw const FormatException('Report capability scope mismatch.');
+    }
+    final formats = row['formats'] as List;
+    if (formats.isEmpty || formats.any((f) => !wd05ReportFormats.contains(f)) || formats.toSet().length != formats.length) {
+      throw const FormatException('Invalid report formats.');
+    }
+    result[row['report_type'] as String] = Set<String>.unmodifiable(formats.cast<String>());
+  }
+  return Map<String, Set<String>>.unmodifiable(result);
+}
+

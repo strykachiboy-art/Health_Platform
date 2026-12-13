@@ -27,12 +27,7 @@ class AppointmentCreateSyncStatusRoute extends StatefulWidget {
 
 class _AppointmentCreateSyncStatusRouteState
     extends State<AppointmentCreateSyncStatusRoute> {
-  static const Set<String> _allowedRoles = <String>{
-    'admin',
-    'doctor',
-    'nurse',
-    'receptionist',
-  };
+  static const Set<String> _allowedRoles = <String>{'doctor', 'receptionist'};
 
   int _generation = 0;
   bool _loading = false;

@@ -14,7 +14,7 @@ import 'package:clinic_system_pro/features/billing/data/billing_invoice_create_r
 import 'package:clinic_system_pro/features/billing/data/billing_outstanding_remote_data_source.dart';
 import 'package:clinic_system_pro/features/billing/data/models/invoice_creation.dart';
 
-AuthSessionState _session({String role = 'ADMIN', int clinic = 3}) =>
+AuthSessionState _session({String role = 'ACCOUNTANT', int clinic = 3}) =>
     AuthSessionState.ready(
       AuthTokenResponse(
         accessToken: 'invoice-token',
@@ -202,7 +202,7 @@ void main() {
     addTearDown(client.close);
     final guard = SessionNavigationGuard()..markSessionAvailable();
     addTearDown(guard.dispose);
-    for (final role in <String>['patient', 'doctor', 'nurse', 'super_admin']) {
+    for (final role in <String>['admin', 'patient', 'doctor', 'nurse', 'super_admin']) {
       await expectLater(
         _source(
           client,

@@ -14,7 +14,7 @@ import 'package:clinic_system_pro/features/billing/data/billing_outstanding_remo
 import 'package:clinic_system_pro/features/billing/data/models/outstanding_invoice.dart';
 
 AuthSessionState _ready({
-  String role = 'ADMIN',
+  String role = 'ACCOUNTANT',
   int clinicId = 3,
   String token = 'billing-token',
 }) => AuthSessionState.ready(
@@ -87,7 +87,7 @@ BillingOutstandingRemoteDataSource _source(
 );
 
 void main() {
-  test('admin outstanding GET has exact query and token, no POST', () async {
+  test('accountant outstanding GET has exact query and token, no POST', () async {
     final paths = <String>[];
     final client = MockClient((request) async {
       paths.add(request.url.path);
@@ -119,6 +119,7 @@ void main() {
       final guard = SessionNavigationGuard()..markSessionAvailable();
       addTearDown(guard.dispose);
       for (final role in [
+        'admin',
         'doctor',
         'nurse',
         'patient',

@@ -293,7 +293,7 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
     if (action == null || actor == null) { return null; }
     final spec = OperationalSelection.wd(action, key);
     final linkedUser = action == Wd09cfAction.staffCreate && key == 'user_id' &&
-        wd09cfManagerRoles.contains(actor.role.trim().toLowerCase());
+        actor.role.trim().toLowerCase() == 'admin';
     if (!linkedUser && (spec == null || !spec.allows(actor.role))) { return null; }
     return IconButton(tooltip: 'Search server records', icon: const Icon(Icons.search),
       onPressed: _busy ? null : () async {
@@ -367,6 +367,7 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
     return TextField(
       key: ValueKey('wd09cf-field-${field.key}'),
       controller: controller,
+      readOnly: _action == Wd09cfAction.staffCreate && field.key == 'user_id',
       enabled: !_busy,
       maxLength: field.kind == Wd09cfInputKind.text ? field.maxLength : null,
       keyboardType: switch (field.kind) {

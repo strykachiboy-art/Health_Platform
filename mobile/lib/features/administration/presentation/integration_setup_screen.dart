@@ -126,7 +126,7 @@ class _IntegrationSetupScreenState extends State<IntegrationSetupScreen> {
       appBar: AppBar(title: const Text('Integration setup')),
       body: ListView(padding: const EdgeInsets.all(20), children: [
         Text('Selected clinic: ${widget.session.clinic}'),
-        const Text('Create a new disabled payment or SMTP configuration. Existing credentials, rotation, activation and SMS delivery are not offered here.'),
+        const Text('Gateway setup is optional. Manual payments do not require a payment gateway. Create a disabled payment or SMTP configuration only if needed; credentials are required for that configuration.'),
         if (_busy) const LinearProgressIndicator(),
         if (_message != null) Text(_message!),
         OutlinedButton(onPressed: _busy ? null : () => unawaited(_load()), child: const Text('Refresh verified integrations')),

@@ -9,6 +9,7 @@ import 'package:clinic_system_pro/features/unified_search/data/search_source.dar
 import 'package:clinic_system_pro/features/unified_search/presentation/search_screen.dart';
 import 'package:go_router/go_router.dart';
 import 'package:clinic_system_pro/core/session/system_roles.dart';
+import 'package:clinic_system_pro/core/session/rel01_role_policy.dart';
 import 'package:clinic_system_pro/features/support_profile/data/support_profile_source.dart';
 import 'package:clinic_system_pro/features/support_profile/presentation/support_profile_screen.dart';
 
@@ -725,11 +726,7 @@ GoRouter createAppRouter({
         return '/login';
       }
       final requestedPath = state.uri.path;
-      final restrictedAdminPath =
-          requestedPath == '/consultations' ||
-          requestedPath.startsWith('/consultations/') ||
-          requestedPath == '/clinical-orders' ||
-          requestedPath.startsWith('/clinical-orders/');
+      final restrictedAdminPath = const ['appointments', 'billing', 'surgery', 'consultations', 'clinical-orders', 'reports', 'pending-work'].any((segment) => requestedPath == '/$segment' || requestedPath.startsWith('/$segment/'));
       final clinicalGuard = sessionNavigationGuard;
       final clinicalLoader = loadHomeSession;
       if (restrictedAdminPath &&
@@ -747,7 +744,7 @@ GoRouter createAppRouter({
                 actor == null) {
               return '/login';
             }
-            return actor.role.trim().toLowerCase() == 'admin' ? '/home' : null;
+            return rel01AllowsRoute(requestedPath, actor.role) ? null : '/home';
           } on Object {
             return '/login';
           }

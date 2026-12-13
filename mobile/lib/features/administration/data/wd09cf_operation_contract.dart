@@ -163,7 +163,7 @@ extension Wd09cfActionDetails on Wd09cfAction {
     Wd09cfAction.assetAssign ||
     Wd09cfAction.assetReturn => wd09cfAssetRoles,
     Wd09cfAction.settingsUpdate => const <String>{'admin'},
-    Wd09cfAction.reportGenerate => wd09cfReportRoles,
+    Wd09cfAction.reportGenerate => const <String>{},
     Wd09cfAction.payrollCreate ||
     Wd09cfAction.payrollMarkPaid => wd09cfPayrollRoles,
     Wd09cfAction.leaveRequest => wd09cfStaffRoles,
