@@ -587,7 +587,6 @@ def create_dispense_record_route():
     "/dispense/<int:dispense_record_id>"
 )
 @emergency_aware_role_required(
-    Role.ADMIN,
     Role.PHARMACIST,
 )
 @active_staff_required
@@ -656,7 +655,6 @@ def get_dispense_record_route(
     "/prescriptions/<int:prescription_id>/dispense-records"
 )
 @emergency_aware_role_required(
-    Role.ADMIN,
     Role.PHARMACIST,
 )
 @active_staff_required
