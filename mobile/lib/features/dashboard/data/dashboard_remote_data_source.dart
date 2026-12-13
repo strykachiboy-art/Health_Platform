@@ -4,6 +4,7 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 
 import 'models/dashboard_snapshot.dart';
+import 'models/dashboard_history.dart';
 
 /// Refuses to show a response fetched for an older user, role, or clinic.
 /// No credentials or response body are included in error messages.
@@ -121,5 +122,47 @@ class DashboardRemoteDataSource {
       throw const FormatException('Dashboard reporting period mismatch.');
     }
     return snapshot;
+  }
+
+  /// Historical reads share the existing verified session and pinned HTTP client.
+  Future<DashboardHistory> fetchHistory({
+    required String expectedRole,
+    required int? expectedClinicId,
+    String preset = 'today',
+    DateTime? dateFrom,
+    DateTime? dateTo,
+  }) async {
+    if (!historyPresets.containsKey(preset) ||
+        (preset == 'custom' ? dateFrom == null || dateTo == null : dateFrom != null || dateTo != null)) {
+      throw ArgumentError('Invalid historical date selection.');
+    }
+    if (dateFrom != null && dateTo != null) {
+      final a = DateTime.utc(dateFrom.year,dateFrom.month,dateFrom.day);
+      final b = DateTime.utc(dateTo.year,dateTo.month,dateTo.day);
+      if (a.year < 2000 || b.isBefore(a) || b.difference(a).inDays >= 366) {
+        throw ArgumentError('Invalid historical date range.');
+      }
+    }
+    final revision = sessionNavigationGuard?.revision;
+    if (sessionNavigationGuard == null || !_isCurrentGuard(revision) || !historyAvailableFor(expectedRole,expectedClinicId)) {
+      throw const DashboardSessionMismatchException();
+    }
+    final before = await _requireSession();
+    if (!_isCurrentGuard(revision) || before.role.toLowerCase() != expectedRole ||
+        before.clinicContextId != expectedClinicId ||
+        (expectedRole == 'super_admin' ? before.tenantId != null : before.tenantId?.isNotEmpty != true)) {
+      throw const DashboardSessionMismatchException();
+    }
+    final response = await apiClient.getJson(Uri(path:'api/v1/dashboard/history',queryParameters:{
+      'preset':preset,
+      if (dateFrom != null) 'date_from':historyDate(dateFrom),
+      if (dateTo != null) 'date_to':historyDate(dateTo),
+    }).toString(), bearerToken:before.accessToken);
+    if (!_isCurrentGuard(revision)) throw const DashboardSessionMismatchException();
+    final after = await _requireSession();
+    if (!_isCurrentGuard(revision) || !_sameSession(before,after) || before.refreshToken != after.refreshToken) {
+      throw const DashboardSessionMismatchException();
+    }
+    return DashboardHistory.fromEnvelope(response,role:expectedRole,clinicId:expectedClinicId,preset:preset,dateFrom:dateFrom,dateTo:dateTo);
   }
 }

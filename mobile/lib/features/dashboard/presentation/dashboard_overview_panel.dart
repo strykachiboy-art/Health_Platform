@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/core/config/integration_profile.dart';
 import 'c8_dashboard_appointments.dart';
+import '../data/models/dashboard_history.dart';
+import 'dashboard_history_screen.dart';
 
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
@@ -274,6 +276,25 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> with Wi
                 ),
               ],
             ),
+            if (widget.sessionNavigationGuard != null &&
+                widget.sessionNavigationGuard!.canAccessProtectedRoutes &&
+                identical(widget.dataSource.sessionNavigationGuard, widget.sessionNavigationGuard) &&
+                historyAvailableFor(widget.expectedRole.toLowerCase(), widget.expectedClinicId))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: OutlinedButton.icon(
+                  key: const ValueKey('dash-hist-open'),
+                  icon: const Icon(Icons.bar_chart),
+                  label: const Text('Historical analytics'),
+                  onPressed: () => unawaited(Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(builder: (_) => DashboardHistoryScreen(
+                      source: widget.dataSource, role: widget.expectedRole.toLowerCase(),
+                      clinicId: widget.expectedClinicId, guard: widget.sessionNavigationGuard!,
+                      refreshHints: widget.refreshHints,
+                    )),
+                  )),
+                ),
+              ),
             if (isClinicIntegrationProfile && widget.sessionNavigationGuard != null &&
                 identical(widget.dataSource.sessionNavigationGuard, widget.sessionNavigationGuard) &&
                 (widget.expectedClinicId ?? 0) > 0 && const ['doctor','patient'].contains(widget.expectedRole.toLowerCase()))
