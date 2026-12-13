@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import 'chat_lazy_list.dart';
 import 'package:uuid/uuid.dart';
 
 import '../data/chat_f_scoped_client.dart';
@@ -876,15 +878,21 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
     );
   }
 
-  Widget _list() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
+  Widget _list({bool includeDetails = false}) => ChatLazyList(
+    scrollKey: ValueKey('chat-perf-workspace-$_section-$_page'),
+    header: [
       if (_section == 'contacts') ...[
         TextField(controller: _contactSearch, enabled: _canAct, maxLength: 100, decoration: const InputDecoration(labelText: 'Search eligible staff'), onSubmitted: (_) { if (_canAct) { _page = 1; _contactQuery = _contactSearch.text.trim(); unawaited(_load(preserveContacts: true)); } }),
         OutlinedButton(onPressed: _canAct ? () { _page = 1; _contactQuery = _contactSearch.text.trim(); unawaited(_load(preserveContacts: true)); } : null, child: const Text('Search staff')),
       ],
+    ],
+    rowIds: [
       for (final row in _rows)
-        if (_section == 'contacts')
+        'chat-perf-$_section-${_section == 'contacts' ? row['user_id'] : row['id']}',
+    ],
+    rowBuilder: (context, index) {
+      final row = _rows[index];
+      return _section == 'contacts' ?
           CheckboxListTile(
             value: _chosen.contains(row['user_id']),
             title: Text('${row['name']}'),
@@ -901,8 +909,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
                   })
                 : null,
           )
-        else
-          ListTile(
+        : ListTile(
             key: ValueKey('communication-session-${row['id']}'),
             leading: Icon(row['media_kind'] == 'video' ? Icons.videocam_outlined : Icons.call_outlined),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -922,7 +929,9 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
                     _reason.clear();
                   })
                 : null,
-          ),
+          );
+    },
+    footer: [
       const SizedBox(height: 12),
       Wrap(
         spacing: 8,
@@ -961,6 +970,10 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
             ),
         ],
       ),
+      if (includeDetails) ...[
+        const SizedBox(height: 16),
+        CommunicationPanel(child: _details()),
+      ],
     ],
   );
   @override
@@ -1037,7 +1050,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
                             children: [
                               SizedBox(
                                 width: constraints.maxWidth * 0.37,
-                                child: SingleChildScrollView(
+                                child: Padding(
                                   padding: const EdgeInsets.all(12),
                                   child: CommunicationPanel(child: _list()),
                                 ),
@@ -1051,9 +1064,9 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
                               ),
                             ],
                           )
-                        : ListView(
+                        : Padding(
                             padding: const EdgeInsets.all(12),
-                            children: [CommunicationPanel(child: _list()), const SizedBox(height: 16), CommunicationPanel(child: _details())],
+                            child: CommunicationPanel(child: _list(includeDetails: true)),
                           ),
                   ),
                 ],

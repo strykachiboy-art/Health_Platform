@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'chat_lazy_list.dart';
+
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 
 import '../data/chat_f_scoped_client.dart';
@@ -52,6 +54,7 @@ class _ClinicChatTextConversationScreenState
     extends State<ClinicChatTextConversationScreen> {
   final _draft = TextEditingController();
   final _historyScroll = ScrollController();
+  int _followRequest = 0;
   bool _newerAvailable = false;
   late ClinicChatTextMutationRemoteDataSource _writes;
   late ClinicChatMediaRemoteDataSource _media;
@@ -175,14 +178,12 @@ class _ClinicChatTextConversationScreenState
     if (force && mounted) setState(() => _newerAvailable = false);
     final generation = _generation;
     final revision = widget.dataSource.sessionNavigationGuard.revision;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_valid(generation, revision) || _page?.page != 1 ||
-          !_historyScroll.hasClients ||
-          (widget.realtimeEnabled && _live?.isReady != true)) {
-        return;
-      }
-      _historyScroll.jumpTo(_historyScroll.position.maxScrollExtent);
-    });
+    final request = ++_followRequest;
+    followChatEnd(_historyScroll, () =>
+        mounted && request == _followRequest &&
+        _valid(generation, revision) && !_newerAvailable &&
+        _page?.page == 1 &&
+        (!widget.realtimeEnabled || _live?.isReady == true));
   }
 
   void _onLiveChanged() {
@@ -993,11 +994,12 @@ class _ClinicChatTextConversationScreenState
             )
           : widget.realtimeEnabled && _live?.isReady != true && !routineRefresh
           ? _buildRealtimeBlockedView(context)
-          : ListView(
-              key: const ValueKey('chat-c-history'),
+          : ChatLazyList(
+              scrollKey: const ValueKey('chat-c-history'),
               controller: _historyScroll,
               padding: const EdgeInsets.all(16),
-              children: [
+              onUserScroll: () { _followRequest++; },
+              header: [
                 Text(
                   widget.realtimeEnabled
                       ? 'Live notifications · authenticated server history'
@@ -1075,7 +1077,15 @@ class _ClinicChatTextConversationScreenState
                         ),
                       ),
                     ),
-                  for (var i = 0; i < ordered.length; i++) ...[
+                ],
+              ],
+              rowIds: [
+                if (conversation != null && page != null)
+                  for (final item in ordered) 'chat-perf-message-${item.id}',
+              ],
+              rowBuilder: (context, i) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                     if (i == 0 ||
                         _formatDateHeader(ordered[i].createdAt) !=
                             _formatDateHeader(ordered[i - 1].createdAt))
@@ -1097,7 +1107,10 @@ class _ClinicChatTextConversationScreenState
                         ),
                       ),
                     _buildMessageBubble(context, ordered[i], enabled),
-                  ],
+                ],
+              ),
+              footer: [
+                if (conversation != null && page != null) ...[
                   if (page.hasPrevious)
                     Center(
                       child: Padding(
