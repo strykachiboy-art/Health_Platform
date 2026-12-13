@@ -61,6 +61,7 @@ Widget _app(
   MockClient client,
   SessionNavigationGuard guard, {
   String role = 'nurse',
+  bool pushRoute = false,
 }) {
   final source = NursingNoteWorkflowRemoteDataSource(
     apiClient: ApiClient(
@@ -81,7 +82,18 @@ Widget _app(
     ),
     sessionNavigationGuard: guard,
   );
-  return MaterialApp(home: NursingNotesScreen(dataSource: source));
+  if (!pushRoute) {
+    return MaterialApp(home: NursingNotesScreen(dataSource: source));
+  }
+  return MaterialApp(home: Builder(builder: (context) {
+    return Scaffold(body: TextButton(
+      key: const ValueKey('closure-note-open'),
+      onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
+        builder: (_) => NursingNotesScreen(dataSource: source),
+      )),
+      child: const Text('Open nursing notes'),
+    ));
+  }));
 }
 
 void _wide(WidgetTester tester) {
@@ -98,6 +110,96 @@ Future<void> _review(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('CLOSURE-NOTE01 dirty draft blocks context loss and requires explicit discard', (tester) async {
+    _wide(tester);
+    var writes = 0;
+    final client = MockClient((req) async {
+      if (req.method != 'GET') {
+        writes++;
+      }
+      return _get(req);
+    });
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    await tester.pumpWidget(_app(client, guard));
+    await _review(tester);
+    final editor = find.byKey(const ValueKey('p23e-e-text'));
+    await tester.enterText(editor, 'Unsaved synthetic nursing note');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('closure-note-unsaved')), findsOneWidget);
+    expect(tester.widget<TextField>(find.byKey(const ValueKey('p23e-e-patient'))).enabled, isFalse);
+    expect(tester.widget<OutlinedButton>(find.byKey(const ValueKey('win07-pick-patient'))).onPressed, isNull);
+    expect(tester.widget<FilledButton>(find.byKey(const ValueKey('p23e-e-review'))).onPressed, isNull);
+    expect(tester.widget<ListTile>(find.byKey(const ValueKey('p23e-e-note-20'))).onTap, isNull);
+    expect(tester.widget<OutlinedButton>(find.byKey(const ValueKey('p23e-e-new'))).onPressed, isNull);
+    await tester.tap(find.byKey(const ValueKey('closure-note-discard')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(editor).controller!.text, 'Unsaved synthetic nursing note');
+    await tester.tap(find.byKey(const ValueKey('closure-note-discard')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('closure-note-discard-confirm')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(editor).controller!.text, isEmpty);
+    expect(find.byKey(const ValueKey('closure-note-unsaved')), findsNothing);
+    expect(tester.widget<TextField>(find.byKey(const ValueKey('p23e-e-patient'))).enabled, isTrue);
+    expect(writes, 0);
+  });
+
+  testWidgets('CLOSURE-NOTE01 back navigation retains dirty note until discarded', (tester) async {
+    _wide(tester);
+    final client = MockClient((req) async => _get(req));
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    await tester.pumpWidget(_app(client, guard, pushRoute: true));
+    await tester.tap(find.byKey(const ValueKey('closure-note-open')));
+    await tester.pumpAndSettle();
+    await _review(tester);
+    await tester.tap(find.byKey(const ValueKey('p23e-e-note-20')));
+    await tester.pumpAndSettle();
+    final editor = find.byKey(const ValueKey('p23e-e-text'));
+    await tester.enterText(editor, 'Changed synthetic progress note');
+    await tester.pumpAndSettle();
+    final nav = Navigator.of(tester.element(editor));
+    await nav.maybePop();
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(editor).controller!.text, 'Changed synthetic progress note');
+    await tester.tap(find.byKey(const ValueKey('closure-note-discard')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('closure-note-discard-confirm')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(editor).controller!.text, 'Documented patient progress');
+    await nav.maybePop();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('closure-note-open')), findsOneWidget);
+    expect(editor, findsNothing);
+  });
+
+  testWidgets('CLOSURE-NOTE01 revocation clears unsaved private text without confirmation', (tester) async {
+    _wide(tester);
+    final client = MockClient((req) async => _get(req));
+    addTearDown(client.close);
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    await tester.pumpWidget(_app(client, guard));
+    await _review(tester);
+    await tester.enterText(find.byKey(const ValueKey('p23e-e-text')), 'Private synthetic draft');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('closure-note-discard')));
+    await tester.pumpAndSettle();
+    guard.markSignedOut();
+    await tester.pumpAndSettle();
+    expect(find.text('Private synthetic draft', skipOffstage: false), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('closure-note-discard-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('p23e-e-text')), findsNothing);
+    expect(find.byKey(const ValueKey('p23e-e-unavailable')), findsOneWidget);
+    expect(find.byKey(const ValueKey('closure-note-unsaved')), findsNothing);
+  });
+
   testWidgets('nurse sees notes and no writes occur on review', (tester) async {
     _wide(tester);
     var writes = 0;
