@@ -231,3 +231,24 @@ def get_surgery_case_documentation_read_route(surgical_case_id: int):
         return jsonify({'success': True, 'data': data}), 200
     except DomainError as exc:
         return _domain_error_response(exc)
+
+
+# DASH-HIST-01: historical events are separate from mutable live overview.
+@dashboard_bp.get('/history')
+@jwt_required()
+def get_dashboard_history_route():
+    from app.modules.dashboard.services.history_service import get_history
+    from app.modules.clinic.services.session_authority import TenantContextDenied
+    try:
+        allowed = {'preset', 'date_from', 'date_to'}
+        if set(request.args) - allowed or any(len(request.args.getlist(k)) != 1 for k in request.args):
+            raise ValidationError('Invalid historical dashboard parameters')
+        if 'X-Emergency-Access-ID' in request.headers:
+            raise TenantContextDenied('Emergency access does not grant analytics authority')
+        data = get_history(_current_user_id(), get_jwt(), request.args.get('preset', 'today'),
+                           request.args.get('date_from'), request.args.get('date_to'))
+        response = jsonify({'success': True, 'data': data})
+        response.headers['Cache-Control'] = 'no-store'
+        return response, 200
+    except DomainError as exc:
+        return _domain_error_response(exc)
