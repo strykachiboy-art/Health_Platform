@@ -29,7 +29,7 @@ def void_unpaid(clinic_id, record_id, user_id):
     from app.modules.billing.models.billing_model import Payment
     from app.modules.chat.services.chat_management_service import require_eligible_staff
     actor = require_eligible_staff(clinic_id, user_id)
-    if actor.role.value != 'admin':
+    if actor.role.value != 'accountant':
         raise NotFoundError('Invoice unavailable')
     _lock_clinic(clinic_id)
     ensure_clinic_active(clinic_id)
@@ -108,7 +108,7 @@ def thermal_pair(clinic, record, paper, role, staff, user_id):
     from .thermal import render_payment
     from app.modules.chat.services.chat_management_service import require_eligible_staff
     require_eligible_staff(clinic,user_id)
-    if role not in ('ADMIN','ACCOUNTANT') or type(paper) is not int or paper not in (58,80):
+    if role != 'ACCOUNTANT' or type(paper) is not int or paper not in (58,80):
         raise PrintDenied('Thermal proof unavailable')
     doc=ext.snapshot('payment_record',record,clinic,role,staff)
     life.lock_source(doc)

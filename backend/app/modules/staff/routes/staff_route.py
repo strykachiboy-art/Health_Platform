@@ -579,6 +579,43 @@ def _serialize_excuse_list(
     )
 
 
+@staff_bp.get('/selection/unlinked-accounts')
+@role_required(Role.ADMIN)
+def select_unlinked_staff_accounts():
+    """Existing active account/grant only; no account creation or implied role grant."""
+    from sqlalchemy import and_, or_, select
+    from app.core.utils import specialized_selection as selection
+    from app.modules.clinic.models.clinic_model import Clinic
+    from app.modules.clinic.models.organization_model import ClinicMembership, TenantMembership
+    from app.modules.clinic.services.clinic_service import ensure_clinic_active
+    from app.modules.clinic.services.tenant_boundary import require_tenant_clinic_access, TenantAccessDenied
+    from app.modules.staff.models.staff_model import Staff
+    try:
+        actor = _current_user()
+        cid = _current_clinic_id(actor)
+        ensure_clinic_active(cid)
+        clinic = db.session.get(Clinic, cid)
+        try:
+            require_tenant_clinic_access(user_id=actor.id, organization_id=clinic.organization_id, clinic_id=cid)
+        except TenantAccessDenied as exc:
+            raise NotFoundError('Staff provisioning unavailable') from exc
+        roles = tuple(r for r in Role if r not in (Role.PATIENT, Role.SUPER_ADMIN, Role.SUPPORT_STAFF))
+        role_match = or_(*(and_(User.role == r, ClinicMembership.role == r.value) for r in roles))
+        stmt = (select(User).join(ClinicMembership, ClinicMembership.user_id == User.id)
+            .join(TenantMembership, and_(TenantMembership.user_id == User.id,
+                TenantMembership.organization_id == ClinicMembership.organization_id))
+            .where(User.clinic_id == cid, User.is_active.is_(True),
+                ClinicMembership.clinic_id == cid, ClinicMembership.organization_id == clinic.organization_id,
+                ClinicMembership.is_active.is_(True), ClinicMembership.revoked_at.is_(None),
+                TenantMembership.is_active.is_(True), TenantMembership.status == 'active', role_match,
+                ~select(Staff.id).where(Staff.user_id == User.id).exists()))
+        return selection.response(cid, stmt, User, (User.email,),
+            lambda u: {'id':u.id,'user_id':u.id,'clinic_id':cid,'role':u.role.value,'label':u.email},
+            order=(User.email.asc(),User.id.asc()))
+    except DomainError as exc:
+        return _domain_error_response(exc)
+
+
 @staff_bp.post("")
 @role_required(*MANAGEMENT_ROLES)
 def create_staff_route():

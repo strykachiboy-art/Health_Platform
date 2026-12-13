@@ -24,7 +24,7 @@ def enabled():
 def _configured():
     if not enabled():
         raise NotFoundError('Private profile image unavailable')
-    root, key, scanner, _ = media._configured()
+    root, key, scanner, _ = media.private_storage_configured()
     return root, key, scanner
 
 

@@ -62,6 +62,11 @@ _TYPES = {
 def _configured() -> tuple[Path, Fernet | MultiFernet, object, object]:
     if not staged_enabled(current_app, "CHAT_MEDIA_ENABLED"):
         raise ValidationError("Chat media is not enabled")
+    return private_storage_configured()
+
+
+def private_storage_configured() -> tuple[Path, Fernet | MultiFernet, object, object]:
+    """Storage prerequisites only. Each caller MUST establish its own feature authority."""
     raw = current_app.config.get("CHAT_MEDIA_PRIVATE_ROOT")
     if not isinstance(raw, str) or not raw or not Path(raw).is_absolute():
         raise ValidationError("Private chat media storage is not configured")

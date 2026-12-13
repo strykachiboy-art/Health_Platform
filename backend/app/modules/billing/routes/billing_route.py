@@ -298,7 +298,7 @@ def _read_idempotency_key():
     "/invoices",
     methods=["POST"],
 )
-@role_required(Role.ADMIN)
+@role_required(Role.ACCOUNTANT)
 def create_invoice_route():
     payload, error = _payload(
         CreateInvoiceRequest
@@ -387,7 +387,7 @@ def create_invoice_route():
     "/invoices/outstanding",
     methods=["GET"],
 )
-@role_required(Role.ADMIN)
+@role_required(Role.ACCOUNTANT)
 def get_outstanding_invoices_route():
     payload, error = _query_payload(
         OutstandingInvoiceQuery
@@ -432,7 +432,7 @@ def get_outstanding_invoices_route():
     "/payments/initialize",
     methods=["POST"],
 )
-@role_required(Role.ADMIN)
+@role_required(Role.ACCOUNTANT)
 def initialize_payment_route():
     payload, error = _payload(
         InitializePaymentRequest
@@ -585,7 +585,7 @@ def payment_webhook_route(
     "/payments",
     methods=["POST"],
 )
-@role_required(Role.ADMIN)
+@role_required(Role.ACCOUNTANT)
 def record_payment_route():
     payload, error = _payload(
         RecordPaymentRequest
@@ -660,7 +660,7 @@ def record_payment_route():
     "/invoices/mark-overdue",
     methods=["POST"],
 )
-@role_required(Role.ADMIN)
+@role_required(Role.ACCOUNTANT)
 def mark_overdue_invoices_route():
     try:
         clinic_id = _current_clinic_id()
@@ -684,23 +684,23 @@ def mark_overdue_invoices_route():
     except DomainError as exc:
         return _domain_error_response(exc)
 
-# SELECT01 B3: existing Admin-only billing authority; no payment initiation here.
+# SELECT01 B3: Accountant billing authority; no payment initiation here.
 
 @billing_bp.get('/selection/invoices')
-@role_required(Role.ADMIN)
+@role_required(Role.ACCOUNTANT)
 def b3_billing_invoices():
     from app.core.utils import administrative_selection as b3_selection
     return b3_selection.invoices(_current_clinic_id())
 
 @billing_bp.get('/selection/invoices/<int:invoice_id>/payments')
-@role_required(Role.ADMIN)
+@role_required(Role.ACCOUNTANT)
 def b3_billing_payments(invoice_id):
     from app.core.utils import administrative_selection as b3_selection
     return b3_selection.payments(_current_clinic_id(), invoice_id)
 
 
 @billing_bp.post('/invoices/<int:invoice_id>/void-unpaid')
-@role_required(Role.ADMIN)
+@role_required(Role.ACCOUNTANT)
 def void_unpaid_invoice_route(invoice_id):
     from app.modules.printing.services.document_closure import void_unpaid
     from app.modules.printing.services.print_policy import PrintDenied

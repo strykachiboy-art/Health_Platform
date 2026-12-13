@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.extensions import db
 
@@ -67,10 +68,26 @@ def _validate_positive_id(
         )
 
 
+def _period_timezone(clinic_id: int | None):
+    # A platform-wide dashboard has no single clinic day. Keep it in UTC.
+    if clinic_id is None:
+        return timezone.utc
+    from app.core.exceptions import ValidationError
+    from app.modules.clinic.models.clinic_model import Clinic
+    clinic = db.session.get(Clinic, clinic_id)
+    if clinic is None:
+        raise ValidationError('Dashboard clinic unavailable')
+    try:
+        return ZoneInfo(clinic.timezone)
+    except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:
+        raise ValidationError('Clinic timezone must be configured correctly') from exc
+
+
 def resolve_dashboard_period(
     query: DashboardQuerySchema | None,
+    *, clinic_id: int | None = None,
 ) -> DashboardPeriodSchema:
-    today = _utcnow().date()
+    today = _utcnow().astimezone(_period_timezone(clinic_id)).date()
 
     if query is None:
         return DashboardPeriodSchema(
@@ -89,20 +106,22 @@ def resolve_dashboard_period(
 
 def period_bounds(
     period: DashboardPeriodSchema,
+    *, clinic_id: int | None = None,
 ) -> tuple[datetime, datetime]:
+    zone = _period_timezone(clinic_id)
     start = datetime.combine(
         period.date_from,
         time.min,
-        tzinfo=timezone.utc,
+        tzinfo=zone,
     )
 
     end = datetime.combine(
         period.date_to + timedelta(days=1),
         time.min,
-        tzinfo=timezone.utc,
+        tzinfo=zone,
     )
 
-    return start, end
+    return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
 
 
 def build_dashboard_context(
@@ -221,7 +240,7 @@ def build_chat_summary(
     )
 
     start, end = period_bounds(
-        period,
+        period, clinic_id=clinic_id,
     )
 
     participant_conversations = (
@@ -421,7 +440,7 @@ def build_ai_aggregates(
     user_id: int | None = None,
 ) -> dict[str, Any]:
     start, end = period_bounds(
-        period,
+        period, clinic_id=clinic_id,
     )
 
     filters = [

@@ -12,11 +12,11 @@ from typing import Mapping
 
 _ALLOWED = {
     'prescription_record': frozenset(('DOCTOR',)),
-    'payment_record': frozenset(('ADMIN','ACCOUNTANT')),
+    'payment_record': frozenset(('ACCOUNTANT',)),
     "payroll": frozenset(("ADMIN", "ACCOUNTANT")),
-    'invoice': frozenset(('ADMIN', 'ACCOUNTANT')),
-    'appointment': frozenset(('ADMIN', 'RECEPTIONIST', 'DOCTOR')),
-    'lab_order': frozenset(('ADMIN', 'LAB_TECHNICIAN')),
+    'invoice': frozenset(('ACCOUNTANT',)),
+    'appointment': frozenset(('RECEPTIONIST', 'DOCTOR')),
+    'lab_order': frozenset(('LAB_TECHNICIAN',)),
     'released_lab_result': frozenset(('PATIENT',)),
     'staged_radiology_copy': frozenset(('PATIENT',)),
     'radiology_draft': frozenset(('DOCTOR',)),

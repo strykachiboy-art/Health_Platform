@@ -81,6 +81,41 @@ SUPPORTED_PDF_TYPES = SUPPORTED_CSV_TYPES
 
 UNSUPPORTED_TYPES = set()
 
+# Clinic-wide exports are not equivalent to assigned-record access. This
+# conservative candidate preserves only the reviewed, role-specific exports.
+# Doctor/Nurse assignment-scoped exports require a separate gatherer review.
+_REPORT_ROLE_TYPES = {
+    Role.ADMIN: frozenset((ReportType.OVERVIEW, ReportType.STAFF, ReportType.INVENTORY)),
+    Role.ACCOUNTANT: frozenset((ReportType.BILLING,)),
+    Role.RECEPTIONIST: frozenset((ReportType.APPOINTMENTS,)),
+    Role.PHARMACIST: frozenset((ReportType.PHARMACY,)),
+    Role.LAB_TECHNICIAN: frozenset((ReportType.LAB,)),
+}
+
+
+def report_types_for(requester):
+    actor = getattr(requester, 'user', None)
+    return _REPORT_ROLE_TYPES.get(getattr(actor, 'role', None), frozenset())
+
+
+def _require_report_type(requester, report_type):
+    if report_type not in report_types_for(requester):
+        raise NotFoundError('Report unavailable for this role')
+
+
+def report_capabilities(requester_user_id, clinic_id):
+    requester = _get_requester(requester_user_id)
+    _resolve_clinic_scope(requester, clinic_id)
+    _require_active_clinic(clinic_id)
+    allowed = report_types_for(requester)
+    return {'clinic_id': clinic_id, 'items': [
+        {'report_type': kind.value, 'formats': [fmt.value for fmt, types in (
+            (ReportFormat.CSV, SUPPORTED_CSV_TYPES), (ReportFormat.XLSX, SUPPORTED_XLSX_TYPES),
+            (ReportFormat.PDF, SUPPORTED_PDF_TYPES)) if kind in types]}
+        for kind in sorted(allowed, key=lambda r:r.value) if kind not in UNSUPPORTED_TYPES
+    ], 'assignment_scoped_exports_available': False}
+
+
 
 # ============================================================================
 # General helpers
@@ -2300,7 +2335,78 @@ def get_report(
                 "Unauthorized report access"
             )
 
+    _require_report_type(requester, report.report_type)
     return report
+
+
+REPORT_DOWNLOAD_LIMIT = 32 * 1024 * 1024
+
+
+def _checked_report_file(report):
+    """Read only the canonical private file belonging to the authorized row.
+
+    The report directory is operator-owned. No caller-supplied file path,
+    link traversal, public-root overlap, nonregular file or unbounded read.
+    """
+    import re
+    import stat
+    from pathlib import Path
+    from flask import current_app
+    try:
+        raw = report.file_url
+        if not isinstance(raw, str) or not raw:
+            raise ValueError('missing')
+        root = Path(_get_storage_directory())
+        path = Path(raw)
+        if not root.is_absolute() or not path.is_absolute() or path.parent != root:
+            raise ValueError('scope')
+        fmt = report.report_format.value
+        kind = report.report_type.value
+        if fmt not in ('csv', 'xlsx', 'pdf') or not re.fullmatch(
+                rf'clinic_{report.clinic_id}_{re.escape(kind)}_[0-9a-f]{{32}}\.{fmt}', path.name):
+            raise ValueError('name')
+        for candidate in (path, root, *root.parents):
+            info = candidate.lstat()
+            if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & 0x400:
+                raise ValueError('link')
+        if not root.is_dir() or path.resolve(strict=True).parent != root.resolve(strict=True):
+            raise ValueError('scope')
+        for public in (current_app.static_folder, current_app.config.get('STORAGE_PUBLIC_ROOT'),
+                       current_app.config.get('STORAGE_ROOT')):
+            if public:
+                other = Path(public).resolve()
+                resolved = root.resolve()
+                if resolved == other or other in resolved.parents or resolved in other.parents:
+                    raise ValueError('public')
+        before = path.lstat()
+        if not stat.S_ISREG(before.st_mode) or not 0 < before.st_size <= REPORT_DOWNLOAD_LIMIT:
+            raise ValueError('size/type')
+        flags = os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+        with os.fdopen(os.open(path, flags), 'rb') as stream:
+            opened = os.fstat(stream.fileno())
+            if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino):
+                raise ValueError('identity')
+            data = stream.read(REPORT_DOWNLOAD_LIMIT + 1)
+        if not data or len(data) > REPORT_DOWNLOAD_LIMIT or len(data) != opened.st_size:
+            raise ValueError('size')
+        return data, fmt
+    except (OSError, ValueError, TypeError, AttributeError, RuntimeError):
+        raise NotFoundError('Report file unavailable') from None
+
+
+def read_report_download(*, report_id, requester_user_id, clinic_id):
+    # Existing service enforces active staff, explicit tenant/clinic grant and
+    # category permissions. The selected clinic is checked independently.
+    report = get_report(report_id, requester_user_id)
+    if report.clinic_id != clinic_id:
+        raise NotFoundError('Report file unavailable')
+    _require_active_clinic(clinic_id)
+    data, fmt = _checked_report_file(report)
+    create_audit_log(action=AuditAction.VIEW, entity_type='GeneratedReport',
+                     entity_id=report.id, user_id=requester_user_id,
+                     description='Authorized report download', clinic_id=clinic_id)
+    db.session.commit()
+    return data, fmt
 
 
 def list_reports(
@@ -2381,7 +2487,9 @@ def list_reports(
             report_format
         )
 
-    filters = []
+    if report_type is not None:
+        _require_report_type(requester, report_type)
+    filters = [GeneratedReport.report_type.in_(tuple(report_types_for(requester)))]
 
     if clinic_scope is not None:
         filters.append(
@@ -2586,6 +2694,7 @@ def generate_report(
         clinic_id
     )
 
+    _require_report_type(requester, report_type)
     if report_type in UNSUPPORTED_TYPES:
         raise ValidationError(
             f"Report type '{report_type.value}' "

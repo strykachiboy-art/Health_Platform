@@ -459,6 +459,26 @@ def create_staff(
                 "User account is inactive"
             )
 
+        if user.role in (Role.PATIENT, Role.SUPER_ADMIN):
+            raise ValidationError('Account is not eligible for a clinic staff profile')
+
+        # The selector is not authorization. Validate the target again at
+        # the actual creation boundary; do not mint missing grants here.
+        from app.modules.clinic.models.clinic_model import Clinic
+        from app.modules.clinic.models.organization_model import ClinicMembership
+        from app.modules.clinic.services.tenant_boundary import require_tenant_clinic_access, TenantAccessDenied
+        clinic = db.session.get(Clinic, clinic_id)
+        try:
+            require_tenant_clinic_access(user_id=user.id, organization_id=clinic.organization_id, clinic_id=clinic_id)
+        except TenantAccessDenied as exc:
+            raise NotFoundError('Eligible staff account unavailable') from exc
+        grant = db.session.scalar(select(ClinicMembership.id).where(
+            ClinicMembership.user_id == user.id, ClinicMembership.organization_id == clinic.organization_id,
+            ClinicMembership.clinic_id == clinic_id, ClinicMembership.role == user.role.value,
+            ClinicMembership.is_active.is_(True), ClinicMembership.revoked_at.is_(None)))
+        if grant is None:
+            raise NotFoundError('Eligible staff account unavailable')
+
         existing = db.session.execute(
             select(Staff.id).where(
                 Staff.user_id == user_id,

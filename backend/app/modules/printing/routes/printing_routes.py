@@ -137,7 +137,7 @@ def verify_issued_document(token):
 
 
 @printing_bp.get('/thermal/<int:paper>/payment/<int:payment_id>.escpos')
-@role_required(Role.ADMIN,Role.ACCOUNTANT)
+@role_required(Role.ACCOUNTANT)
 def thermal_payment_copy(paper,payment_id):
     from hashlib import sha256
     from app.modules.printing.services.thermal import render_payment
@@ -180,7 +180,7 @@ def _doc_page(state, code=200):
 
 
 @printing_bp.post('/documents/<kind>/<int:record_id>/revoke-copies')
-@role_required(Role.ADMIN, Role.ACCOUNTANT)
+@role_required(Role.ACCOUNTANT)
 def revoke_financial_copies(kind, record_id):
     # Copy revocation only; never void an invoice, reverse a payment, or
     # change a payroll record. Source-specific business authority is retained.
@@ -234,7 +234,7 @@ def document_history(kind, record_id):
 
 
 @printing_bp.get('/thermal/<int:paper>/payment/<int:payment_id>/verified-pair')
-@role_required(Role.ADMIN, Role.ACCOUNTANT)
+@role_required(Role.ACCOUNTANT)
 def verified_thermal_pair(paper,payment_id):
     from app.core.exceptions import DomainError
     from app.modules.printing.services.document_closure import thermal_pair

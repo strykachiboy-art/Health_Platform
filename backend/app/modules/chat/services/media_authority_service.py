@@ -83,8 +83,8 @@ def reconcile_patient_batch(limit=10,after_id=0):
             a=patient.appointment(cid,aid)
             s=db.session.execute(db.select(PatientSession).where(PatientSession.id==sid,PatientSession.clinic_id==cid).with_for_update().execution_options(populate_existing=True)).scalar_one_or_none()
             if s is None or s.status in patient.TERMINAL:db.session.rollback();continue
-            if patient.now()>=s.scheduled_end:
-                patient.expire(s,None);changed+=1
+            if patient.expire(s,None):
+                changed+=1
             else:
                 try:
                     patient.staged(cid);patient.current_lineage(s,a,patient.members(s))

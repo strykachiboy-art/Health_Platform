@@ -10,7 +10,7 @@ from app.core.enums.consultation_enums import (
     ConsultationType,
 )
 from app.core.enums.role_enums import Role
-from app.core.clinical_relationship import require_doctor_patient_read, require_doctor_own_staff_read
+from app.core.clinical_relationship import (require_doctor_patient_read, require_doctor_own_staff_read, require_nurse_patient_read, require_nurse_own_staff_read)
 from app.core.emergency_access.services.emergency_access_service import (
     assert_emergency_access,
 )
@@ -57,14 +57,13 @@ consultation_bp = Blueprint(
 )
 
 CONSULTATION_READ_ROLES = (
-    Role.ADMIN,
     Role.DOCTOR,
     Role.NURSE,
 )
 
+# Doctor encounter writes; nursing observations remain in nursing workflows.
 CONSULTATION_WRITE_ROLES = (
     Role.DOCTOR,
-    Role.NURSE,
 )
 
 CONSULTATION_TEMPLATE_ROLES = (
@@ -590,6 +589,7 @@ def get(consultation_id: int):
 
     else:
         require_doctor_patient_read(_get_current_user(), clinic_id, consultation.patient_id)
+        require_nurse_patient_read(_get_current_user(), clinic_id, consultation.patient_id)
 
     return jsonify({
         "success": True,
@@ -722,9 +722,10 @@ def amendments(consultation_id: int):
         return error
 
     actor = _get_current_user()
-    if actor.role == Role.DOCTOR:
+    if actor.role in (Role.DOCTOR, Role.NURSE):
         record = get_consultation(consultation_id=consultation_id, clinic_id=clinic_id)
         require_doctor_patient_read(actor, clinic_id, record.patient_id)
+        require_nurse_patient_read(actor, clinic_id, record.patient_id)
 
     rows = get_consultation_amendments(
         consultation_id=consultation_id,
@@ -835,6 +836,7 @@ def patient_consultations(patient_id: int):
         return status
 
     require_doctor_patient_read(_get_current_user(), clinic_id, patient_id)
+    require_nurse_patient_read(_get_current_user(), clinic_id, patient_id)
 
     consultations, pagination = get_consultations_for_patient(
         patient_id=patient_id,
@@ -928,6 +930,7 @@ def staff_consultations(staff_id: int):
         return error
 
     require_doctor_own_staff_read(_get_current_user(), clinic_id, staff_id)
+    require_nurse_own_staff_read(_get_current_user(), clinic_id, staff_id)
 
     consultations, pagination = get_consultations_for_staff(
         staff_id=staff_id,

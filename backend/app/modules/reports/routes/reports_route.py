@@ -247,34 +247,63 @@ def _validation_error_response(
     )
 
 
-def _serialize_report(
-    report,
-) -> dict:
-    """Serialize a report ORM instance."""
-    return (
-        GeneratedReportResponseSchema
-        .model_validate(
-            report
-        )
-        .model_dump(
-            mode="json"
-        )
-    )
+def _report_download_metadata(data):
+    data['file_url'] = f"/api/v1/reports/{data['id']}/download" if data.get('file_url') else None
+    return data
 
 
-def _serialize_report_list(
-    result: dict,
-) -> dict:
-    """Serialize a paginated report result."""
-    return (
-        GeneratedReportListResponseSchema
-        .model_validate(
-            result
-        )
-        .model_dump(
-            mode="json"
-        )
-    )
+def _serialize_report(report) -> dict:
+    return _report_download_metadata(GeneratedReportResponseSchema.model_validate(report).model_dump(mode='json'))
+
+
+def _serialize_report_list(result: dict) -> dict:
+    data = GeneratedReportListResponseSchema.model_validate(result).model_dump(mode='json')
+    data['items'] = [_report_download_metadata(item) for item in data['items']]
+    return data
+
+
+@reports_bp.get('/<int:report_id>/download')
+@role_required(*REPORT_VIEW_ROLES)
+def download_report(report_id):
+    from io import BytesIO
+    from flask import send_file
+    from app.core.exceptions import NotFoundError
+    from app.modules.reports.services.reports_service import read_report_download
+    try:
+        if request.method != 'GET' or report_id <= 0 or request.args or request.headers.get('X-Emergency-Access-ID') is not None:
+            raise NotFoundError('Report file unavailable')
+        user = _get_current_user()
+        data, fmt = read_report_download(report_id=report_id,
+            requester_user_id=_get_current_user_id(user), clinic_id=_get_current_clinic_id(user))
+        mime = {'csv':'text/csv', 'pdf':'application/pdf',
+                'xlsx':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}[fmt]
+        response = send_file(BytesIO(data), mimetype=mime, as_attachment=True,
+            download_name=f'report-{report_id}.{fmt}', max_age=0, conditional=False)
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['Content-Security-Policy'] = "sandbox; default-src 'none'"
+        return response
+    except Exception as exc:
+        db.session.rollback()
+        response, status = _handle_route_error(exc)
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+        return response, status
+
+
+@reports_bp.get('/capabilities')
+@role_required(*REPORT_VIEW_ROLES)
+def report_capabilities_route():
+    from app.modules.reports.services.reports_service import report_capabilities
+    try:
+        if request.args or request.headers.get('X-Emergency-Access-ID') is not None:
+            raise ValidationError('Invalid report capabilities request')
+        user = _get_current_user()
+        data = report_capabilities(_get_current_user_id(user), _get_current_clinic_id(user))
+        response = jsonify({'success': True, 'data': data})
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+        return response, 200
+    except Exception as exc:
+        return _handle_route_error(exc)
 
 
 @reports_bp.post("")

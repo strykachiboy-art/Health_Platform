@@ -39,6 +39,29 @@ def _json_headers(
     return headers, staff
 
 
+def _rel01_serialization_headers(app, db, make_staff, clinic, role):
+    # Explicit real membership and issuer for these exact three serializers.
+    # No fabricated JWT claims, route-auth mocks or broad fixture changes.
+    from app.modules.clinic.models.organization_model import TenantMembership, ClinicMembership
+    from app.core.auth.user.services.user_service import issue_auth_tokens
+    from app.modules.clinic.services.tenant_boundary import require_tenant_clinic_access
+    assert app.testing
+    staff = make_staff(clinic, role=role)
+    user = staff.user
+    db.session.add(TenantMembership(organization_id=clinic.organization_id,
+        user_id=user.id, role='member', status='active', is_active=True))
+    db.session.flush()
+    db.session.add(ClinicMembership(organization_id=clinic.organization_id,
+        clinic_id=clinic.id, user_id=user.id, role=role.value, is_active=True))
+    db.session.commit()
+    assert require_tenant_clinic_access(user_id=user.id,
+        organization_id=clinic.organization_id, clinic_id=clinic.id) == clinic.id
+    with app.test_request_context():
+        pair = issue_auth_tokens(user, clinic_context_id=clinic.id)
+    assert pair['role'] == role.value and pair['clinic_context_id'] == clinic.id
+    return {'Authorization': 'Bearer ' + pair['access_token'], 'Content-Type': 'application/json'}, staff
+
+
 def _report_payload(
     report_type=ReportType.PATIENTS,
     report_format=ReportFormat.CSV,
@@ -730,13 +753,13 @@ class TestCreateReport:
         self,
         client,
         clinic,
-        make_authenticated_staff,
+        app,
+        db,
+        make_staff,
         monkeypatch,
     ):
-        headers, staff = _json_headers(
-            make_authenticated_staff,
-            clinic,
-            Role.ADMIN,
+        headers, staff = _rel01_serialization_headers(
+            app, db, make_staff, clinic, Role.ACCOUNTANT,
         )
 
         report = _make_report(
@@ -798,10 +821,7 @@ class TestCreateReport:
             "active_only": True,
         }
 
-        assert data["file_url"] == (
-            "generated_reports/"
-            "clinic_1_billing_test.csv"
-        )
+        assert data["file_url"] == "/api/v1/reports/55/download"
 
         assert "created_at" in data
         assert "updated_at" in data
@@ -1269,13 +1289,13 @@ class TestGetReports:
         self,
         client,
         clinic,
-        make_authenticated_staff,
+        app,
+        db,
+        make_staff,
         monkeypatch,
     ):
-        headers, staff = _json_headers(
-            make_authenticated_staff,
-            clinic,
-            Role.ADMIN,
+        headers, staff = _rel01_serialization_headers(
+            app, db, make_staff, clinic, Role.ACCOUNTANT,
         )
 
         report = _make_report(
@@ -1318,6 +1338,7 @@ class TestGetReports:
         item = body["data"]["items"][0]
 
         assert item["id"] == 55
+        assert item["file_url"] == "/api/v1/reports/55/download"
         assert item["clinic_id"] == clinic.id
         assert item["generated_by_id"] == staff.id
         assert item["report_type"] == (
@@ -1760,13 +1781,13 @@ class TestGetSingleReport:
         self,
         client,
         clinic,
-        make_authenticated_staff,
+        app,
+        db,
+        make_staff,
         monkeypatch,
     ):
-        headers, staff = _json_headers(
-            make_authenticated_staff,
-            clinic,
-            Role.ADMIN,
+        headers, staff = _rel01_serialization_headers(
+            app, db, make_staff, clinic, Role.LAB_TECHNICIAN,
         )
 
         report = _make_report(
@@ -1816,10 +1837,7 @@ class TestGetSingleReport:
         assert data["filters"] == {
             "date_from": "2026-09-01",
         }
-        assert data["file_url"] == (
-            "generated_reports/"
-            "clinic_1_lab_test.pdf"
-        )
+        assert data["file_url"] == "/api/v1/reports/77/download"
 
         assert "created_at" in data
         assert "updated_at" in data

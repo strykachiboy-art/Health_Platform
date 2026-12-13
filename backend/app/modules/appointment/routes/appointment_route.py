@@ -45,11 +45,13 @@ appointment_bp = Blueprint(
 
 
 APPOINTMENT_ROLES = (
-    Role.ADMIN,
     Role.DOCTOR,
     Role.NURSE,
     Role.RECEPTIONIST,
 )
+
+# Scheduling is distinct from nursing read access.
+APPOINTMENT_SCHEDULING_ROLES = (Role.DOCTOR, Role.RECEPTIONIST)
 
 
 DEFAULT_PAGE = 1
@@ -280,7 +282,7 @@ def _serialize_page(pagination):
 
 
 @appointment_bp.post("/")
-@role_required(*APPOINTMENT_ROLES)
+@role_required(*APPOINTMENT_SCHEDULING_ROLES)
 @active_staff_required
 def create():
     payload = _payload(
@@ -359,7 +361,7 @@ def create():
 @appointment_bp.post(
     "/<int:appointment_id>/reschedule"
 )
-@role_required(*APPOINTMENT_ROLES)
+@role_required(*APPOINTMENT_SCHEDULING_ROLES)
 @active_staff_required
 def reschedule(
     appointment_id: int,
@@ -409,7 +411,7 @@ def reschedule(
 @appointment_bp.post(
     "/<int:appointment_id>/confirm"
 )
-@role_required(*APPOINTMENT_ROLES)
+@role_required(*APPOINTMENT_SCHEDULING_ROLES)
 @active_staff_required
 def confirm(
     appointment_id: int,
@@ -450,7 +452,7 @@ def confirm(
 @appointment_bp.post(
     "/<int:appointment_id>/cancel"
 )
-@role_required(*APPOINTMENT_ROLES)
+@role_required(*APPOINTMENT_SCHEDULING_ROLES)
 @active_staff_required
 def cancel(
     appointment_id: int,
@@ -499,7 +501,7 @@ def cancel(
 @appointment_bp.post(
     "/<int:appointment_id>/complete"
 )
-@role_required(*APPOINTMENT_ROLES)
+@role_required(Role.DOCTOR)
 @active_staff_required
 def complete(
     appointment_id: int,
@@ -548,7 +550,7 @@ def complete(
 @appointment_bp.post(
     "/<int:appointment_id>/no-show"
 )
-@role_required(*APPOINTMENT_ROLES)
+@role_required(*APPOINTMENT_SCHEDULING_ROLES)
 @active_staff_required
 def no_show(
     appointment_id: int,
@@ -599,6 +601,8 @@ def patient_appointments(
 
         page, per_page = _pagination_params()
 
+        from app.core.clinical_relationship import require_nurse_patient_read
+        require_nurse_patient_read(_current_user(), clinic_id, patient_id)
         pagination = get_appointments_for_patient(
             patient_id=patient_id,
             clinic_id=clinic_id,
@@ -652,6 +656,8 @@ def staff_appointments(
 
         page, per_page = _pagination_params()
 
+        from app.core.clinical_relationship import require_nurse_own_staff_read
+        require_nurse_own_staff_read(_current_user(), clinic_id, staff_id)
         pagination = get_appointments_for_staff(
             staff_id=staff_id,
             clinic_id=clinic_id,

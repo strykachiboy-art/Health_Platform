@@ -51,7 +51,7 @@ surgery_http_bp = Blueprint("surgery_http", __name__, url_prefix="/surgery")
 # remain outside this HTTP contract until a protected document store exists.
 _MAX_DOCUMENT_BYTES = 256 * 1024
 _MAX_JSON_BYTES = 1024 * 1024
-_READERS = (Role.ADMIN, Role.SUPER_ADMIN, Role.DOCTOR, Role.NURSE)
+_READERS = (Role.DOCTOR, Role.NURSE)
 
 
 @surgery_http_bp.after_request
@@ -537,7 +537,7 @@ def report_signatures_status_http(report_id: int):
 
 # SELECT01 B2: respect the canonical surgery read-model visibility scope.
 @surgery_http_bp.get('/selection/patients/<int:patient_id>/cases')
-@role_required(Role.ADMIN,Role.DOCTOR,Role.NURSE)
+@role_required(*_READERS)
 @active_staff_required
 def select01_surgical_cases(patient_id):
     from app.core.utils import specialized_selection as selection

@@ -81,7 +81,7 @@ def get_patient_dashboard(
     clinic_id = patient.clinic_id
 
     period = resolve_dashboard_period(
-        query,
+        query, clinic_id=clinic_id,
     )
 
     now = datetime.now(

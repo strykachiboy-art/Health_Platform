@@ -109,9 +109,16 @@ def audit(s,user_id,event,action=AuditAction.STATUS_CHANGE):
     create_audit_log(action=action,entity_type='chat_patient_session',entity_id=s.id,user_id=user_id,clinic_id=s.clinic_id,patient_id=s.patient_id,description=event,new_value={'status':s.status,'version':s.version})
 
 
+def session_deadline(s):
+    # Pending invitations and consent never permit late start. An explicitly
+    # opened session may continue within the existing four-hour session ceiling
+    # measured from scheduled start (no new persistent opened_at field).
+    return s.scheduled_start + 4 * 3600 if s.status == 'open' else s.scheduled_end
+
+
 def waiting_room_state(s, roster, user_id, timestamp):
     """Authorized consultation control state only; no presence or queue inference."""
-    if s.status in TERMINAL or timestamp >= s.scheduled_end:
+    if s.status in TERMINAL or timestamp >= session_deadline(s):
         return 'closed'
     participant = next((p for p in roster if p.user_id == user_id), None)
     if user_id not in (s.host_user_id, s.patient_user_id):
@@ -177,7 +184,7 @@ def lookup(clinic_id,user_id,session_id):
 
 
 def expire(s,user_id):
-    if s.status not in TERMINAL and now()>=s.scheduled_end:
+    if s.status not in TERMINAL and now()>=session_deadline(s):
         s.status='expired';s.ended_at=now();s.version+=1;audit(s,user_id,'patient communication expired')
         return True
     return False
@@ -277,5 +284,5 @@ def require_media_admission(clinic_id,user_id,session_id):
     No transport is enabled here. Caller owns the transaction.
     """
     s,roster,p=lookup(clinic_id,user_id,session_id)
-    if s.status!='open' or s.consented_at is None or not s.scheduled_start<=now()<s.scheduled_end or (p is not None and p.status!='accepted'):raise denied()
-    return {'session_kind':'patient_consultation','session_id':s.id,'clinic_id':s.clinic_id,'user_id':user_id,'version':s.version,'not_after':s.scheduled_end,'media_kind':s.media_kind}
+    if s.status!='open' or s.consented_at is None or not s.scheduled_start<=now()<session_deadline(s) or (p is not None and p.status!='accepted'):raise denied()
+    return {'session_kind':'patient_consultation','session_id':s.id,'clinic_id':s.clinic_id,'user_id':user_id,'version':s.version,'not_after':session_deadline(s),'media_kind':s.media_kind}

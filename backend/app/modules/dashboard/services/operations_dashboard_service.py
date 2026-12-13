@@ -154,11 +154,11 @@ def get_operations_dashboard(
     clinic_id = actor.clinic_id
 
     period = resolve_dashboard_period(
-        query,
+        query, clinic_id=clinic_id,
     )
 
     start, end = period_bounds(
-        period,
+        period, clinic_id=clinic_id,
     )
 
     appointments_today = (
