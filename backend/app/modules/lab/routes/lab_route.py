@@ -354,6 +354,31 @@ def _serialize_lab_order(order):
     }
 
 
+def _serialize_administrative_lab_order(order):
+    """Deliberately separate projection; no test names, QR, results or notes."""
+    from datetime import timezone
+    def utc_stamp(value):
+        if value is None:
+            return None
+        value = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+        return value.isoformat()
+    return {
+        "id": order.id, "clinic_id": order.clinic_id,
+        "patient_id": order.patient_id, "status": order.status.value,
+        "ordered_by_id": order.ordered_by_id,
+        "collected_by_id": order.collected_by_id,
+        "processed_by_id": order.processed_by_id,
+        "verified_by_id": order.verified_by_id,
+        "created_at": utc_stamp(order.created_at),
+        "sample_collected_at": utc_stamp(order.sample_collected_at),
+        "processed_at": utc_stamp(order.processed_at),
+        "verified_at": utc_stamp(order.verified_at),
+        "completed_at": utc_stamp(order.completed_at),
+        "updated_at": utc_stamp(order.updated_at),
+        "administrative_only": True,
+    }
+
+
 def _serialize_lab_test_page(result):
     return {
         "items": [
@@ -587,6 +612,11 @@ def get_lab_order_route(order_id: int):
                     "message": "Emergency access is not authorized",
                 }), 403
 
+        administrative = _get_current_user().role is Role.ADMIN
+        if administrative:
+            response = jsonify({"success": True, "data": _serialize_administrative_lab_order(order)})
+            response.headers["Cache-Control"] = "private, no-store, max-age=0"
+            return response, 200
         return jsonify({
             "success": True,
             "data": _serialize_lab_order(order),
@@ -645,6 +675,14 @@ def list_orders_for_patient_route():
             per_page=data.per_page,
         )
 
+        if _get_current_user().role is Role.ADMIN:
+            response = jsonify({"success": True, "data": {
+                "items": [_serialize_administrative_lab_order(order) for order in result.items],
+                "total": result.total, "page": result.page, "per_page": result.per_page,
+                "administrative_only": True,
+            }})
+            response.headers["Cache-Control"] = "private, no-store, max-age=0"
+            return response, 200
         return jsonify({
             "success": True,
             "data": _serialize_lab_order_page(result),
@@ -1092,3 +1130,54 @@ def select01_patient_lab_orders(patient_id):
 def select01_lab_order_items(order_id):
     from app.core.utils import specialized_selection as selection
     return selection.lab_items(_get_current_clinic_id(), order_id)
+
+# ROLE-GAP01 B2: specimen identity and critical-result communication.
+from flask import g as _rg_g
+from app.modules.appointment.services import role_gap_clinical_service as _rg
+
+
+def _rg_lab_response(operation,*args,write=False):
+    try:
+        if request.args:raise ValidationError('Unexpected query parameters')
+        result=operation(_get_current_clinic_id(),_rg_g.current_user_id,*args)
+        response=jsonify({'success':True,'data':result});response.headers['Cache-Control']='private, no-store, max-age=0'
+        return response,201 if write else 200
+    except DomainError as exc:
+        db.session.rollback();response=jsonify({'success':False,'error':str(exc)});response.headers['Cache-Control']='no-store';return response,exc.status_code
+
+@lab_bp.get('/orders/<int:order_id>/specimens')
+@role_required(Role.LAB_TECHNICIAN)
+@active_staff_required
+def rg_specimens(order_id):
+    return _rg_lab_response(_rg.specimen_list,order_id)
+
+@lab_bp.post('/orders/<int:order_id>/specimens')
+@role_required(Role.LAB_TECHNICIAN)
+@active_staff_required
+def rg_specimen_write(order_id):
+    return _rg_lab_response(_rg.specimen_write,order_id,request.get_json(silent=True),write=True)
+
+@lab_bp.get('/orders/<int:order_id>/critical-communication')
+@role_required(Role.LAB_TECHNICIAN,Role.DOCTOR)
+@active_staff_required
+def rg_critical_read(order_id):
+    return _rg_lab_response(_rg.critical_read,order_id)
+
+@lab_bp.post('/orders/<int:order_id>/critical-communication')
+@role_required(Role.LAB_TECHNICIAN,Role.DOCTOR)
+@active_staff_required
+def rg_critical_write(order_id):
+    return _rg_lab_response(_rg.critical_write,order_id,request.get_json(silent=True),write=True)
+
+@lab_bp.get('/orders/critical-communication-queue')
+@role_required(Role.LAB_TECHNICIAN,Role.DOCTOR)
+@active_staff_required
+def rg_critical_queue():
+    try:
+        if set(request.args)-{'page'} or any(len(request.args.getlist(k))!=1 for k in request.args):raise ValidationError('Invalid pagination')
+        raw=request.args.get('page','1')
+        if not raw.isascii() or not raw.isdigit() or len(raw)>5 or not 1<=int(raw)<=10000:raise ValidationError('Invalid pagination')
+        result=_rg.critical_queue(_get_current_clinic_id(),_rg_g.current_user_id,int(raw))
+        response=jsonify({'success':True,'data':result});response.headers['Cache-Control']='private, no-store, max-age=0';return response,200
+    except DomainError as exc:
+        db.session.rollback();return jsonify({'success':False,'error':str(exc)}),exc.status_code

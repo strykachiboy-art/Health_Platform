@@ -1284,6 +1284,9 @@ def collect_sample(
         clinic_id
     )
 
+    from app.modules.appointment.services.role_gap_clinical_service import require_collected_specimens
+    require_collected_specimens(order, scan=scanned_qr_code, collection=True)
+
     actor = _validate_actor_for_order(
         collected_by_id,
         order,
@@ -1490,6 +1493,9 @@ def process_sample(
     ensure_clinic_active(
         clinic_id
     )
+
+    from app.modules.appointment.services.role_gap_clinical_service import require_collected_specimens
+    require_collected_specimens(order)
 
     actor = _validate_actor_for_order(
         processed_by_id,
@@ -1928,6 +1934,9 @@ def enter_result(
         clinic_id
     )
 
+    from app.modules.appointment.services.role_gap_clinical_service import require_collected_specimens
+    require_collected_specimens(order)
+
     _assert_status(
         order,
         LabOrderStatus.IN_PROGRESS,
@@ -2060,6 +2069,9 @@ def verify_results(
         clinic_id
     )
 
+    from app.modules.appointment.services.role_gap_clinical_service import require_collected_specimens
+    require_collected_specimens(order)
+
     actor = _validate_actor_for_order(
         verified_by_id,
         order,
@@ -2189,6 +2201,9 @@ def complete_order(
     ensure_clinic_active(
         clinic_id
     )
+
+    from app.modules.appointment.services.role_gap_clinical_service import require_collected_specimens
+    require_collected_specimens(order)
 
     _assert_status(
         order,

@@ -306,3 +306,16 @@ def history(session,md,clinic_id):
     return {'clinic_id':clinic_id,'status':'historical_partial' if rows else 'not_measured',
             'full_clinic_usage_verified':False,'commercial_enforcement_ready':False,
             'observations':[{'observation_id':r['id'],'observed_at':r['observed_at'],**r['summary']} for r in rows]}
+
+def history_range(session, md, clinic_id, start, end):
+    """Bounded read of existing observations; never collect or reconstruct history."""
+    if type(start) is not int or type(end) is not int or start>=end or end-start>367*86400:
+        raise ValueError('Invalid observation range')
+    owner=_scope(session,md,clinic_id);table=register_observations(md)
+    rows=session.execute(sa.select(table.c.id,table.c.observed_at,table.c.summary).where(
+        table.c.clinic_id==clinic_id,table.c.organization_id==owner,
+        table.c.observed_at>=start,table.c.observed_at<end).order_by(
+        table.c.observed_at.desc(),table.c.id.desc()).limit(HISTORY_LIMIT+1)).mappings().all()
+    return {'status':'historical_partial' if rows else 'not_measured',
+            'truncated':len(rows)>HISTORY_LIMIT,
+            'observations':[{'observation_id':r['id'],'observed_at':r['observed_at'],**r['summary']} for r in rows[:HISTORY_LIMIT]]}

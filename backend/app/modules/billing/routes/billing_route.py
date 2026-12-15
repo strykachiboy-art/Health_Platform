@@ -719,3 +719,37 @@ def void_unpaid_invoice_route(invoice_id):
         db.session.rollback();return _domain_error_response(exc)
     except Exception:
         db.session.rollback();raise
+
+# ROLE-GAP01 B3 recorded adjustments; no gateway payout initiation.
+from app.core.utils.decorators import active_staff_required
+from app.modules.inventory.services import role_gap_business_common as _rg3c
+from app.modules.billing.services import role_gap_finance_service as _rg3f
+
+@billing_bp.get('/payment-adjustments')
+@role_required(Role.ACCOUNTANT)
+@active_staff_required
+def rg3_adjustments():return _rg3c.reply(lambda c,u:_rg3f.adjustment_list(c,u,_rg3c.page()))
+
+@billing_bp.post('/payments/<int:payment_id>/adjustments')
+@role_required(Role.ACCOUNTANT)
+@active_staff_required
+def rg3_adjustment_create(payment_id):return _rg3c.reply(_rg3f.adjustment_create,payment_id,request.get_json(silent=True),created=True,write=True)
+
+@billing_bp.post('/payment-adjustments/<int:adjustment_id>/decision')
+@role_required(Role.ACCOUNTANT)
+@active_staff_required
+def rg3_adjustment_decide(adjustment_id):return _rg3c.reply(_rg3f.adjustment_action,adjustment_id,request.get_json(silent=True),write=True)
+
+@billing_bp.get('/invoices/<int:invoice_id>/reconciliation')
+@role_required(Role.ACCOUNTANT)
+@active_staff_required
+def rg3_invoice_reconciliation(invoice_id):return _rg3c.reply(_rg3f.invoice_reconciliation,invoice_id)
+
+@billing_bp.get('/reconciliation')
+@role_required(Role.ACCOUNTANT)
+@active_staff_required
+def rg3_period_reconciliation():
+    def run(c,u):
+        if set(request.args)!= {'start','end'} or any(len(request.args.getlist(k))!=1 for k in request.args):_rg3c.invalid()
+        return _rg3f.period_reconciliation(c,u,request.args['start'],request.args['end'])
+    return _rg3c.reply(run)

@@ -997,6 +997,18 @@ def branding_organization_detail_route(organization_id):
         user_id=g.current_user_id, organization_id=organization_id))
 
 
+@clinic_bp.get('/branding/branches')
+@role_required(Role.ADMIN)
+def branding_branches_route():
+    _branding_discovery_parameters()
+    from app.modules.clinic.services.session_authority import context_from_claims
+    organization_id, clinic_id = context_from_claims(g.current_user_id, get_jwt())
+    if clinic_id is None or clinic_id != g.current_clinic_id:
+        raise NotFoundError('Branding unavailable')
+    return _branding_response(_branding.list_manageable_branding_branches(
+        user_id=g.current_user_id, organization_id=organization_id, clinic_id=clinic_id))
+
+
 @clinic_bp.get('/branding/capabilities')
 @login_required
 def branding_capabilities_route():
@@ -1014,7 +1026,7 @@ def _branding_discovery_cache_headers(response):
     # Apply to authorization failures as well as successful responses.
     if request.endpoint in {'clinic.branding_organizations_route',
                             'clinic.branding_organization_detail_route',
-                            'clinic.branding_capabilities_route'}:
+                            'clinic.branding_capabilities_route', 'clinic.branding_branches_route'}:
         response.headers['Cache-Control'] = 'private, no-store, max-age=0'
         response.headers['X-Content-Type-Options'] = 'nosniff'
     return response
@@ -1084,7 +1096,10 @@ from app.core.storage import staged_observation
 def clinic_storage_overview_route(clinic_id):
     if not staged_observation.enabled():
         return jsonify({'error': 'Storage overview unavailable'}), 404
-    if request.query_string or request.content_length not in (None, 0) or request.headers.get("Transfer-Encoding") or request.stream.read(1):
+    if (set(request.args) - {'preset', 'date_from', 'date_to'}
+            or any(len(request.args.getlist(k)) != 1 for k in request.args)
+            or (request.args and 'preset' not in request.args)
+            or request.content_length not in (None, 0) or request.headers.get("Transfer-Encoding") or request.stream.read(1)):
         return jsonify({'error': 'Unexpected storage overview input'}), 422
     if getattr(g, 'current_clinic_id', None) != clinic_id:
         return jsonify({'error': 'Storage overview unavailable'}), 403
@@ -1092,6 +1107,13 @@ def clinic_storage_overview_route(clinic_id):
     if authorization_error:
         return authorization_error
     try:
+        if request.args:
+            try:
+                result = staged_observation.period_overview(clinic_id, request.args['preset'],
+                    request.args.get('date_from'), request.args.get('date_to'))
+            except staged_observation.InvalidObservationPeriod:
+                return jsonify({'error': 'Invalid storage observation period'}), 422
+            return jsonify({'data': result}), 200
         return jsonify({'data': staged_observation.overview(clinic_id)}), 200
     except ValueError:
         return jsonify({'error': 'Storage overview unavailable'}), 409

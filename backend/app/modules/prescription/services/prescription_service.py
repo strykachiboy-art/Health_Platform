@@ -1696,6 +1696,7 @@ def create_prescription(
     idempotency_user_id: int | None = None,
     clinical_safety_acknowledged: bool = False,
     clinical_safety_justification: str | None = None,
+    controlled_attested: bool | None = None,
 ) -> tuple[Prescription, list[dict]]:
     """
     Create a prescription for a patient.
@@ -1737,6 +1738,7 @@ def create_prescription(
                 "clinical_safety_justification": (
                     clinical_safety_justification
                 ),
+                **({"controlled_attested": controlled_attested} if controlled_attested is not None else {}),
             },
         )
 
@@ -1794,6 +1796,9 @@ def create_prescription(
         items=items,
         clinic_id=clinic_id,
     )
+
+    from app.modules.appointment.services import role_gap_controlled_service as controlled
+    controlled_authorization = controlled.pre_prescription(clinic_id, prescribed_by_id, drugs, items, controlled_attested, expires_at)
 
     drug_ids = [
         drug.id
@@ -1943,6 +1948,7 @@ def create_prescription(
         )
 
     db.session.flush()
+    controlled.seal_rx(prescription, controlled_authorization)
 
     create_audit_log(
         action=AuditAction.CREATE,

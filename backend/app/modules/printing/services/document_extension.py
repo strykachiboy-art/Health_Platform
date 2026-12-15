@@ -98,6 +98,9 @@ def _rx_doc(row):
 
 
 def _payment_doc(row, invoice):
+    from app.modules.billing.services.role_gap_finance_service import settled_exists
+    if settled_exists(row.id):
+        raise PrintDenied('Adjusted payment requires reconciliation statement')
     from app.core.billing_money import display_amount
     if (row.status.value!='successful' or row.paid_at is None or invoice.status.value=='cancelled' or row.currency!=invoice.currency or not re.fullmatch('[A-Z]{3}',row.currency or '') or not isinstance(row.amount,Decimal) or not row.amount.is_finite() or row.amount<=0 or row.amount>invoice.total_amount or row.amount>invoice.amount_paid):
         raise PrintDenied('Payment record unavailable')

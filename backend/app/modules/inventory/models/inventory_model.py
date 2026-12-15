@@ -676,3 +676,6 @@ class InventoryTransfer(db.Model):
             f"Qty={self.quantity} "
             f"Status={self.status.value}>"
         )
+
+# Register additive business operations tables in existing model loading.
+from app.modules.inventory.models import role_gap_business_models  # noqa: F401

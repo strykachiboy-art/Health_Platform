@@ -4,6 +4,7 @@ from flask import jsonify, request
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError as SchemaError
 from app.core.exceptions import DomainError, ValidationError
 from app.core.utils.decorators import login_required
+from app.core.refresh_revision import revision_for
 from app.modules.chat.services import patient_consultation_session_service as svc
 
 
@@ -45,19 +46,33 @@ def register_patient_communication_routes(bp,user,clinic):
     @login_required
     def discover_patient_communications():
         try:
-            if set(request.args)-{'limit','before_id'} or any(len(request.args.getlist(k))!=1 for k in request.args):raise ValidationError('Invalid pagination')
+            if set(request.args)-{'limit','before_id','sync'} or any(len(request.args.getlist(k))!=1 for k in request.args):raise ValidationError('Invalid pagination')
+            sync = request.args.get('sync')
+            if sync not in (None, '1'):raise ValidationError('Invalid sync mode')
             params={}
             for k,v in request.args.items():
+                if k == 'sync':continue
                 if not v.isascii() or not v.isdecimal() or len(v)>10:raise ValidationError('Invalid pagination')
                 params[k]=int(v)
-            return reply(svc.discover(clinic(),user(),**params))
+            cid, uid = clinic(), user()
+            result = svc.discover(cid, uid, **params)
+            if sync == '1':
+                result['refresh_revision'] = revision_for(result, scope=('consultation_page', cid, uid, params), volatile=('server_now',))
+            return reply(result)
         except DomainError as exc:return fail(exc)
 
     @bp.get('/patient-communications/<int:session_id>')
     @login_required
     def read_patient_communication(session_id):
         try:
-            no_query();return reply(svc.read(clinic(),user(),session_id))
+            if set(request.args)-{'sync'} or any(len(request.args.getlist(k))!=1 for k in request.args):raise ValidationError('Invalid sync mode')
+            sync = request.args.get('sync')
+            if sync not in (None, '1'):raise ValidationError('Invalid sync mode')
+            cid, uid = clinic(), user()
+            result = svc.read(cid, uid, session_id)
+            if sync == '1':
+                result['refresh_revision'] = revision_for(result, scope=('consultation_detail', cid, uid, session_id), volatile=('server_now',))
+            return reply(result)
         except DomainError as exc:return fail(exc)
 
     @bp.post('/patient-communications/<int:session_id>/actions')

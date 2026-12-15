@@ -21,6 +21,7 @@ from app.modules.clinic.models.clinic_model import Clinic
 from app.modules.clinic.models.organization_model import HospitalOrganization
 from app.modules.clinic.models.branding_model import OrganizationBranding, ClinicBranding
 from app.modules.clinic.services.tenant_boundary import (
+    list_authorized_clinics_for_user,
     TenantAccessDenied, _parse_organization_id, require_tenant_membership,
     require_tenant_clinic_management,
 )
@@ -423,6 +424,29 @@ def read_branding_organization(*, user_id, organization_id):
     if row is None:
         _deny()
     return _directory_item(row)
+
+
+@transactional
+def list_manageable_branding_branches(*, user_id, organization_id, clinic_id):
+    """Only existing active grants within the selected organization; no new authority."""
+    _enabled()
+    org = _org(organization_id)
+    _authorize(user_id, org, clinic_id)
+    # The existing management predicate is authoritative for every listed branch.
+    customizable = db.session.scalar(select(OrganizationBranding.clinic_override_allowed).where(
+        OrganizationBranding.organization_id == org.id)) is True
+    items = []
+    for branch in list_authorized_clinics_for_user(user_id=user_id, status=ClinicStatus.ACTIVE):
+        if branch.organization_id != org.id:
+            continue
+        try:
+            _authorize(user_id, org, branch.id)
+        except NotFoundError:
+            continue
+        items.append({"clinic_id": branch.id, "clinic_name": branch.name,
+                      "can_customize": customizable, "can_reset": True})
+    return {"organization_id": str(org.id), "selected_clinic_id": clinic_id,
+            "items": items}
 
 
 @transactional

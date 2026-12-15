@@ -71,7 +71,7 @@ def _filter(query, model, term, *columns):
     return query.filter(or_(*criteria)) if criteria else query.filter(False)
 
 
-def selection_page(clinic_id, role, request):
+def selection_page(clinic_id, role, request, *, crew_staff_id=None):
     """Caller resolves clinic from authenticated session; never accept a clinic input."""
     if role not in ROLE_POLICY[request.kind]:
         raise PermissionError('Selection access denied')
@@ -80,6 +80,15 @@ def selection_page(clinic_id, role, request):
     if kind in {'requested_trip', 'link_trip', 'cancel_trip', 'progress_trip', 'complete_trip'}:
         model = AmbulanceTrip
         query = model.query.filter(model.clinic_id == clinic_id)
+        if role not in MANAGERS:
+            if type(crew_staff_id) is not int or crew_staff_id <= 0:
+                raise PermissionError('Assigned staff required')
+            assignment = model.driver_id if role == 'driver' else model.paramedic_id
+            if role in ('paramedic','emt'):
+                from app.modules.ambulance.services.ambulance_service import additional_crew_clause
+                query = query.filter(or_(assignment == crew_staff_id, additional_crew_clause(model,clinic_id,crew_staff_id)))
+            else:
+                query = query.filter(assignment == crew_staff_id)
         terminal = (TripStatus.COMPLETED, TripStatus.CANCELLED)
         if kind == 'requested_trip':
             query = query.filter(model.status == TripStatus.REQUESTED, model.vehicle_id.is_(None),

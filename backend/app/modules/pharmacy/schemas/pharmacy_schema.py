@@ -496,6 +496,8 @@ class DispenseItemInputSchema(BaseModel):
 
 
 class DispenseRecordCreateSchema(BaseModel):
+    controlled_attested: bool | None = Field(default=None, strict=True)
+
     model_config = ConfigDict(
         extra="forbid",
     )

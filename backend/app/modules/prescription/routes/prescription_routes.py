@@ -424,6 +424,9 @@ def create_prescription_route():
         ),
     }
 
+    if payload.controlled_attested is not None:
+        prescription_kwargs["controlled_attested"] = payload.controlled_attested
+
     if idempotency_key is not None:
         prescription_kwargs.update(
             {

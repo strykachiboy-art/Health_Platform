@@ -1530,3 +1530,63 @@ def b3_inventory_transfers():
 def select01_close_inactive_suppliers():
     from app.core.utils.administrative_selection import inactive_local_suppliers
     return inactive_local_suppliers(_get_current_clinic_id())
+
+# ROLE-GAP01 B3 staged stock and purchasing operations.
+from app.core.utils.decorators import active_staff_required
+from app.modules.inventory.services import role_gap_business_common as _rg3c
+from app.modules.inventory.services import role_gap_procurement_service as _rg3p
+
+@inventory_bp.get('/stock-dispositions')
+@role_required(Role.ADMIN,Role.PHARMACIST)
+@active_staff_required
+def rg3_stock_list():return _rg3c.reply(lambda c,u:_rg3p.stock_list(c,u,_rg3c.page()))
+
+@inventory_bp.post('/stock-dispositions')
+@role_required(Role.ADMIN,Role.PHARMACIST)
+@active_staff_required
+def rg3_stock_create():return _rg3c.reply(_rg3p.stock_create,request.get_json(silent=True),created=True,write=True)
+
+@inventory_bp.post('/stock-dispositions/<int:case_id>/decision')
+@role_required(Role.ADMIN,Role.PHARMACIST)
+@active_staff_required
+def rg3_stock_decide(case_id):return _rg3c.reply(_rg3p.stock_decide,case_id,request.get_json(silent=True),write=True)
+
+@inventory_bp.get('/purchase-orders')
+@role_required(Role.ADMIN,Role.PHARMACIST,Role.ACCOUNTANT)
+@active_staff_required
+def rg3_purchase_list():return _rg3c.reply(lambda c,u:_rg3p.purchase_list(c,u,_rg3c.page()))
+
+@inventory_bp.post('/purchase-orders')
+@role_required(Role.ADMIN,Role.PHARMACIST)
+@active_staff_required
+def rg3_purchase_create():return _rg3c.reply(_rg3p.purchase_create,request.get_json(silent=True),created=True,write=True)
+
+@inventory_bp.get('/purchase-orders/<int:order_id>')
+@role_required(Role.ADMIN,Role.PHARMACIST,Role.ACCOUNTANT)
+@active_staff_required
+def rg3_purchase_detail(order_id):return _rg3c.reply(_rg3p.purchase_detail,order_id)
+
+@inventory_bp.post('/purchase-orders/<int:order_id>/decision')
+@role_required(Role.ADMIN,Role.PHARMACIST)
+@active_staff_required
+def rg3_purchase_decide(order_id):return _rg3c.reply(_rg3p.purchase_decide,order_id,request.get_json(silent=True),write=True)
+
+@inventory_bp.post('/purchase-orders/<int:order_id>/receive')
+@role_required(Role.ADMIN,Role.PHARMACIST)
+@active_staff_required
+def rg3_purchase_receive(order_id):return _rg3c.reply(_rg3p.purchase_receive,order_id,request.get_json(silent=True),write=True)
+
+@inventory_bp.get('/purchase-returns')
+@role_required(Role.ADMIN,Role.PHARMACIST,Role.ACCOUNTANT)
+@active_staff_required
+def rg3_returns():return _rg3c.reply(lambda c,u:_rg3p.return_list(c,u,_rg3c.page()))
+
+@inventory_bp.post('/purchase-returns')
+@role_required(Role.ADMIN,Role.PHARMACIST)
+@active_staff_required
+def rg3_return_create():return _rg3c.reply(_rg3p.return_create,request.get_json(silent=True),created=True,write=True)
+
+@inventory_bp.post('/purchase-returns/<int:return_id>/decision')
+@role_required(Role.ADMIN,Role.PHARMACIST,Role.ACCOUNTANT)
+@active_staff_required
+def rg3_return_decide(return_id):return _rg3c.reply(_rg3p.return_action,return_id,request.get_json(silent=True),write=True)

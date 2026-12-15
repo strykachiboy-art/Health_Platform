@@ -31,6 +31,7 @@ from app.core.enums.patient_enums import (
 )
 from app.core.enums.prescription_enums import PrescriptionStatus
 from app.core.enums.role_enums import Role
+from app.tests.modules.test_closure_policy01 import scope
 from app.core.enums.ward_enums import (
     BedStatus,
     WardType,
@@ -633,11 +634,11 @@ def test_summary_route_allows_view_roles(
     role,
     monkeypatch,
     client,
-    clinic,
     make_patient,
     make_staff,
-    auth_headers_for,
+    scope,
 ):
+    clinic, actor, headers = scope
     ctx = _context(
         monkeypatch=monkeypatch,
         clinic=clinic,
@@ -645,22 +646,19 @@ def test_summary_route_allows_view_roles(
         make_staff=make_staff,
     )
 
-    viewer = make_staff(
-        clinic=clinic,
-        role=role,
-    )
+    viewer = actor(role)
 
     response = client.get(
         (
             "/api/v1/nursing/handoffs/"
             f"{ctx['handoff'].id}/summary"
         ),
-        headers=auth_headers_for(
-            viewer.user,
-            role=role,
-        ),
+        headers=headers(viewer),
     )
 
+    if role is Role.ADMIN:
+        assert response.status_code == 403
+        return
     assert response.status_code == 200
     payload = response.get_json()
     assert payload["handoff"]["id"] == ctx["handoff"].id

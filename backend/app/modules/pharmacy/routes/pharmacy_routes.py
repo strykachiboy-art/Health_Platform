@@ -561,6 +561,9 @@ def create_dispense_record_route():
         "notes": payload.notes,
     }
 
+    if payload.controlled_attested is not None:
+        dispense_kwargs["controlled_attested"] = payload.controlled_attested
+
     if idempotency_key is not None:
         dispense_kwargs.update(
             {

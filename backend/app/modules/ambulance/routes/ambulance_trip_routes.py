@@ -876,7 +876,10 @@ def ambulance_selection_options():
         if request.args:
             raise ValueError('Query parameters not supported')
         selection = SelectionRequest.parse(request.get_json(silent=True))
-        data = selection_page(_current_clinic_id(), g.current_user_role, selection)
+        from app.modules.ambulance.services.ambulance_service import authenticated_crew_staff
+        clinic_id = _current_clinic_id()
+        data = selection_page(clinic_id, g.current_user_role, selection,
+                              crew_staff_id=authenticated_crew_staff(clinic_id))
         return response({'success': True, 'data': data}, 200)
     except ValueError:
         return response({'success': False, 'error': 'Invalid selection request'}, 422)
@@ -945,3 +948,103 @@ def reconcile_legacy_ambulance_team(trip_id):
 @active_staff_required
 def confirm_operational_ambulance_milestone(trip_id):
     return _operational_team_response(operational_team.milestone, trip_id, body=True)
+
+
+# ROLE-GAP01 B1-B: staged documentary streams, independent of trip transition authority.
+@trip_bp.route('/<int:trip_id>/records/<string:stream>', methods=['GET', 'POST'])
+@role_required(*TRIP_VIEW_ROLES, Role.DOCTOR, Role.NURSE)
+@active_staff_required
+def ambulance_documentary_records(trip_id, stream):
+    from flask import g
+    from app.modules.ambulance.services import ambulance_record_service as records
+    def reply(body, status):
+        response = jsonify(body)
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        return response, status
+    try:
+        clinic_id = _current_clinic_id()
+        if request.method == 'POST':
+            if request.args:
+                raise ValidationError('Unexpected query parameters')
+            result = records.append(clinic_id, trip_id, g.current_user_id, stream,
+                                    request.get_json(silent=True))
+            return reply({'success': True, 'data': result}, 201)
+        if set(request.args) - {'after_revision'} or any(len(request.args.getlist(k)) != 1 for k in request.args):
+            raise ValidationError('Invalid record history query')
+        after = request.args.get('after_revision', '0')
+        if not after.isascii() or not after.isdigit() or len(after) > 10 or int(after) > 2147483647:
+            raise ValidationError('Invalid record cursor')
+        return reply({'success': True, 'data': records.history(clinic_id, trip_id,
+                     g.current_user_id, stream, int(after))}, 200)
+    except DomainError as exc:
+        return reply({'success': False, 'error': 'Ambulance record unavailable or invalid'}, exc.status_code)
+
+# ROLE-GAP01 B1-C: clinical and driver-transfer contracts, default-off.
+def _closure_reply(operation, *args):
+    from flask import g
+    try:
+        result=operation(_current_clinic_id(),*args,g.current_user_id)
+        if isinstance(result,tuple): result,status=result
+        else: status=200
+        response=jsonify({'success':True,'data':result})
+    except DomainError as exc:
+        db.session.rollback();response=jsonify({'success':False,'error':str(exc) if exc.status_code in (409,422) else 'Ambulance closure unavailable'});status=exc.status_code
+    response.headers['Cache-Control']='no-store';response.headers['X-Content-Type-Options']='nosniff'
+    return response,status
+
+
+def _closure_cursor(name):
+    if set(request.args)-{name} or any(len(request.args.getlist(k))!=1 for k in request.args): raise ValidationError('Invalid closure query')
+    value=request.args.get(name,'0')
+    if not value.isascii() or not value.isdigit() or len(value)>10 or int(value)>2147483647: raise ValidationError('Invalid closure cursor')
+    return int(value)
+
+
+@trip_bp.route('/<int:trip_id>/medication-records',methods=['GET','POST'])
+@role_required(Role.DOCTOR,Role.NURSE,Role.EMT,Role.PARAMEDIC)
+@active_staff_required
+def ambulance_medication_records(trip_id):
+    from app.modules.ambulance.services import ambulance_clinical_closure_service as clinical
+    def operation(clinic,tid,uid):
+        if request.method=='POST':
+            if request.args: raise ValidationError('Unexpected query parameters')
+            return clinical.medication_write(clinic,tid,uid,request.get_json(silent=True))
+        return clinical.medication_history(clinic,tid,uid,_closure_cursor('after_revision'))
+    return _closure_reply(operation,trip_id)
+
+
+@trip_bp.get('/<int:trip_id>/epcr-integrity')
+@role_required(Role.DOCTOR,Role.NURSE,Role.EMT,Role.PARAMEDIC)
+@active_staff_required
+def ambulance_epcr_integrity(trip_id):
+    from app.modules.ambulance.services import ambulance_clinical_closure_service as clinical
+    def operation(clinic,tid,uid):
+        if request.args: raise ValidationError('Unexpected query parameters')
+        return clinical.integrity_status(clinic,tid,uid)
+    return _closure_reply(operation,trip_id)
+
+
+@trip_bp.route('/<int:trip_id>/driver-transfer',methods=['GET','POST'])
+@role_required(Role.ADMIN,Role.AMBULANCE_COORDINATOR)
+@active_staff_required
+def ambulance_driver_transfer(trip_id):
+    from app.modules.ambulance.services import ambulance_operations_closure_service as operations
+    def operation(clinic,tid,uid):
+        if request.method=='POST':
+            if request.args: raise ValidationError('Unexpected query parameters')
+            return operations.transfer(clinic,tid,uid,request.get_json(silent=True))
+        return operations.transfer_options(clinic,tid,uid,_closure_cursor('after_staff_id'))
+    return _closure_reply(operation,trip_id)
+
+@trip_bp.get('/<int:trip_id>/medication-options')
+@role_required(Role.DOCTOR)
+@active_staff_required
+def ambulance_medication_options(trip_id):
+    from app.modules.ambulance.services import ambulance_clinical_closure_service as clinical
+    def operation(clinic,tid,uid):
+        if set(request.args)-{'after_drug_id','q'} or any(len(request.args.getlist(k))!=1 for k in request.args): raise ValidationError('Invalid medication options query')
+        value=request.args.get('after_drug_id','0')
+        if not value.isascii() or not value.isdigit() or len(value)>10 or int(value)>2147483647: raise ValidationError('Invalid medication cursor')
+        return clinical.medication_options(clinic,tid,uid,int(value),request.args.get('q',''))
+    return _closure_reply(operation,trip_id)

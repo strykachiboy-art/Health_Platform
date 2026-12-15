@@ -3,7 +3,7 @@ from __future__ import annotations
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity
 from pydantic import ValidationError as PydanticValidationError
-from sqlalchemy import select
+from sqlalchemy import select, func
 
 from app.extensions import db
 from app.core.auth.user.models.user_model import User
@@ -17,7 +17,7 @@ from app.core.exceptions import (
 )
 from app.core.utils.decorators import active_staff_required, get_current_clinic_id, role_required
 
-from app.modules.patient.models.patient_model import Patient
+from app.modules.patient.models.patient_model import Patient, PatientVitals
 from app.modules.staff.models.staff_model import Staff
 from app.modules.patient.schemas.patient_allergy_schema import (
     PatientAllergyCreateSchema,
@@ -904,9 +904,34 @@ def update_insurance_route(
         return _domain_error_response(exc)
 
 
+@patient_bp.get("/<int:patient_id>/vitals-recording-status")
+@role_required(Role.ADMIN)
+@active_staff_required
+def get_vitals_recording_status_route(patient_id: int):
+    """Operational metadata only; never return a measurement or clinical text."""
+    from datetime import timezone
+    try:
+        if request.args:
+            raise ValidationError("Unsupported recording-status parameters")
+        patient = _get_patient_in_current_clinic(patient_id)
+        count, latest = db.session.execute(select(
+            func.count(PatientVitals.id), func.max(PatientVitals.recorded_at),
+        ).where(PatientVitals.patient_id == patient.id)).one()
+        if latest is not None:
+            latest = latest.replace(tzinfo=timezone.utc) if latest.tzinfo is None else latest.astimezone(timezone.utc)
+        response = jsonify({"success": True, "data": {
+            "patient_id": patient.id, "clinic_id": patient.clinic_id,
+            "recording_count": count,
+            "latest_recorded_at": latest.isoformat() if latest is not None else None,
+        }})
+        response.headers["Cache-Control"] = "private, no-store, max-age=0"
+        return response, 200
+    except DomainError as exc:
+        return _domain_error_response(exc)
+
+
 @patient_bp.get("/<int:patient_id>/vitals")
 @role_required(
-    Role.ADMIN,
     Role.DOCTOR,
     Role.NURSE,
 )
@@ -947,7 +972,6 @@ def get_vitals_history_route(
 
 @patient_bp.get("/<int:patient_id>/vitals/latest")
 @role_required(
-    Role.ADMIN,
     Role.DOCTOR,
     Role.NURSE,
 )

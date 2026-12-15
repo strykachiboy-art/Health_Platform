@@ -15,6 +15,7 @@ from app.core.idempotency.services.idempotency_service import (
     normalize_idempotency_key,
 )
 from app.core.utils.decorators import (
+    active_staff_required,
     emergency_aware_role_required,
     get_current_clinic_id,
     role_required,
@@ -53,6 +54,7 @@ from app.modules.nursing.services.nursing_service import (
     create_care_task,
     create_handoff,
     create_nursing_note,
+    get_administrative_nursing_summary,
     get_care_plan,
     get_care_task,
     get_handoff,
@@ -78,7 +80,7 @@ from app.modules.nursing.services.nursing_service import (
 nursing_bp = Blueprint("nursing", __name__, url_prefix="/nursing")
 
 NURSING_WRITE_ROLES = (Role.NURSE,)
-NURSING_VIEW_ROLES = (Role.ADMIN, Role.DOCTOR, Role.NURSE)
+NURSING_VIEW_ROLES = (Role.DOCTOR, Role.NURSE)
 
 
 def _current_user() -> User:
@@ -186,6 +188,15 @@ def _serialize_list(response_schema, item_schema, items):
         "total": len(items),
     }
     return response_schema.model_validate(payload).model_dump(mode="json")
+
+
+@nursing_bp.get("/admissions/<int:admission_id>/administrative-summary")
+@role_required(Role.ADMIN)
+@active_staff_required
+def administrative_nursing_summary_route(admission_id: int):
+    return jsonify(get_administrative_nursing_summary(
+        admission_id=admission_id, clinic_id=_current_clinic_id(),
+    )), 200
 
 
 @nursing_bp.post("/admissions/<int:admission_id>/care-plans")

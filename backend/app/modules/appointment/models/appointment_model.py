@@ -43,3 +43,6 @@ class Appointment(db.Model):
 
     def __repr__(self):
         return f"<Appointment {self.id} - Patient {self.patient_id} with Staff {self.staff_id}>"
+
+# Register staged B2 tables for db.create_all and migration parity.
+from app.modules.appointment.models import role_gap_clinical_models as _role_gap_clinical_models

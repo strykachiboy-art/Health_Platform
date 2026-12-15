@@ -3392,3 +3392,43 @@ def get_nursing_note_amendments(
             source_record_id=note.id,
         )
     )
+
+
+def get_administrative_nursing_summary(*, admission_id: int, clinic_id: int) -> dict:
+    """Administrative status counts only; never serialize clinical documents."""
+    from sqlalchemy import func
+
+    admission = _get_admission(admission_id, clinic_id, require_active=False)
+
+    def scoped(model):
+        return (model.clinic_id == clinic_id,
+                model.admission_id == admission.id,
+                model.patient_id == admission.patient_id)
+
+    def counts(model, enum):
+        values = {status.value: 0 for status in enum}
+        for status, count in db.session.execute(
+            select(model.status, func.count()).where(*scoped(model)).group_by(model.status)
+        ):
+            values[status.value] = int(count)
+        return values
+
+    overdue = db.session.scalar(
+        select(func.count()).select_from(NursingCareTask).where(
+            *scoped(NursingCareTask),
+            NursingCareTask.status.in_((NursingCareTaskStatus.PENDING, NursingCareTaskStatus.IN_PROGRESS)),
+            NursingCareTask.due_at.is_not(None),
+            NursingCareTask.due_at < _db_now(),
+        )
+    )
+    return {
+        "clinic_id": clinic_id,
+        "patient_id": admission.patient_id,
+        "admission_id": admission.id,
+        "admission_status": admission.status.value,
+        "notes_by_status": counts(NursingNote, NursingNoteStatus),
+        "handoffs_by_status": counts(NursingHandoff, NursingHandoffStatus),
+        "care_plans_by_status": counts(NursingCarePlan, NursingCarePlanStatus),
+        "tasks_by_status": counts(NursingCareTask, NursingCareTaskStatus),
+        "overdue_open_tasks": int(overdue),
+    }

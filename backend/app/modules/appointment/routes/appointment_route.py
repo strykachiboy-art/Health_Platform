@@ -763,3 +763,73 @@ def c8_appointment_patient_avatar(appointment_id):
         response = jsonify({'success':False,'error':str(exc)})
         response.headers['Cache-Control'] = 'private, no-store, max-age=0'
         return response, exc.status_code
+
+# ROLE-GAP01 B2: existing authenticated appointment blueprint.
+from flask import g as _rg_g
+from app.modules.appointment.services import role_gap_clinical_service as _rg
+
+
+def _rg_response(operation,*args,write=False,created=False):
+    try:
+        if write and request.args:raise ValidationError('Unexpected query parameters')
+        value=operation(_current_clinic_id(),_rg_g.current_user_id,*args)
+        response=jsonify({'success':True,'data':value});response.headers['Cache-Control']='private, no-store, max-age=0'
+        return response,201 if created else 200
+    except DomainError as exc:
+        db.session.rollback();response=jsonify({'success':False,'error':str(exc)});response.headers['Cache-Control']='no-store';return response,exc.status_code
+
+
+def _rg_page():
+    if set(request.args)-{'page'} or any(len(request.args.getlist(k))!=1 for k in request.args):raise ValidationError('Invalid pagination')
+    raw=request.args.get('page','1')
+    if not raw.isascii() or not raw.isdigit() or len(raw)>5 or not 1<=int(raw)<=10000:raise ValidationError('Invalid pagination')
+    return int(raw)
+
+
+@appointment_bp.get('/reception/queue')
+@role_required(Role.RECEPTIONIST,Role.DOCTOR,Role.NURSE)
+@active_staff_required
+def rg_queue_board():
+    return _rg_response(lambda c,u:_rg.queue_board(c,u,_rg_page()))
+
+@appointment_bp.get('/<int:appointment_id>/reception-attendance')
+@role_required(Role.RECEPTIONIST,Role.DOCTOR,Role.NURSE)
+@active_staff_required
+def rg_queue_detail(appointment_id):
+    return _rg_response(_rg.queue_detail,appointment_id)
+
+@appointment_bp.post('/<int:appointment_id>/reception-attendance')
+@role_required(Role.RECEPTIONIST)
+@active_staff_required
+def rg_queue_write(appointment_id):
+    return _rg_response(_rg.queue_write,appointment_id,request.get_json(silent=True),write=True)
+
+@appointment_bp.get('/reception/visitors')
+@role_required(Role.RECEPTIONIST,Role.ADMIN)
+@active_staff_required
+def rg_visitors():
+    return _rg_response(lambda c,u:_rg.visitors(c,u,_rg_page()))
+
+@appointment_bp.post('/reception/visitors')
+@role_required(Role.RECEPTIONIST,Role.ADMIN)
+@active_staff_required
+def rg_visitor_issue():
+    return _rg_response(_rg.visitor_issue,request.get_json(silent=True),write=True,created=True)
+
+@appointment_bp.get('/reception/visitors/<int:visitor_id>/badge')
+@role_required(Role.RECEPTIONIST,Role.ADMIN)
+@active_staff_required
+def rg_visitor_print(visitor_id):
+    return _rg_response(_rg.visitor_print,visitor_id)
+
+@appointment_bp.post('/reception/visitors/<int:visitor_id>/close')
+@role_required(Role.RECEPTIONIST,Role.ADMIN)
+@active_staff_required
+def rg_visitor_close(visitor_id):
+    return _rg_response(_rg.visitor_close,visitor_id,request.get_json(silent=True),write=True)
+
+@appointment_bp.post('/reception/visitors/verify')
+@role_required(Role.RECEPTIONIST,Role.ADMIN)
+@active_staff_required
+def rg_visitor_verify():
+    return _rg_response(_rg.visitor_verify,request.get_json(silent=True),write=True)

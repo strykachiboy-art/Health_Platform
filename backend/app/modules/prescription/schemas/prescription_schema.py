@@ -432,6 +432,8 @@ class PrescriptionCreateSchema(BaseModel):
     from the authenticated user/session context.
     """
 
+    controlled_attested: bool | None = Field(default=None, strict=True)
+
     model_config = ConfigDict(
         extra="forbid"
     )

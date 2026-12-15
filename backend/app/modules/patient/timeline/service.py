@@ -48,12 +48,15 @@ def list_events(user_id, claims, patient_id, filters):
     after = decode_cursor(secret, binding, filters.cursor)
     tables = db.metadata.tables
     allowed_cases = _case_scope(clinic_id=clinic.id, role=user.role, staff_id=staff.id).correlate(None) if user.clinic_id == clinic.id else None
+    from app.modules.ambulance.services import ambulance_closure_common as closure
+    ambulance_enabled=closure.enabled()
     selects = event_selects(tables, clinic_id=clinic.id, patient_id=patient.id, organization_id=clinic.organization_id, staff_id=staff.id, role=user.role.value, assigned_clinic=user.clinic_id,
         categories=filters.categories, dialect=db.engine.dialect.name,
         problem_enabled=current_app.config.get('PATIENT_PROBLEM_LIST_ENABLED') is True,
         lab_release_enabled=current_app.config.get('PATIENT_LAB_RELEASE_ENABLED') is True,
         surgery_case_scope=allowed_cases,
-        blood_enabled=current_app.testing and current_app.config.get("BLOOD_BANK_INVENTORY_ENABLED") is True)
+        blood_enabled=current_app.testing and current_app.config.get("BLOOD_BANK_INVENTORY_ENABLED") is True,
+        ambulance_enabled=ambulance_enabled)
     q = page_statement(selects, start=filters.start, end=filters.end, after=after, limit=filters.limit, tables=tables, clinic_id=clinic.id)
     rows = list(db.session.execute(q).mappings()) if q is not None else []
     items = []
@@ -66,6 +69,8 @@ def list_events(user_id, claims, patient_id, filters):
         last = rows[filters.limit - 1]
         continuation = encode_cursor(secret, binding, last['occurred_at'], last['event_type'], last['event_row_id'])
     available = set(CATEGORIES)
+    if not ambulance_enabled or user.clinic_id!=clinic.id:
+        available.discard('ambulance')
     if not current_app.testing or current_app.config.get('BLOOD_BANK_INVENTORY_ENABLED') is not True or user.clinic_id!=clinic.id:
         available.discard('blood_transfusion')
     if user.role is not Role.DOCTOR:

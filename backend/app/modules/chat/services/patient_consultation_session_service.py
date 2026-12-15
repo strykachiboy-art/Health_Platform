@@ -144,7 +144,11 @@ def wire(s,roster,user_id):
     host=user_id==s.host_user_id; patient=user_id==s.patient_user_id
     participant=next((p for p in roster if p.user_id==user_id),None)
     out={'id':s.id,'status':s.status,'version':s.version,'media_kind':s.media_kind,'scheduled_start':s.scheduled_start,'scheduled_end':s.scheduled_end,'my_role':'patient' if patient else ('host' if host else 'clinician'),'my_status':participant.status if participant else ('accepted' if host else s.status),'media_available':False,'media_connected':False,'consent_version':1,'automatic_recording':False}
-    out['waiting_room_state'] = waiting_room_state(s, roster, user_id, now())
+    timestamp = now()
+    out['waiting_room_state'] = waiting_room_state(s, roster, user_id, timestamp)
+    clinic = db.session.get(Clinic, s.clinic_id)
+    out['server_now'] = timestamp
+    out['clinic_timezone'] = clinic.timezone if clinic is not None else None
     # Extra clinicians do not receive patient/appointment identity, internal chat,
     # or the rest of the roster. The patient sees every proposed clinician before consent.
     if host or patient:

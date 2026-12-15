@@ -2066,7 +2066,14 @@ def record_stock_movement(
     reference_type: str | None = None,
     reference_id: int | None = None,
     clinic_id: int | None = None,
+    _rg3_authorized: bool = False,
 ) -> StockMovement:
+    # Reserved operation references cannot be forged by the existing API.
+    from app.modules.inventory.services import role_gap_business_common as _rg3c
+    if isinstance(reference_type,str) and reference_type.strip().lower().startswith('role_gap_') and not _rg3_authorized:
+        raise ValidationError('Business operations references are reserved')
+    if _rg3c.enabled() and not _rg3_authorized and movement_type in (StockMovementType.DAMAGED,StockMovementType.EXPIRED):
+        raise ConflictError('Use the approved stock disposition workflow')
     # Transfer ledger entries are generated only by complete_inventory_transfer.
     if movement_type in (StockMovementType.TRANSFER_IN, StockMovementType.TRANSFER_OUT):
         raise ValidationError("Use the inventory transfer workflow for transfer movements")
@@ -2137,6 +2144,8 @@ def record_stock_movement(
     )
 
     if direction == StockMovementDirection.OUT:
+        from app.modules.inventory.services.role_gap_procurement_service import inventory_available_guard
+        inventory_available_guard(item,batch,effective_quantity,allow_expired=_rg3_authorized)
         if (
             item.quantity_on_hand
             < effective_quantity
@@ -2444,6 +2453,8 @@ def create_inventory_transfer(
                 f"requested: {quantity}"
             )
 
+    from app.modules.inventory.services.role_gap_procurement_service import inventory_available_guard
+    inventory_available_guard(item,batch,quantity)
     transfer = InventoryTransfer(
         item_id=item.id,
         batch_id=(
@@ -2875,6 +2886,10 @@ def complete_inventory_transfer(
             destination_batch
         )
 
+    from app.modules.inventory.services.role_gap_procurement_service import inventory_available_guard
+    inventory_available_guard(source_item,source_batch,transfer.quantity)
+    if destination_batch is not None:
+        inventory_available_guard(destination_item,destination_batch,0)
     old_status = transfer.status.value
 
     source_item.quantity_on_hand -= (

@@ -15,7 +15,7 @@ def _ts(column, dialect):
     return type_coerce(column, DateTime())
 
 
-def event_selects(tables, *, clinic_id, patient_id, organization_id, staff_id, role, assigned_clinic, categories, dialect, problem_enabled, lab_release_enabled, surgery_case_scope=None, blood_enabled=False):
+def event_selects(tables, *, clinic_id, patient_id, organization_id, staff_id, role, assigned_clinic, categories, dialect, problem_enabled, lab_release_enabled, surgery_case_scope=None, blood_enabled=False, ambulance_enabled=False):
     t = tables
     result = []
     C = t['consultations']
@@ -159,6 +159,15 @@ def event_selects(tables, *, clinic_id, patient_id, organization_id, staff_id, r
         add('blood_transfusion','blood_transfusion_completed','completed','blood_transfusion',bt,bt.c.ended_at,and_(ts,bt.c.status=='completed'),actor=bt.c.administered_by_staff_id,from_=bt.join(bo,bt.c.blood_product_order_id==bo.c.id))
         add('blood_transfusion','blood_transfusion_stopped','recorded','blood_transfusion',bt,bt.c.ended_at,and_(ts,bt.c.status.in_(['stopped_reaction','stopped_other'])),from_=bt.join(bo,bt.c.blood_product_order_id==bo.c.id))
         add('blood_transfusion','blood_reaction_documented','recorded','blood_transfusion',br,br.c.created_at,and_(ts,br.c.clinic_id==clinic),source_id=bt.c.id,actor=br.c.actor_staff_id,from_=br.join(bt,br.c.transfusion_id==bt.c.id).join(bo,bt.c.blood_product_order_id==bo.c.id))
+
+    # Staged ambulance publication. Return documentary metadata only; the
+    # detail endpoint revalidates the signature and current clinical release.
+    if ambulance_enabled and assigned_clinic==clinic and role in ('doctor','nurse'):
+        apub=t['ambulance_chart_publications']; atrip=t['ambulance_trips']; aseal=t['ambulance_clinical_seals']
+        add('ambulance','ambulance_epcr_released','recorded','ambulance_epcr',apub,apub.c.published_at,
+            and_(scoped(apub),scoped(atrip),apub.c.withdrawn_at.is_(None),aseal.c.clinic_id==clinic,
+                 aseal.c.patient_id==patient,aseal.c.trip_id==atrip.c.id),
+            actor=apub.c.published_by_staff_id,from_=apub.join(atrip,apub.c.trip_id==atrip.c.id).join(aseal,apub.c.signed_record_id==aseal.c.record_id),version=apub.c.record_version)
 
     # Historical amendment metadata: no snapshots, amendment reasons, notes,
     # or current values are copied into the timeline. Source ownership is joined.

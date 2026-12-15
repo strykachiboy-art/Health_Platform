@@ -1,6 +1,9 @@
 """Staged authenticated personal avatar storage. No public URL or temporary cleartext file."""
 import os
 import re
+import time
+from hashlib import sha256
+from contextlib import contextmanager
 from uuid import uuid4
 from flask import current_app
 from cryptography.fernet import InvalidToken
@@ -55,7 +58,9 @@ def status(uid, claims):
             configured = True
         except ValidationError:
             pass
-    return {'user_id':uid, 'configured':configured, 'has_image':bool(key and key.startswith(PREFIX)), 'legacy_image':bool(key and not key.startswith(PREFIX)), 'max_bytes':LIMIT}
+    return {'user_id':uid, 'configured':configured, 'has_image':bool(key and key.startswith(PREFIX)), 'legacy_image':bool(key and not key.startswith(PREFIX)), 'max_bytes':LIMIT,
+            # Opaque revision, not proof of file readability or this client's upload.
+            'avatar_revision': sha256(key.encode('utf8')).hexdigest() if configured and key and key.startswith(PREFIX) else None}
 
 
 def read(uid, claims):
@@ -92,17 +97,34 @@ def _cleanup(path):
             current_app.logger.error('Private avatar cleanup required')
 
 
+@contextmanager
+def _upload_stage(stage):
+    started = time.monotonic()
+    try:
+        yield
+    except Exception:
+        current_app.logger.warning('PRIVATE_AVATAR_STAGE=%s outcome=failed elapsed_ms=%d', stage, int((time.monotonic()-started)*1000))
+        raise
+    else:
+        current_app.logger.info('PRIVATE_AVATAR_STAGE=%s outcome=passed elapsed_ms=%d', stage, int((time.monotonic()-started)*1000))
+
+
 def upload(uid, claims, request):
-    root, cipher, scanner = _configured()
-    _user(uid, claims)
-    if request.query_string or request.mimetype not in ('image/jpeg','image/png'):
-        raise ValidationError('JPEG or PNG profile image required')
-    raw = bounded_body(request, LIMIT)
-    if scanner(raw, request.mimetype) is not True:
-        raise ValidationError('Profile image failed security scan')
-    clean = canonical_photo(raw, request.mimetype)
-    if len(clean) > LIMIT or scanner(clean, 'image/png') is not True:
-        raise ValidationError('Profile image failed security scan or size limit')
+    with _upload_stage('configuration_and_identity'):
+        root, cipher, scanner = _configured()
+        _user(uid, claims)
+    with _upload_stage('bounded_body'):
+        if request.query_string or request.mimetype not in ('image/jpeg','image/png'):
+            raise ValidationError('JPEG or PNG profile image required')
+        raw = bounded_body(request, LIMIT)
+    with _upload_stage('original_scan'):
+        if scanner(raw, request.mimetype) is not True:
+            raise ValidationError('Profile image failed security scan')
+    with _upload_stage('canonicalization'):
+        clean = canonical_photo(raw, request.mimetype)
+    with _upload_stage('canonical_scan'):
+        if len(clean) > LIMIT or scanner(clean, 'image/png') is not True:
+            raise ValidationError('Profile image failed security scan or size limit')
     saved = old = None
     committing = False
     try:
@@ -120,7 +142,8 @@ def upload(uid, claims, request):
         u.profile_image_storage_key = new_key
         create_audit_log(action=AuditAction.UPDATE, entity_type='User', entity_id=uid, user_id=uid, description='PRIVATE_AVATAR_UPDATED')
         committing = True
-        db.session.commit()
+        with _upload_stage('commit'):
+            db.session.commit()
     except Exception:
         db.session.rollback()
         if not committing:

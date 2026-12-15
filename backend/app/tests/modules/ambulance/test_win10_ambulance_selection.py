@@ -15,8 +15,8 @@ def test_strict_lookup_input(bad):
         SelectionRequest.parse(bad)
 
 
-def lookup(clinic, role, kind, **args):
-    return selection_page(clinic.id, role, SelectionRequest.parse({'kind': kind, **args}))
+def lookup(clinic, role, kind, *, crew_staff_id=None, **args):
+    return selection_page(clinic.id, role, SelectionRequest.parse({'kind': kind, **args}), crew_staff_id=crew_staff_id)
 
 
 def test_eligible_crew_same_clinic_and_real_role(app, clinic, make_clinic, make_staff):
@@ -103,7 +103,7 @@ def test_trip_and_vehicle_eligibility(app, clinic, make_clinic, make_ambulance_t
     make_ambulance_vehicle(other)
     assert [r['id'] for r in lookup(clinic, 'admin', 'requested_trip')['items']] == [requested.id]
     assert [r['id'] for r in lookup(clinic, 'admin', 'available_vehicle')['items']] == [available.id]
-    assert [r['id'] for r in lookup(clinic, 'driver', 'progress_trip')['items']] == [progress.id]
+    assert [r['id'] for r in lookup(clinic, 'driver', 'progress_trip', crew_staff_id=driver.id)['items']] == [progress.id]
     assert {r['id'] for r in lookup(clinic, 'ambulance_coordinator', 'lifecycle_vehicle')['items']} == {available.id, maintenance.id}
 
 

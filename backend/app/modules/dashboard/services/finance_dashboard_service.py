@@ -156,8 +156,10 @@ def get_finance_dashboard(
         or 0
     )
 
+    from app.modules.billing.services.role_gap_finance_service import net_payment_expr
+    from app.modules.inventory.services.role_gap_business_common import enabled as _rg3_enabled
     successful_payments_today_amount_breakdown = currency_breakdown(db.session.execute(
-        db.select(Payment.currency, db.func.sum(Payment.amount), db.func.count(Payment.id))
+        db.select(Payment.currency, db.func.sum(net_payment_expr()), db.func.count(Payment.id))
         .join(
             Invoice,
             Payment.invoice_id
@@ -295,7 +297,7 @@ def get_finance_dashboard(
         *[build_metric(key="overdue_balance_" + code, label="Overdue balance " + code,
                        value=amount, unit=code)
           for code, amount in overdue_invoice_amount_breakdown["amounts"].items()],
-        *[build_metric(key="payments_received_" + code, label="Successful payments " + code,
+        *[build_metric(key="payments_received_" + code, label=("Retained successful payments " if _rg3_enabled() else "Successful payments ") + code,
                        value=amount, unit=code)
           for code, amount in successful_payments_today_amount_breakdown["amounts"].items()],
         build_metric(

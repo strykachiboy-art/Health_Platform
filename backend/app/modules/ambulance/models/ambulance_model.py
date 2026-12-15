@@ -458,3 +458,131 @@ class AmbulanceOperationalArrival(db.Model):
         db.CheckConstraint('handed_over_at IS NULL OR (arrived_at IS NOT NULL AND handed_over_at >= arrived_at)', name='ck_amb_arr_handover_order'),
         db.CheckConstraint('arrived_at IS NULL OR approaching_at IS NULL OR arrived_at >= approaching_at', name='ck_amb_arr_arrival_order'),
     )
+
+
+class AmbulanceTripRecord(db.Model):
+    """Append-only trip-bound documentary evidence, never a clearance grant."""
+    __tablename__ = 'ambulance_trip_records'
+    __table_args__ = (
+        db.UniqueConstraint('trip_id', 'stream', 'revision', name='uq_amb_record_revision'),
+        db.CheckConstraint("stream IN ('inspection','fuel','epcr')", name='ck_amb_record_stream'),
+        db.CheckConstraint('revision > 0 AND recorded_at > 0', name='ck_amb_record_revision'),
+        db.CheckConstraint("(stream = 'inspection' AND action IN ('record','review')) OR (stream = 'fuel' AND action IN ('record','correct')) OR (stream = 'epcr' AND action IN ('sign','amend','acknowledge','observe','release','exception','draft'))", name='ck_amb_record_action'),
+        db.Index('ix_amb_record_clinic_trip_stream', 'clinic_id', 'trip_id', 'stream', 'revision'),
+    )
+    id = db.Column(db.Integer, primary_key=True)
+    clinic_id = db.Column(db.Integer, db.ForeignKey('clinics.id', ondelete='RESTRICT'), nullable=False)
+    trip_id = db.Column(db.Integer, db.ForeignKey('ambulance_trips.id', ondelete='RESTRICT'), nullable=False)
+    vehicle_id = db.Column(db.Integer, db.ForeignKey('ambulance_vehicles.id', ondelete='RESTRICT'), nullable=False)
+    patient_id = db.Column(db.Integer, db.ForeignKey('patients.id', ondelete='RESTRICT'), nullable=True)
+    actor_user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='RESTRICT'), nullable=False)
+    actor_staff_id = db.Column(db.Integer, db.ForeignKey('staff.id', ondelete='RESTRICT'), nullable=False)
+    actor_role = db.Column(db.String(32), nullable=False)
+    stream = db.Column(db.String(16), nullable=False)
+    action = db.Column(db.String(16), nullable=False)
+    revision = db.Column(db.Integer, nullable=False)
+    target_id = db.Column(db.Integer, db.ForeignKey('ambulance_trip_records.id', ondelete='RESTRICT'), nullable=True)
+    recorded_at = db.Column(db.BigInteger, nullable=False)
+    payload = db.Column(db.JSON, nullable=False)
+
+
+class AmbulanceVehicleRecord(db.Model):
+    """Vehicle-level record stream. The vehicle lock serializes revisions."""
+    __tablename__ = 'ambulance_vehicle_records'
+    __table_args__ = (
+        db.UniqueConstraint('vehicle_id','revision',name='uq_amb_vehicle_record_revision'),
+        db.CheckConstraint('revision > 0 AND recorded_at > 0',name='ck_amb_vehicle_record_revision'),
+        db.CheckConstraint("action IN ('shift_start','shift_end','inspection','clearance','fuel','fuel_correct','maintenance_open','maintenance_close')",name='ck_amb_vehicle_record_action'),
+        db.Index('ix_amb_vehicle_record_clinic_vehicle','clinic_id','vehicle_id','revision'),
+    )
+    id=db.Column(db.Integer,primary_key=True)
+    clinic_id=db.Column(db.Integer,db.ForeignKey('clinics.id',ondelete='RESTRICT'),nullable=False)
+    vehicle_id=db.Column(db.Integer,db.ForeignKey('ambulance_vehicles.id',ondelete='RESTRICT'),nullable=False)
+    actor_user_id=db.Column(db.Integer,db.ForeignKey('users.id',ondelete='RESTRICT'),nullable=False)
+    actor_staff_id=db.Column(db.Integer,db.ForeignKey('staff.id',ondelete='RESTRICT'),nullable=False)
+    actor_role=db.Column(db.String(32),nullable=False)
+    revision=db.Column(db.Integer,nullable=False)
+    action=db.Column(db.String(24),nullable=False)
+    target_id=db.Column(db.Integer,db.ForeignKey('ambulance_vehicle_records.id',ondelete='RESTRICT'),nullable=True)
+    recorded_at=db.Column(db.BigInteger,nullable=False)
+    payload=db.Column(db.JSON,nullable=False)
+
+class AmbulanceClosureEvent(db.Model):
+    """Append-only physician-order and driver-transfer evidence, serialized by trip lock."""
+    __tablename__ = 'ambulance_closure_events'
+    __table_args__ = (
+        db.UniqueConstraint('trip_id', 'revision', name='uq_amb_closure_revision'),
+        db.UniqueConstraint('trip_id', 'request_key', name='uq_amb_closure_request'),
+        db.CheckConstraint('revision > 0 AND recorded_at > 0', name='ck_amb_closure_positive'),
+        db.CheckConstraint("action IN ('authorize','administered','held','refused','cancelled','expired','correct','driver_transfer')", name='ck_amb_closure_action'),
+        db.CheckConstraint("(action = 'driver_transfer' AND patient_id IS NULL AND drug_id IS NULL AND target_id IS NULL) OR (action != 'driver_transfer' AND patient_id IS NOT NULL AND drug_id IS NOT NULL)", name='ck_amb_closure_subject'),
+        db.Index('ix_amb_closure_clinic_trip', 'clinic_id','trip_id','revision'),
+    )
+    id = db.Column(db.Integer, primary_key=True)
+    clinic_id = db.Column(db.Integer, db.ForeignKey('clinics.id', ondelete='RESTRICT'), nullable=False)
+    trip_id = db.Column(db.Integer, db.ForeignKey('ambulance_trips.id', ondelete='RESTRICT'), nullable=False)
+    patient_id = db.Column(db.Integer, db.ForeignKey('patients.id', ondelete='RESTRICT'))
+    drug_id = db.Column(db.Integer, db.ForeignKey('drugs.id', ondelete='RESTRICT'))
+    actor_user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='RESTRICT'), nullable=False)
+    actor_staff_id = db.Column(db.Integer, db.ForeignKey('staff.id', ondelete='RESTRICT'), nullable=False)
+    revision = db.Column(db.Integer, nullable=False)
+    action = db.Column(db.String(24), nullable=False)
+    target_id = db.Column(db.Integer, db.ForeignKey('ambulance_closure_events.id', ondelete='RESTRICT'))
+    request_key = db.Column(db.String(64), nullable=False)
+    request_sha256 = db.Column(db.String(64), nullable=False)
+    recorded_at = db.Column(db.BigInteger, nullable=False)
+    payload = db.Column(db.JSON, nullable=False)
+
+
+class AmbulanceClinicalSeal(db.Model):
+    """Authenticated server integrity attestation; not a certificate-based personal signature."""
+    __tablename__ = 'ambulance_clinical_seals'
+    __table_args__ = (
+        db.CheckConstraint('length(content_sha256) = 64 AND length(signature) = 64 AND medication_revision >= 0', name='ck_amb_seal_digest'),
+    )
+    record_id = db.Column(db.Integer, db.ForeignKey('ambulance_trip_records.id', ondelete='RESTRICT'), primary_key=True)
+    clinic_id = db.Column(db.Integer, db.ForeignKey('clinics.id', ondelete='RESTRICT'), nullable=False)
+    trip_id = db.Column(db.Integer, db.ForeignKey('ambulance_trips.id', ondelete='RESTRICT'), nullable=False)
+    patient_id = db.Column(db.Integer, db.ForeignKey('patients.id', ondelete='RESTRICT'), nullable=False)
+    medication_revision = db.Column(db.Integer, nullable=False)
+    key_id = db.Column(db.String(48), nullable=False)
+    content_sha256 = db.Column(db.String(64), nullable=False)
+    signature = db.Column(db.String(64), nullable=False)
+
+
+class AmbulanceChartPublication(db.Model):
+    """Clinic-chart projection of a reviewed signed report, with retained withdrawal history."""
+    __tablename__ = 'ambulance_chart_publications'
+    __table_args__ = (
+        db.UniqueConstraint('release_record_id', name='uq_amb_chart_release'),
+        db.CheckConstraint('length(content_sha256) = 64 AND length(signature) = 64', name='ck_amb_chart_digest'),
+        db.CheckConstraint('(withdrawn_at IS NULL AND withdrawal_reason IS NULL) OR (withdrawn_at IS NOT NULL AND withdrawal_reason IS NOT NULL)', name='ck_amb_chart_withdrawal'),
+        db.Index('ix_amb_chart_clinic_patient_time', 'clinic_id','patient_id','published_at','id'),
+    )
+    id = db.Column(db.Integer, primary_key=True)
+    clinic_id = db.Column(db.Integer, db.ForeignKey('clinics.id', ondelete='RESTRICT'), nullable=False)
+    trip_id = db.Column(db.Integer, db.ForeignKey('ambulance_trips.id', ondelete='RESTRICT'), nullable=False)
+    patient_id = db.Column(db.Integer, db.ForeignKey('patients.id', ondelete='RESTRICT'), nullable=False)
+    signed_record_id = db.Column(db.Integer, db.ForeignKey('ambulance_clinical_seals.record_id', ondelete='RESTRICT'), nullable=False)
+    release_record_id = db.Column(db.Integer, db.ForeignKey('ambulance_trip_records.id', ondelete='RESTRICT'), nullable=False)
+    published_by_staff_id = db.Column(db.Integer, db.ForeignKey('staff.id', ondelete='RESTRICT'), nullable=False)
+    published_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    record_version = db.Column(db.Integer, nullable=False)
+    key_id = db.Column(db.String(48), nullable=False)
+    content_sha256 = db.Column(db.String(64), nullable=False)
+    signature = db.Column(db.String(64), nullable=False)
+    withdrawn_at = db.Column(db.DateTime(timezone=True))
+    withdrawal_reason = db.Column(db.String(48))
+
+
+from sqlalchemy import event as _closure_event
+
+
+@_closure_event.listens_for(AmbulanceClosureEvent, 'before_update')
+@_closure_event.listens_for(AmbulanceClosureEvent, 'before_delete')
+@_closure_event.listens_for(AmbulanceClinicalSeal, 'before_update')
+@_closure_event.listens_for(AmbulanceClinicalSeal, 'before_delete')
+@_closure_event.listens_for(AmbulanceChartPublication, 'before_delete')
+def _protect_closure_evidence(mapper, connection, target):
+    from app.core.exceptions import ConflictError
+    raise ConflictError('Ambulance closure evidence cannot be overwritten or deleted')

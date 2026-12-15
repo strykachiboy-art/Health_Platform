@@ -1565,3 +1565,38 @@ def b3_staff_payroll():
 def select01_close_linked_users():
     from app.core.utils.administrative_selection import eligible_linked_users
     return eligible_linked_users(_current_clinic_id(_current_user()))
+
+# ROLE-GAP01 B3 self-service timekeeping, restricted payroll evidence.
+from app.core.utils.decorators import active_staff_required
+from app.modules.inventory.services import role_gap_business_common as _rg3c
+from app.modules.staff.services import role_gap_workforce_service as _rg3w
+
+@staff_bp.get('/workforce/shifts')
+@role_required(*_rg3c.STAFF_ROLES)
+@active_staff_required
+def rg3_shift_list():return _rg3c.reply(lambda c,u:_rg3w.shift_list(c,u,_rg3c.page()))
+
+@staff_bp.post('/workforce/shifts')
+@role_required(Role.ADMIN)
+@active_staff_required
+def rg3_shift_create():return _rg3c.reply(_rg3w.shift_create,request.get_json(silent=True),created=True,write=True)
+
+@staff_bp.get('/workforce/shifts/<int:shift_id>')
+@role_required(*_rg3c.STAFF_ROLES)
+@active_staff_required
+def rg3_shift_detail(shift_id):return _rg3c.reply(_rg3w.shift_detail,shift_id)
+
+@staff_bp.post('/workforce/shifts/<int:shift_id>/action')
+@role_required(*_rg3c.STAFF_ROLES)
+@active_staff_required
+def rg3_shift_action(shift_id):return _rg3c.reply(_rg3w.shift_action,shift_id,request.get_json(silent=True),write=True)
+
+@staff_bp.get('/payroll/<int:record_id>/attendance-evidence')
+@role_required(Role.ADMIN,Role.ACCOUNTANT)
+@active_staff_required
+def rg3_payroll_evidence(record_id):return _rg3c.reply(_rg3w.payroll_evidence,record_id)
+
+@staff_bp.get('/me/payroll')
+@role_required(*_rg3c.STAFF_ROLES)
+@active_staff_required
+def rg3_own_payroll():return _rg3c.reply(lambda c,u:_rg3w.own_payroll(c,u,_rg3c.page()))

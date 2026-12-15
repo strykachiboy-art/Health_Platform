@@ -398,6 +398,49 @@ def set_vehicle_status(
     return vehicle
 
 
+_ASSIGNED_CREW_ROLES = frozenset({'driver', 'paramedic', 'emt'})
+
+
+def authenticated_crew_staff(clinic_id):
+    """Legacy manager authority unchanged; crew require current active staff identity."""
+    if not has_request_context() or getattr(g, 'current_user_role', None) not in _ASSIGNED_CREW_ROLES:
+        return None
+    user = _current_user()
+    if user.role.value != g.current_user_role:
+        raise NotFoundError('Assigned ambulance trip unavailable')
+    staff = Staff.query.filter_by(user_id=user.id, clinic_id=clinic_id,
+                                  status=StaffStatus.ACTIVE).one_or_none()
+    if staff is None:
+        raise NotFoundError('Assigned ambulance trip unavailable')
+    return staff.id
+
+
+def additional_crew_clause(model, clinic_id, staff_id):
+    from app.modules.ambulance.services import operational_team_service as team
+    from app.modules.ambulance.services.ambulance_vehicle_record_service import enabled
+    from app.modules.ambulance.models.ambulance_model import AmbulanceOperationalTeam, AmbulanceOperationalMember
+    from sqlalchemy import false, exists
+    if not enabled() or not team.enabled(): return false()
+    return exists().where(AmbulanceOperationalTeam.trip_id==model.id,
+        AmbulanceOperationalTeam.clinic_id==clinic_id,
+        AmbulanceOperationalMember.trip_id==AmbulanceOperationalTeam.trip_id,
+        AmbulanceOperationalMember.staff_id==staff_id,
+        AmbulanceOperationalMember.position=='additional_crew',
+        model.status.in_((TripStatus.DISPATCHED,TripStatus.EN_ROUTE_TO_PICKUP,TripStatus.AT_PICKUP,
+                          TripStatus.PATIENT_ON_BOARD,TripStatus.EN_ROUTE_TO_DESTINATION,TripStatus.COMPLETED)))
+
+
+def _require_assigned_crew(trip):
+    staff_id = authenticated_crew_staff(trip.clinic_id)
+    if staff_id is not None:
+        assigned = trip.driver_id if g.current_user_role == 'driver' else trip.paramedic_id
+        if assigned != staff_id:
+            if g.current_user_role in ('paramedic','emt') and db.session.scalar(db.select(AmbulanceTrip.id).where(
+                    AmbulanceTrip.id==trip.id, additional_crew_clause(AmbulanceTrip,trip.clinic_id,staff_id))) is not None:
+                return
+            raise NotFoundError('Assigned ambulance trip unavailable')
+
+
 def get_trip(trip_id: int) -> AmbulanceTrip:
     _validate_positive_id(trip_id, "Trip ID")
 
@@ -412,6 +455,7 @@ def get_trip(trip_id: int) -> AmbulanceTrip:
         )
 
     _assert_authenticated_clinic(trip.clinic_id)
+    _require_assigned_crew(trip)
 
     return trip
 
@@ -435,6 +479,13 @@ def list_trips(
     query = AmbulanceTrip.query.filter_by(
         clinic_id=clinic_id,
     )
+    staff_id = authenticated_crew_staff(clinic_id)
+    if staff_id is not None:
+        assignment = AmbulanceTrip.driver_id if g.current_user_role == 'driver' else AmbulanceTrip.paramedic_id
+        if g.current_user_role in ('paramedic','emt'):
+            query = query.filter(db.or_(assignment == staff_id, additional_crew_clause(AmbulanceTrip,clinic_id,staff_id)))
+        else:
+            query = query.filter(assignment == staff_id)
 
     if status is not None:
         query = query.filter(
@@ -471,6 +522,7 @@ def _lock_trip(trip_id: int) -> AmbulanceTrip:
         )
 
     _assert_authenticated_clinic(trip.clinic_id)
+    _require_assigned_crew(trip)
 
     return trip
 
@@ -803,6 +855,9 @@ def dispatch_trip(
         position="driver",
     )
 
+    from app.modules.ambulance.services.ambulance_vehicle_record_service import assert_dispatch
+    assert_dispatch(vehicle, driver.id)
+
     paramedic = None
 
     if paramedic_id is not None:
@@ -824,6 +879,9 @@ def dispatch_trip(
             "Driver and paramedic must be "
             "different staff members"
         )
+
+    from app.modules.ambulance.services.ambulance_vehicle_record_service import assert_crew_available
+    assert_crew_available(trip,driver,paramedic)
 
     try:
         trip.vehicle = vehicle
@@ -917,6 +975,10 @@ def update_trip_status(
             f"'{trip.status.value}' to "
             f"'{new_status.value}'"
         )
+
+    if trip.status == TripStatus.DISPATCHED:
+        from app.modules.ambulance.services.ambulance_record_service import require_departure
+        require_departure(trip)
 
     if new_status == TripStatus.PATIENT_ON_BOARD:
         if trip.patient_id is None:
@@ -1067,6 +1129,8 @@ def complete_trip(
 
     from app.modules.ambulance.services import operational_team_service
     operational_team_service.require_handover_before_completion(trip)
+    from app.modules.ambulance.services.ambulance_record_service import require_handover
+    require_handover(trip)
 
     old_status = trip.status.value
 
@@ -1238,6 +1302,8 @@ def cancel_trip(
 
     old_status = trip.status.value
 
+    from app.modules.ambulance.services import ambulance_clinical_closure_service as closure
+    closure.require_no_pending(trip)
     trip.status = TripStatus.CANCELLED
     from app.modules.ambulance.services.ambulance_tracking_service import clear_tracking
     clear_tracking(trip.id)

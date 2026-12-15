@@ -539,10 +539,13 @@ def _validate_prescription_for_dispensing(
             f"Prescription {prescription.id} is not active"
         )
 
-    if (
-        prescription.expires_at is not None
-        and prescription.expires_at <= _utcnow()
-    ):
+    # SQLite may return UTC timestamps without their timezone offset.
+    expires_at = prescription.expires_at
+    if expires_at is not None:
+        expires_at = (expires_at.replace(tzinfo=timezone.utc)
+                      if expires_at.tzinfo is None or expires_at.utcoffset() is None
+                      else expires_at.astimezone(timezone.utc))
+    if expires_at is not None and expires_at <= _utcnow():
         raise ValidationError(
             f"Prescription {prescription.id} has expired"
         )
@@ -1539,6 +1542,7 @@ def create_dispense_record(
     notes: str | None = None,
     idempotency_key: str | None = None,
     idempotency_user_id: int | None = None,
+    controlled_attested: bool | None = None,
 ) -> DispenseRecord:
     _validate_positive_id(
         clinic_id,
@@ -1568,6 +1572,7 @@ def create_dispense_record(
                 "dispensed_by_id": dispensed_by_id,
                 "items": items,
                 "notes": notes,
+                **({"controlled_attested": controlled_attested} if controlled_attested is not None else {}),
             },
         )
 
@@ -1924,6 +1929,9 @@ def create_dispense_record(
                 f"available {batch.quantity_on_hand}"
             )
 
+    from app.modules.appointment.services import role_gap_controlled_service as controlled
+    controlled_evidence = controlled.dispense_check(prescription, staff, items_by_id, controlled_attested)
+
     dispense_record = DispenseRecord(
         prescription_id=prescription.id,
         dispensed_by_id=staff.id,
@@ -2011,6 +2019,7 @@ def create_dispense_record(
             "prescription_id": prescription.id,
             "dispensed_by_id": staff.id,
             "status": dispense_record.status.value,
+            **({"controlled_attestation": controlled_evidence} if controlled_evidence is not None else {}),
             "items": [
                 {
                     "prescription_item_id": entry[
