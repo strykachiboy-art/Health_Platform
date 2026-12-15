@@ -138,6 +138,72 @@ class StorageObservation {
   }
 }
 
+class StoragePeriod {
+  const StoragePeriod(this.from,this.to,this.days,this.truncated,this.overview);
+  final DateTime from,to;
+  final int days;
+  final bool truncated;
+  final StorageOverview overview;
+  static DateTime date(Object? raw) {
+    if (raw is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(raw)) _invalid();
+    final d=DateTime.tryParse('${raw}T00:00:00Z');
+    if (d==null || d.toIso8601String().substring(0,10)!=raw) _invalid();
+    return d;
+  }
+  factory StoragePeriod.parse(Object? raw,int clinic) {
+    final m=_object(raw);
+    _keys(m,{'date_from','date_to','days','truncated','status','observations'});
+    final from=date(m['date_from']),to=date(m['date_to']);
+    final days=m['days'],truncated=m['truncated'];
+    if (days is! int || days<1 || days>366 || to.difference(from).inDays+1!=days || truncated is! bool) _invalid();
+    final overview=StorageOverview.parse({'data':{'clinic_id':clinic,'status':m['status'],
+      'full_clinic_usage_verified':false,'commercial_enforcement_ready':false,'observations':m['observations']}},clinic);
+    if (truncated && overview.observations.length!=30) _invalid();
+    return StoragePeriod(from,to,days,truncated,overview);
+  }
+}
+
+const storagePresets=<String,String>{
+  'today':'Today','yesterday':'Yesterday','last_7_days':'Last 7 days',
+  'last_30_days':'Last 30 days','current_month':'This month','previous_month':'Previous month',
+  'current_year':'This year','previous_year':'Previous year','custom':'Custom range',
+};
+
+class StoragePeriodOverview {
+  const StoragePeriodOverview(this.current,this.previous,this.zone,this.preset,this.revision);
+  final StoragePeriod current,previous;
+  final String zone,preset,revision;
+  factory StoragePeriodOverview.parse(Object? raw,int clinic,String preset,{String? from,String? to}) {
+    final envelope=_object(raw); _keys(envelope,{'data'});
+    final m=_object(envelope['data']);
+    _keys(m,{'schema_version','clinic_id','timezone','preset','current_period','previous_period',
+      'comparison','coverage','full_clinic_usage_verified','commercial_enforcement_ready',
+      'actual_growth_bytes','physical_capacity_bytes','refresh_revision'});
+    _holds(m);
+    final zone=m['timezone'],revision=m['refresh_revision'];
+    if (clinic<=0 || m['clinic_id']!=clinic || m['schema_version']!=1 || m['preset']!=preset ||
+        !storagePresets.containsKey(preset) || zone is! String || zone.isEmpty || zone.length>100 ||
+        revision is! String || !RegExp(r'^[0-9a-f]{64}$').hasMatch(revision) ||
+        m['comparison']!='immediately_preceding_equal_calendar_days' ||
+        m['coverage']!='retained_partial_observations_not_continuous_history' ||
+        m['actual_growth_bytes']!=null || m['physical_capacity_bytes']!=null) {
+      _invalid();
+    }
+    final a=StoragePeriod.parse(m['current_period'],clinic),b=StoragePeriod.parse(m['previous_period'],clinic);
+    if (a.days!=b.days || b.to.add(const Duration(days:1))!=a.from ||
+        (preset=='custom' ? from==null || to==null || StoragePeriod.date(from)!=a.from || StoragePeriod.date(to)!=a.to : from!=null || to!=null)) {
+      _invalid();
+    }
+    final fixed={'today':1,'yesterday':1,'last_7_days':7,'last_30_days':30}[preset];
+    if (fixed!=null && a.days!=fixed) _invalid();
+    final ids=<String>{};
+    for(final row in [...a.overview.observations,...b.overview.observations]) {
+      if (!ids.add(row.id)) _invalid();
+    }
+    return StoragePeriodOverview(a,b,zone,preset,revision);
+  }
+}
+
 class StorageOverview {
   const StorageOverview._(this.clinic, this.observations);
   final int clinic;

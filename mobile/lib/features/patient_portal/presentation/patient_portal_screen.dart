@@ -9,6 +9,8 @@ import 'package:clinic_system_pro/features/patient_portal/data/patient_portal_re
 
 import 'patient_portal_service_screens.dart';
 import 'patient_identity_panel.dart';
+import 'package:clinic_system_pro/features/blood_bank/data/blood_bank_source.dart';
+import 'package:clinic_system_pro/features/blood_bank/presentation/patient_released_transfusion_entry.dart';
 import '../data/live01_booking_policy.dart';
 import 'package:clinic_system_pro/features/printing/data/print_tools_remote.dart';
 import 'package:clinic_system_pro/features/printing/presentation/document_history_screen.dart';
@@ -23,6 +25,9 @@ class PatientPortalScreen extends StatefulWidget {
     this.onOpenRadiologyCopies,
     this.onOpenConsultations,
     this.onOpenAppointmentWorkspace,
+    this.transfusionSource,
+    this.onOpenTransfusions,
+    this.onOpenSection,
   });
 
   final PatientPortalDataSource source;
@@ -30,6 +35,9 @@ class PatientPortalScreen extends StatefulWidget {
   final Future<void> Function()? onOpenRadiologyCopies;
   final Future<void> Function()? onOpenConsultations;
   final Future<void> Function()? onOpenAppointmentWorkspace;
+  final BloodBankSource? transfusionSource;
+  final Future<void> Function()? onOpenTransfusions;
+  final Future<void> Function(String section)? onOpenSection;
 
   @override
   State<PatientPortalScreen> createState() => _PatientPortalScreenState();
@@ -408,6 +416,10 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                     child: Text(_message!),
                   ),
                 const SizedBox(height: 12),
+                if (widget.transfusionSource != null && widget.onOpenTransfusions != null && view.patientId != null)
+                  PatientReleasedTransfusionEntry(
+                    key: ValueKey('released-transfusions-${view.patientId}'),
+                    source: widget.transfusionSource!, onOpen: widget.onOpenTransfusions!),
                 if (widget.onOpenRadiologyCopies != null)
                   OutlinedButton.icon(
                     key: const ValueKey('patient-portal-radc-copies'),
@@ -558,7 +570,18 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                     ),
                   ),
                 ),
-                if (widget.source is PatientPortalServiceActions)
+                if (widget.onOpenSection != null) ...[
+                  OutlinedButton.icon(
+                    onPressed: _saving ? null : () => unawaited(widget.onOpenSection!('prescriptions')),
+                    icon: const Icon(Icons.medication_outlined), label: const Text('Browse all my prescriptions')),
+                  OutlinedButton.icon(
+                    onPressed: _saving ? null : () => unawaited(widget.onOpenSection!('billing')),
+                    icon: const Icon(Icons.receipt_long_outlined), label: const Text('Browse all my invoices')),
+                  OutlinedButton.icon(
+                    key: const ValueKey('s13-care-messages'),
+                    onPressed: _saving ? null : () => unawaited(widget.onOpenSection!('messages')),
+                    icon: const Icon(Icons.forum_outlined), label: const Text('My care messages')),
+                ] else if (widget.source is PatientPortalServiceActions)
                   OutlinedButton.icon(
                     key: const ValueKey('s13-care-messages'),
                     onPressed: () => Navigator.of(context).push<void>(

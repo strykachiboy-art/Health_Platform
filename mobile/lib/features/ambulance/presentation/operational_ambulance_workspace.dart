@@ -8,6 +8,8 @@ import '../../chat/data/clinic_chat_read_remote_data_source.dart';
 import '../../chat/presentation/chat_f_screen_protection.dart';
 import '../data/operational_ambulance_client.dart';
 import 'ambulance_selection_picker.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_clinical_policy.dart';
+import 'role_gap_clinical_workspace.dart';
 
 class OperationalAmbulanceWorkspace extends StatefulWidget {
   const OperationalAmbulanceWorkspace({super.key, required this.read, this.tripId, this.transport});
@@ -250,6 +252,14 @@ class _OperationalAmbulanceWorkspaceState extends State<OperationalAmbulanceWork
           Text('Primary driver: ${team.driver == null ? 'Unassigned' : 'Assigned through dispatch'}'),
           Text('Primary crew: ${team.paramedic == null ? 'Unassigned' : 'Assigned through dispatch'}'),
           _action('Refresh current team', () => _load(team.id), ready && !_dirty),
+          if (roleGapClinicalStaged && clinicalRoles.contains(_role))
+            _action('Assigned ePCR and medication records', () async {
+              await _verify();
+              if (!mounted || !_current) return;
+              if (!context.mounted) { return; }
+              await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => RoleGapClinicalWorkspace(read: widget.read, trip: team.id)));
+              if (_current) { await _load(team.id); }
+            }, ready && !_dirty),
         ],
         if (_trip != null) ...[
           const Text('Receiving and coordination roster'),

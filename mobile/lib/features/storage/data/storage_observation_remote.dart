@@ -30,11 +30,34 @@ class StorageObservationRemote {
   }
 
   Future<StorageOverview> read() async {
+    final raw=await _read();
+    if (!current) throw const SaUnavailable();
+    final result=StorageOverview.parse(raw,session.clinic!);
+    if (!current) throw const SaUnavailable();
+    return result;
+  }
+
+  Future<StoragePeriodOverview> readPeriod(String preset,{String? from,String? to}) async {
+    if (!storagePresets.containsKey(preset) || (preset=='custom' ? from==null || to==null : from!=null || to!=null)) throw const SaUnavailable();
+    if (from!=null && to!=null) {
+      final a=StoragePeriod.date(from),b=StoragePeriod.date(to);
+      if (a.year<2000 || b.isBefore(a) || b.difference(a).inDays>=366) throw const SaUnavailable();
+    }
+    final value=await _read(query:{'preset':preset,'date_from':?from,'date_to':?to});
+    if (!current) throw const SaUnavailable();
+    final result=StoragePeriodOverview.parse(value,session.clinic!,preset,from:from,to:to);
+    if (!current) throw const SaUnavailable();
+    return result;
+  }
+
+  Future<Object?> _read({Map<String,String>? query}) async {
     await _check();
     final api = source.apiClient;
-    final uri = api.config.endpoint('api/v1/clinics/${session.clinic}/storage/overview');
+    final base = api.config.endpoint('api/v1/clinics/${session.clinic}/storage/overview');
+    if (base.hasQuery || base.hasFragment) throw const SaUnavailable();
+    final uri = query == null ? base : base.replace(queryParameters:query);
     final secure = uri.scheme == 'https' || (uri.scheme == 'http' && const ['127.0.0.1','localhost','::1'].contains(uri.host));
-    if (!secure || uri.origin != api.config.baseUri.origin || uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment ||
+    if (!secure || uri.origin != api.config.baseUri.origin || uri.userInfo.isNotEmpty || uri.hasFragment ||
         !RegExp(r'^/api/v1/clinics/[1-9][0-9]{0,9}/storage/overview$').hasMatch(uri.path)) {
       throw const SaUnavailable();
     }
@@ -61,7 +84,7 @@ class StorageObservationRemote {
     }
     if (watch.elapsed > api.requestTimeout) throw const SaUnavailable();
     await _check();
-    final result = StorageOverview.parse(jsonDecode(utf8.decode(buffer.takeBytes())),session.clinic!);
+    final result = jsonDecode(utf8.decode(buffer.takeBytes()));
     if (!current) throw const SaUnavailable();
     return result;
   }

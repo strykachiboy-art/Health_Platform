@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'clinical_resource_picker.dart';
+import 'administrative_nursing_summary_card.dart';
 
 import 'package:clinic_system_pro/features/nursing/data/models/nursing_note_workflow.dart';
 import 'package:clinic_system_pro/features/nursing/data/nursing_note_workflow_remote_data_source.dart';
@@ -420,6 +421,9 @@ class _NursingNotesScreenState extends State<NursingNotesScreen> {
                       'Patient ${review.admission.patientId} · '
                       'Admission ${review.admission.id}',
                     ),
+                    if (review.administrativeSummary != null)
+                      AdministrativeNursingSummaryCard(summary: review.administrativeSummary!)
+                    else ...[
                     if (!review.mayWrite)
                       const Text(
                         'Read-only. Nursing note changes require nurse role.',
@@ -588,6 +592,7 @@ class _NursingNotesScreenState extends State<NursingNotesScreen> {
                             : null,
                         child: const Text('Submit amendment'),
                       ),
+                    ],
                     ],
                   ],
                 ],

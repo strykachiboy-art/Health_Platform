@@ -21,6 +21,26 @@ const historyRoleMetrics = <String, Set<String>>{
   'patient': {..._appointment, 'visits_started', 'invoices_created', 'successful_payments'},
 };
 
+const historyExpandedAdditions = <String, Set<String>>{
+  'super_admin': {'organizations_created'},
+  'admin': {'lab_orders_created', 'lab_orders_completed', 'wards_created', 'discharges', 'vitals_recorded'},
+  'doctor': {'lab_orders_completed', 'vitals_recorded'},
+  'nurse': {'care_plans_created', 'handoffs_acknowledged', 'vitals_recorded'},
+  'receptionist': <String>{},
+  'pharmacist': {'drug_records_created'},
+  'lab_technician': {'specimens_collected', 'lab_orders_processed', 'lab_orders_verified'},
+  'accountant': {'payment_records_created'},
+  'patient': {'payment_records_created'},
+  'driver': {'trips_dispatched', 'trips_picked_up', 'trips_cancelled'},
+  'paramedic': {'trips_dispatched', 'trips_picked_up', 'trips_cancelled'},
+  'emt': {'trips_dispatched', 'trips_picked_up', 'trips_cancelled'},
+  'ambulance_dispatcher': {'trips_dispatched', 'trips_picked_up', 'trips_cancelled'},
+  'ambulance_coordinator': {'trips_dispatched', 'trips_picked_up', 'trips_cancelled'},
+};
+
+Set<String> historyExpectedKeys(String role, {bool expanded = false}) =>
+    {...(historyRoleMetrics[role] ?? const <String>{}), if (expanded) ...(historyExpandedAdditions[role] ?? const <String>{})};
+
 bool historyAvailableFor(String role, int? clinicId) =>
     historyRoleMetrics.containsKey(role) &&
     (role == 'super_admin' ? clinicId == null : (clinicId ?? 0) > 0);
@@ -99,14 +119,14 @@ class HistoryMetric {
   final String? currency,changePercent;
   final HistoryValue current,previous,difference;
   final List<HistoryBucket> currentSeries,previousSeries;
-  factory HistoryMetric.parse(Object? raw, String role, HistoryPeriod current, HistoryPeriod previous) {
+  factory HistoryMetric.parse(Object? raw, String role, HistoryPeriod current, HistoryPeriod previous, {bool expanded = false}) {
     final m = _object(raw);
     final key = _text(m['key']), label = _text(m['label']), source = _text(m['source']);
     final currency = m['currency'];
     final code = currency == null ? null : _text(currency,max:3);
     if (code != null && !RegExp(r'^[A-Z]{3}$').hasMatch(code)) _invalid();
     if (m['kind'] != 'recorded_event' || (code == null
-      ? !historyRoleMetrics[role]!.contains(key)
+      ? !historyExpectedKeys(role, expanded: expanded).contains(key)
       : !({'accountant','patient'}.contains(role) && key == 'successful_payments_$code'))) {
       _invalid();
     }
@@ -121,17 +141,24 @@ class HistoryMetric {
 }
 
 class DashboardHistory {
-  const DashboardHistory._(this.role,this.clinicId,this.timezone,this.preset,this.current,this.previous,this.asOf,this.partialDay,this.metrics,this.unavailable);
+  const DashboardHistory._(this.role,this.clinicId,this.timezone,this.preset,this.current,this.previous,this.asOf,this.partialDay,this.metrics,this.unavailable,this.refreshRevision);
   final String role,timezone,preset;
   final int? clinicId;
   final HistoryPeriod current,previous;
   final DateTime asOf;
   final bool partialDay;
+  final String? refreshRevision;
   final List<HistoryMetric> metrics;
   final List<String> unavailable;
-  factory DashboardHistory.fromEnvelope(Map<String,dynamic> raw, {required String role, required int? clinicId, required String preset, DateTime? dateFrom, DateTime? dateTo}) {
+  factory DashboardHistory.fromEnvelope(Map<String,dynamic> raw, {required String role, required int? clinicId, required String preset, DateTime? dateFrom, DateTime? dateTo, bool expanded = false}) {
     final m = _object(raw['data']);
     if (raw['success'] != true || m['schema_version'] != 1 || !historyAvailableFor(role,clinicId) || m['role'] != role || m['clinic_id'] != clinicId || m['preset'] != preset || !historyPresets.containsKey(preset) || m['comparison'] != 'immediately_preceding_equal_calendar_days' || m['coverage'] != 'retained_records_only_not_point_in_time_snapshots') _invalid();
+    final revision = m['refresh_revision'];
+    if (expanded) {
+      if (m['detail'] != 'expanded' || revision is! String || !RegExp(r'^[0-9a-f]{64}$').hasMatch(revision)) _invalid();
+    } else if (m.containsKey('detail') || m.containsKey('refresh_revision')) {
+      _invalid();
+    }
     final current = HistoryPeriod.parse(m['current_period']), previous = HistoryPeriod.parse(m['previous_period']);
     if (current.days != previous.days || previous.to.add(const Duration(days:1)) != current.from || (preset=='custom' && (dateFrom == null || dateTo == null || historyDate(dateFrom)!=historyDate(current.from) || historyDate(dateTo)!=historyDate(current.to)))) _invalid();
     final fixedDays = {'today':1,'yesterday':1,'last_7_days':7,'last_30_days':30}[preset];
@@ -141,10 +168,10 @@ class DashboardHistory {
     final asOf = DateTime.tryParse(stamp);
     final partial = m['current_period_includes_partial_day'];
     if (asOf == null || !asOf.isUtc || !RegExp(r'(Z|\+00:00)$').hasMatch(stamp) || partial is! bool) _invalid();
-    final metrics = _list(m['metrics'],256).map((x)=>HistoryMetric.parse(x,role,current,previous)).toList();
+    final metrics = _list(m['metrics'],256).map((x)=>HistoryMetric.parse(x,role,current,previous,expanded: expanded)).toList();
     final keys = metrics.map((x)=>x.key).toSet();
-    if (keys.length != metrics.length || !keys.containsAll(historyRoleMetrics[role]!)) _invalid();
+    if (keys.length != metrics.length || !keys.containsAll(historyExpectedKeys(role, expanded: expanded))) _invalid();
     final unavailable = _list(m['unavailable'],64).map((x)=>_text(x)).toList();
-    return DashboardHistory._(role,clinicId,zone,preset,current,previous,asOf,partial,List.unmodifiable(metrics),List.unmodifiable(unavailable));
+    return DashboardHistory._(role,clinicId,zone,preset,current,previous,asOf,partial,List.unmodifiable(metrics),List.unmodifiable(unavailable),revision as String?);
   }
 }

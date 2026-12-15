@@ -92,6 +92,13 @@ http.Response _get(
       200,
     );
   }
+  if (path.endsWith('/admissions/11/administrative-summary')) {
+    return http.Response(jsonEncode({'clinic_id': 3, 'patient_id': 7, 'admission_id': 11, 'admission_status': 'admitted',
+      'notes_by_status': {'draft': 1, 'signed': 0},
+      'handoffs_by_status': {'draft': 1, 'ready': 0, 'acknowledged': 0, 'cancelled': 0},
+      'care_plans_by_status': {'active': 1, 'on_hold': 0, 'completed': 0, 'cancelled': 0},
+      'tasks_by_status': {'pending': 1, 'in_progress': 0, 'completed': 0, 'cancelled': 0}, 'overdue_open_tasks': 0}), 200);
+  }
   if (path.endsWith('/admissions/11/handoffs')) {
     final items = includeHandoff
         ? [_handoff(status: handoffStatus)]
@@ -201,12 +208,8 @@ void main() {
     addTearDown(guard.dispose);
     await tester.pumpWidget(_app(client, guard, role: 'admin'));
     await _review(tester);
-    expect(
-      tester
-          .widget<OutlinedButton>(find.byKey(const ValueKey('p23e-f-new')))
-          .onPressed,
-      isNull,
-    );
+    expect(find.byKey(const ValueKey('p23e-f-new')), findsNothing);
+    expect(find.text('Administrative nursing overview'), findsOneWidget);
     expect(writes, 0);
   });
 

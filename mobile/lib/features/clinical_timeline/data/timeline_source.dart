@@ -4,6 +4,7 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 
 const timelineCategories = <String>{
+  'ambulance',
   'blood_transfusion',
   'appointments',
   'consultations',
@@ -26,6 +27,7 @@ const timelineLimitations = <String>{
 
 // Exact category, event type, phase and record-kind combinations from GAP03-B.
 const timelineEvents = <String, (String, String, String)>{
+  'ambulance_epcr_released': ('ambulance', 'recorded', 'ambulance_epcr'),
   'appointment_booking_recorded': ('appointments', 'recorded', 'appointment'),
   'appointment_current_slot': ('appointments', 'scheduled', 'appointment'),
   'appointment_cancelled': ('appointments', 'cancelled', 'appointment'),
@@ -257,6 +259,10 @@ class TimelineEvent {
     final row = eventId.substring(type.length + 1);
     rowId = _id(int.tryParse(row));
     if (row != '$rowId') {
+      _bad();
+    }
+    if (type == 'ambulance_epcr_released' &&
+        (sourceId != rowId || version == null)) {
       _bad();
     }
     if (phase == 'amended' && (version ?? 0) < 2) {

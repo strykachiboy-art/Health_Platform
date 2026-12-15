@@ -7,6 +7,7 @@ import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.
 import 'package:clinic_system_pro/features/patients/data/patient_admission_remote_data_source.dart';
 
 import 'models/nursing_handoff_care_team.dart';
+import 'models/administrative_nursing_summary.dart';
 
 class HandoffCareSessionUnavailable implements Exception {
   const HandoffCareSessionUnavailable();
@@ -117,6 +118,7 @@ class NursingHandoffCareTeamRemoteDataSource {
 
   static bool _same(AuthTokenResponse a, AuthTokenResponse b) =>
       a.userId == b.userId &&
+      a.tenantId == b.tenantId &&
       a.clinicContextId == b.clinicContextId &&
       a.role.trim().toLowerCase() == b.role.trim().toLowerCase() &&
       a.accessToken == b.accessToken &&
@@ -125,6 +127,10 @@ class NursingHandoffCareTeamRemoteDataSource {
   Future<Map<String, dynamic>> _get(String path) async {
     final revision = sessionNavigationGuard.revision;
     final before = await _session(revision);
+    if (before.role.trim().toLowerCase() == 'admin' &&
+        !RegExp(r'^api/v1/nursing/admissions/[1-9][0-9]*/(?:administrative-summary|care-team(?:/assignment-history)?)$').hasMatch(path)) {
+      throw const HandoffCareSessionUnavailable();
+    }
     final value = await apiClient.getJson(
       path,
       bearerToken: before.accessToken,
@@ -161,7 +167,12 @@ class NursingHandoffCareTeamRemoteDataSource {
       patientId: patientId,
       admissionId: admission.id,
     );
-    final handoffs = handoffList(
+    final administrative = before.role.trim().toLowerCase() == 'admin';
+    final summary = administrative ? AdministrativeNursingSummary.parse(
+      await _get('$scope/administrative-summary'), clinicId: clinicId,
+      patientId: patientId, admissionId: admission.id,
+    ) : null;
+    final handoffs = administrative ? const <NursingHandoffEntry>[] : handoffList(
       await _get('$scope/handoffs'),
       clinicId: clinicId,
       patientId: patientId,
@@ -192,6 +203,7 @@ class NursingHandoffCareTeamRemoteDataSource {
       sessionUserId: before.userId,
       careTeam: team,
       handoffs: handoffs,
+      administrativeSummary: summary,
       assignmentHistory: history,
       mayHandoffWrite: before.role.trim().toLowerCase() == 'nurse',
       mayTeamWrite: before.role.trim().toLowerCase() == 'admin',
@@ -334,7 +346,7 @@ class NursingHandoffCareTeamRemoteDataSource {
     required NursingHandoffCareReview reviewed,
     required NursingHandoffEntry selected,
   }) async {
-    if (reviewed.handoff(selected.id) == null) {
+    if (reviewed.administrativeSummary != null || reviewed.handoff(selected.id) == null) {
       throw const HandoffCarePreflightChanged();
     }
     final response = await _get(

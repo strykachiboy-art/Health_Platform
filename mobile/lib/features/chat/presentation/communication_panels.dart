@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/patient_waiting_state.dart';
+import '../data/consultation_sync.dart';
 
 /// Shared communication surfaces use the active theme, without requiring
 /// additional dependencies or global theme changes.
@@ -75,9 +76,9 @@ class PatientWaitingPanel extends StatelessWidget {
         : state == PatientWaitingState.closed || state == PatientWaitingState.unverified
             ? Icons.info_outline : Icons.schedule_outlined;
     String formatTime(int seconds) {
-      final local = DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true).toLocal();
+      final local = DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true);
       final material = MaterialLocalizations.of(context);
-      return '${material.formatMediumDate(local)} · ${material.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
+      return '${material.formatMediumDate(local)} · ${material.formatTimeOfDay(TimeOfDay.fromDateTime(local))} UTC';
     }
     return CommunicationPanel(child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -88,8 +89,11 @@ class PatientWaitingPanel extends StatelessWidget {
           Text('Appointment #$appointment', style: theme.textTheme.titleMedium),
         if (state != PatientWaitingState.unverified && start is int && end is int) ...[
           const SizedBox(height: 4),
+          if (row['clinic_timezone'] is String) Text('Clinic reporting timezone: ${row['clinic_timezone']}'),
           Text('From ${formatTime(start)}'),
           Text('Until ${formatTime(end)}'),
+          if (consultationServerInstant(row['server_now']) case final DateTime serverTime)
+            Text('Server time at displayed snapshot: ${formatTime(serverTime.millisecondsSinceEpoch ~/ 1000)}'),
         ],
         const SizedBox(height: 12),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -9,6 +9,7 @@ import '../data/chat_f_scoped_client.dart';
 import '../data/c8_chat_contract.dart';
 import '../data/chat_g_incoming.dart';
 import '../data/patient_waiting_state.dart';
+import '../data/consultation_sync.dart';
 import 'communication_panels.dart';
 import '../../ambulance/presentation/ambulance_call_workspace.dart';
 import '../../ambulance/presentation/operational_ambulance_workspace.dart';
@@ -31,7 +32,9 @@ class ChatFWorkspace extends StatefulWidget {
     this.startWithContacts = false,
     this.initialStaffId,
     this.initialStaffName,
-  });
+    this.fixedSection,
+  }) : assert(fixedSection == null || fixedSection == 'sessions' ||
+            fixedSection == 'invitations' || fixedSection == 'patient');
   final ClinicChatReadRemoteDataSource read;
   final int? conversationId;
   final bool patientOnly;
@@ -39,6 +42,7 @@ class ChatFWorkspace extends StatefulWidget {
   final bool startWithContacts;
   final int? initialStaffId;
   final String? initialStaffName;
+  final String? fixedSection;
   @override
   State<ChatFWorkspace> createState() => _ChatFWorkspaceState();
 }
@@ -66,6 +70,9 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
   final _reason = TextEditingController();
   String _kind = 'call', _media = 'audio';
   Timer? _waitingRefresh;
+  bool _refreshingConsultations=false;
+  String? _consultationPageRevision, _consultationDetailRevision;
+  DateTime? _consultationRetryAfter;
   bool get _foreground => WidgetsBinding.instance.lifecycleState == null ||
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   bool get _current => mounted && _api.current;
@@ -76,6 +83,8 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
     _api = ChatFScopedClient(widget.read);
     if (widget.patientOnly) {
       _section = 'patient';
+    } else if (widget.fixedSection != null) {
+      _section = widget.fixedSection!;
     } else if (widget.startWithContacts && widget.conversationId == null) {
       _section = 'contacts';
       if (widget.initialStaffId != null) {
@@ -89,10 +98,9 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
     if (chatFStaged) {
       unawaited(_load());
       _waitingRefresh = Timer.periodic(const Duration(seconds: 5), (_) {
-        final row = _selected;
-        if (row != null && _section == 'patient' && _canAct && _foreground &&
-            ModalRoute.of(context)?.isCurrent == true &&
-            PatientWaitingState.fromWire(row).shouldRefresh) {
+        if (_section == 'patient' && _canAct && _foreground &&
+            !_refreshingConsultations && ModalRoute.of(context)?.isCurrent == true &&
+            (_consultationRetryAfter==null || !DateTime.now().isBefore(_consultationRetryAfter!))) {
           unawaited(_refreshConsultation());
         }
       });
@@ -148,7 +156,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
     'contacts' => 'management/contacts?page=$_page&per_page=50&search=${Uri.encodeQueryComponent(_contactQuery)}',
     'invitations' => 'management/invitations?page=$_page&per_page=50',
     'patient' =>
-      'patient-communications?limit=30${_cursor == null ? '' : '&before_id=$_cursor'}',
+      'patient-communications?sync=1&limit=30${_cursor == null ? '' : '&before_id=$_cursor'}',
     _ => widget.conversationId == null
         ? 'live-sessions/incoming'
         : 'conversations/${widget.conversationId}/live-sessions?limit=20${_cursor == null ? '' : '&before_id=$_cursor'}',
@@ -228,46 +236,80 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
   }
 
   Future<void> _refreshConsultation() async {
-    final previous = _selected;
-    if (!_canAct || !_foreground || _section != 'patient' || previous == null) {
+    if (!_canAct || !_foreground || _section!='patient' || _refreshingConsultations ||
+        ModalRoute.of(context)?.isCurrent!=true) {
       return;
     }
-    final generation = ++_generation;
-    final id = _positive(previous['id']);
-    setState(() { _busy = true; _notice = null; });
+    _refreshingConsultations=true;
+    final generation=_generation;
+    final previous=_selected;
+    final cursor=_cursor;
+    bool valid()=>_current && generation==_generation && !_busy && !_locked &&
+        _section=='patient' && _foreground && _cursor==cursor && identical(previous,_selected) &&
+        ModalRoute.of(context)?.isCurrent==true;
     try {
-      if (!await ChatFScreenProtection.verified()) {
-        throw StateError('Protection unavailable');
+      if (!await ChatFScreenProtection.verified()) throw StateError('Protection unavailable');
+      if (!valid()) return;
+      final response=await _api.request('api/v1/chat/${_listPath()}',timeout:const Duration(seconds:4));
+      if (!valid()) return;
+      final pageRevision=consultationSyncRevision(response['refresh_revision']);
+      final items=response['items'];
+      if (items is! List || items.length>30) throw const FormatException('Invalid page');
+      final rows=items.map(_row).toList();
+      for (final row in rows) {
+        validateConsultationClock(row);
       }
-      final next = _row(await _api.request('api/v1/chat/patient-communications/$id',
-          timeout: const Duration(seconds: 4)));
-      if (!samePatientConsultation(previous, next) ||
-          !await ChatFScreenProtection.verified()) {
-        throw const FormatException('Unverified consultation');
+      if (rows.map((r)=>r['id']).toSet().length!=rows.length) throw const FormatException('Duplicate consultation');
+      final nextCursor=response['next_before_id'];
+      if (nextCursor!=null) _positive(nextCursor);
+      Map<String,dynamic>? selected;
+      String? detailRevision;
+      if (previous!=null && rows.any((r)=>r['id']==previous['id'])) {
+        final id=_positive(previous['id']);
+        selected=_row(await _api.request('api/v1/chat/patient-communications/$id?sync=1',timeout:const Duration(seconds:4)));
+        validateConsultationClock(selected);
+        detailRevision=consultationSyncRevision(selected['refresh_revision']);
+        if (!samePatientConsultation(rows.firstWhere((row) => row['id'] == id), selected)) {
+          throw const FormatException('Consultation changed during refresh');
+        }
+        if (!samePatientConsultation(previous,selected)) throw const FormatException('Unverified consultation');
       }
+      if (!await ChatFScreenProtection.verified()) throw StateError('Protection unavailable');
       await _api.check();
-      if (!_current || generation != _generation) return;
-      if (!_foreground) throw StateError('Workspace not foreground');
+      if (!valid()) return;
+      _consultationRetryAfter=null;
+      if (_consultationPageRevision==pageRevision && _consultationDetailRevision==detailRevision &&
+          (previous==null)==(selected==null) && (_notice==null || rows.isEmpty)) {
+        return;
+      }
       setState(() {
-        _rows = [for (final row in _rows) if (row['id'] == id) next else row];
-        _selected = next;
+        _rows=[for(final row in rows) if(selected!=null && row['id']==selected['id']) selected else row];
+        _selected=selected;
+        _nextCursor=nextCursor as int?;
+        _nextPage=response['has_next']==true;
+        _consultationPageRevision=pageRevision;
+        _consultationDetailRevision=detailRevision;
+        _notice=null;
       });
     } on Object {
-      if (_current && generation == _generation) {
+      if (valid()) {
+        _consultationRetryAfter=DateTime.now().add(const Duration(seconds:15));
         setState(() {
-          _rows = _rows.where((row) => row['id'] != id).toList();
-          _selected = null;
-          _notice = 'Consultation could not be reverified. Refresh the list before continuing.';
+          _rows=[]; _selected=null;
+          _consultationPageRevision=null; _consultationDetailRevision=null;
+          _notice='Consultation could not be reverified. Refresh the list before continuing.';
+          _nextCursor=null; _nextPage=false;
         });
       }
     } finally {
-      if (_current && generation == _generation) setState(() => _busy = false);
+      _refreshingConsultations=false;
     }
   }
 
   Future<void> _load({int? preservePatientId, bool preserveContacts = false}) async {
     if (!_current || _busy || !chatFStaged) return;
     final g = ++_generation;
+    _consultationPageRevision=null; _consultationDetailRevision=null;
     setState(() {
       _busy = true;
       _rows = [];
@@ -298,6 +340,15 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
         throw const FormatException('Invalid page');
       }
       final rows = items.map(_row).toList();
+      final syncRevision = _section == 'patient' ? consultationSyncRevision(response['refresh_revision']) : null;
+      if (_section == 'patient') {
+        if (rows.length > 30 || rows.map((r) => r['id']).toSet().length != rows.length) {
+          throw const FormatException('Invalid consultation page');
+        }
+        for (final row in rows) {
+          validateConsultationClock(row);
+        }
+      }
       final maximum = _section == 'contacts' ? chat01GroupLimit(response['max_group_participants']) : null;
       final next = response['next_before_id'];
       if (next != null) _positive(next);
@@ -308,6 +359,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
       if (_current && g == _generation) {
         setState(() {
           _rows = rows;
+          _consultationPageRevision=syncRevision;
           _groupLimit = maximum;
           if (_section == 'contacts' && widget.initialStaffId != null) {
             _rows = rows.where((r) => r['staff_id'] == widget.initialStaffId).toList();
@@ -370,7 +422,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
   }
 
   void _switch(String value) {
-    if (!_canAct || value == _section || widget.initialStaffId != null) return;
+    if (!_canAct || value == _section || widget.initialStaffId != null || widget.fixedSection != null) return;
     setState(() {
       _section = value;
       _contactSearch.clear();
@@ -417,7 +469,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
     bool openConversation = false,
   }) async {
     if (!_canAct) return;
-    final g = _generation;
+    final g = ++_generation;
     setState(() => _busy = true);
     try {
       final confirmed = await _confirm(label, details: details);
@@ -923,6 +975,8 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
             ),
             onTap: _canAct
                 ? () => setState(() {
+                    _generation++;
+                    _consultationDetailRevision = null;
                     _selected = row;
                     _ids.clear();
                     _when.clear();
@@ -964,7 +1018,11 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
           if (_selected != null)
             TextButton(
               onPressed: _canAct
-                  ? () => setState(() => _selected = null)
+                  ? () => setState(() {
+                      _generation++;
+                      _consultationDetailRevision = null;
+                      _selected = null;
+                    })
                   : null,
               child: const Text('Clear selection'),
             ),
@@ -980,7 +1038,12 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Text(
-        widget.patientOnly ? 'My consultations' : 'Communication center',
+        widget.patientOnly ? 'My consultations' : switch (widget.fixedSection) {
+          'sessions' => 'Calls and meetings',
+          'invitations' => 'Invitations',
+          'patient' => 'Patient consultations',
+          _ => 'Communication center',
+        },
       ),
       actions: [
         if (chatFStaged && !widget.patientOnly && widget.conversationId == null && _role == 'admin')
@@ -997,7 +1060,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
               final wide = constraints.maxWidth >= 850;
               return Column(
                 children: [
-                  if (!widget.patientOnly && widget.conversationId == null && widget.initialStaffId == null)
+                  if (!widget.patientOnly && widget.conversationId == null && widget.initialStaffId == null && widget.fixedSection == null)
                     Padding(
                       padding: const EdgeInsets.all(8),
                       child: SingleChildScrollView(

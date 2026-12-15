@@ -295,14 +295,19 @@ void main() {
       'nurse',
       'lab_technician',
       'admin',
-      'patient',
     ]) {
       expect(
         homeDestinationsFor(role: role, clinicContextId: 3).map((d) => d.path),
         contains('/blood-bank'),
       );
     }
-    for (final role in ['super_admin', 'driver', 'pharmacist']) {
+    // Patient history is conditionally exposed inside My care after a
+    // verified released-history GET, not as an unconditional home route.
+    expect(
+      homeDestinationsFor(role: 'patient', clinicContextId: 3).map((d) => d.path),
+      contains('/patient-portal'),
+    );
+    for (final role in ['super_admin', 'driver', 'pharmacist', 'patient']) {
       expect(
         homeDestinationsFor(role: role, clinicContextId: 3).map((d) => d.path),
         isNot(contains('/blood-bank')),

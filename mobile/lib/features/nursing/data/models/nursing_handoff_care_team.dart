@@ -1,3 +1,5 @@
+import 'administrative_nursing_summary.dart';
+
 import 'package:clinic_system_pro/features/patients/data/models/patient_admission.dart';
 
 /// P23E.F: in-memory, admission-bound views of server-owned clinical records.
@@ -343,6 +345,7 @@ List<PrimaryClinicianAssignment> careTeamHistory(
 
 class NursingHandoffCareReview {
   const NursingHandoffCareReview({
+    this.administrativeSummary,
     required this.admission,
     required this.clinicId,
     required this.sessionUserId,
@@ -353,6 +356,7 @@ class NursingHandoffCareReview {
     required this.mayTeamWrite,
   });
 
+  final AdministrativeNursingSummary? administrativeSummary;
   final PatientAdmission admission;
   final int clinicId;
   final int sessionUserId;

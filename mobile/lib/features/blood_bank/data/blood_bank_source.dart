@@ -59,6 +59,18 @@ class BloodBankSource {
     return a;
   }
 
+  Future<bool> hasReleasedPatientHistory() async {
+    final rev = guard.revision;
+    final actor = await _auth(rev);
+    if (actor.role.trim().toLowerCase() != 'patient') {
+      throw const BbUnavailable();
+    }
+    final session = BloodBankSession._(this, actor, rev);
+    final result = await session.read(BbAction.myHistory);
+    await session.check();
+    return (result['items'] as List).isNotEmpty;
+  }
+
   Future<BloodBankSession> open() async {
     final rev = guard.revision;
     final session = BloodBankSession._(this, await _auth(rev), rev);

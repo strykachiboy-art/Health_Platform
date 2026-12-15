@@ -128,6 +128,13 @@ http.Response _get(
   if (path.endsWith('/care-team')) {
     return _json(_team(nurse: nurse, clinic: clinic));
   }
+  if (path.endsWith('/admissions/11/administrative-summary')) {
+    return _json({'clinic_id': 3, 'patient_id': 7, 'admission_id': 11, 'admission_status': 'admitted',
+      'notes_by_status': {'draft': 1, 'signed': 0},
+      'handoffs_by_status': {'draft': 1, 'ready': 0, 'acknowledged': 0, 'cancelled': 0},
+      'care_plans_by_status': {'active': 1, 'on_hold': 0, 'completed': 0, 'cancelled': 0},
+      'tasks_by_status': {'pending': 1, 'in_progress': 0, 'completed': 0, 'cancelled': 0}, 'overdue_open_tasks': 0});
+  }
   if (path.endsWith('/admissions/11/handoffs')) {
     final handoffs = includeHandoff
         ? <Object>[
@@ -232,10 +239,15 @@ void main() {
       final source = _source(client, guard, role: role);
       final review = (await source.inspect(patientId: 7))!;
       expect(review.mayHandoffWrite, isFalse);
+      if (role == 'admin') {
+        expect(review.handoffs, isEmpty);
+        expect(review.administrativeSummary?.overdue, 0);
+      }
+      final selected = role == 'admin' ? (await _source(client, guard).inspect(patientId: 7))!.handoffs.single : review.handoffs.single;
       await expectLater(
         source.transitionHandoff(
           reviewed: review,
-          selected: review.handoffs.single,
+          selected: selected,
           action: HandoffLife.ready,
         ),
         throwsA(isA<HandoffCarePreflightChanged>()),

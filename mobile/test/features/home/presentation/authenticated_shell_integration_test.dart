@@ -166,6 +166,8 @@ void main() {
     )..markSessionAvailable();
     addTearDown(guard.dispose);
     final pending = Completer<AuthSessionState>();
+    var blockRestore = false;
+    var pendingReads = 0;
     final router = createAppRouter(
       healthDataSource: BackendHealthRemoteDataSource(
         apiClient: ApiClient(
@@ -178,13 +180,27 @@ void main() {
       ),
       loginScreen: const Scaffold(body: Text('Login sentinel')),
       sessionNavigationGuard: guard,
-      loadHomeSession: () => pending.future,
+      loadHomeSession: () {
+        if (!blockRestore) {
+          return Future.value(_ready());
+        }
+        pendingReads++;
+        return pending.future;
+      },
     );
     addTearDown(router.dispose);
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('p22-home-shell')), findsOneWidget);
+    blockRestore = true;
     router.go('/patients/register');
-    await tester.pump();
-    expect(find.byKey(const ValueKey('p22-feature-loading')), findsOneWidget);
+    for (var i = 0; i < 10 && pendingReads == 0; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    // The router now checks the restored role before mounting the shell.
+    expect(pendingReads, greaterThan(0));
+    expect(pending.isCompleted, isFalse);
+    expect(find.byKey(const ValueKey('p22-feature-shell')), findsNothing);
 
     guard.invalidate();
     pending.complete(_ready());

@@ -66,8 +66,8 @@ Future<void> _awaitState(WidgetTester tester, Finder target,
 }
 
 void main() {
-  for (final foreign in [false, true]) {
-    testWidgets('protected consultation detail refresh ${foreign ? 'rejects foreign row' : 'updates readiness and clears on signout'}', (tester) async {
+  for (final (foreign, initiallyEmpty) in [(false, false), (true, false), (false, true)]) {
+    testWidgets('protected consultation detail refresh ${initiallyEmpty ? 'discovers from empty list' : foreign ? 'rejects foreign row' : 'updates readiness and clears on signout'}', (tester) async {
       expect(chatFStaged, isTrue, reason: 'F1 runner enables the staged compile-time feature for tests only');
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       tester.view.devicePixelRatio = 1;
@@ -97,15 +97,18 @@ void main() {
         expect(req.headers['cache-control'], 'no-store');
         if (req.url.path == '/api/v1/chat/patient-communications') {
           listReads++;
-          expect(req.url.queryParameters, {'limit': '30'});
-          return http.Response(jsonEncode({'success': true, 'data': {'items': [fixtures.waitingRow()], 'next_before_id': null}}), 200);
+          expect(req.url.queryParameters, {'sync': '1', 'limit': '30'});
+          final item = fixtures.waitingRow()..addAll({'server_now': 1797264000, 'clinic_timezone': 'Africa/Lagos'});
+          final empty = initiallyEmpty && listReads == 1;
+          return http.Response(jsonEncode({'success': true, 'data': {'items': empty ? [] : [item], 'next_before_id': null, 'refresh_revision': empty ? 'a' * 64 : 'b' * 64}}), 200);
         }
         expect(req.url.path, '/api/v1/chat/patient-communications/42');
-        expect(req.url.hasQuery, isFalse);
+        expect(req.url.queryParameters, {'sync': '1'});
         detailReads++;
         final next = fixtures.waitingRow(waiting: 'admission_eligible', status: 'open');
         next['id'] = foreign ? 999 : 42;
         next['version'] = 3;
+        next.addAll({'refresh_revision': 'c' * 64, 'server_now': 1797264001, 'clinic_timezone': 'Africa/Lagos'});
         return http.Response(jsonEncode({'success': true, 'data': next}), 200);
       });
       addTearDown(client.close);
@@ -123,10 +126,16 @@ void main() {
       final refresh = find.byKey(const ValueKey('patient-waiting-refresh'));
       try {
         await tester.pumpWidget(MaterialApp(home: ChatFWorkspace(read: source, patientOnly: true)));
+        if (initiallyEmpty) {
+          await _awaitState(tester, find.text('No authorized items returned.'), diagnostics);
+          expect(row, findsNothing);
+          await tester.pump(const Duration(seconds: 5));
+        }
         await _awaitState(tester, row, diagnostics);
-        expect(listReads, 1);
+        final discoveredReads = initiallyEmpty ? 2 : 1;
+        expect(listReads, discoveredReads);
         expect(detailReads, 0);
-        expect(client.chunks, 1);
+        expect(client.chunks, discoveredReads);
         expect(protectionChecks, greaterThanOrEqualTo(2));
         await tester.ensureVisible(row);
         await tester.tap(row);
@@ -145,9 +154,9 @@ void main() {
           await _awaitState(tester, find.text('Ready to request admission'), diagnostics);
         }
         expect(detailReads, 1);
-        expect(listReads, 1);
-        expect(client.sends, 2);
-        expect(client.chunks, 2);
+        expect(listReads, discoveredReads + 1);
+        expect(client.sends, discoveredReads + 2);
+        expect(client.chunks, discoveredReads + 2);
         if (foreign) {
           expect(find.text('Ready to request admission'), findsNothing);
           expect(row, findsNothing);
@@ -163,7 +172,7 @@ void main() {
           expect(row, findsNothing);
           await tester.pump(const Duration(seconds: 5));
           expect(detailReads, 1, reason: 'Signed-out timer must not make another request');
-          expect(client.sends, 2);
+          expect(client.sends, discoveredReads + 2);
         }
         expect(tester.takeException(), isNull);
       } finally {

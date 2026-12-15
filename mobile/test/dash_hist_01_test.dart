@@ -39,6 +39,35 @@ SessionNavigationGuard _guard(){final g=SessionNavigationGuard()..markSessionAva
 http.Response _response(Map<String,dynamic> d)=>http.Response(jsonEncode(_envelope(d)),200);
 
 void main(){
+  test('DEF-F1 expanded request opts in and validates full role scope',() async{
+    final g=_guard();
+    final mock=MockClient((request) async{
+      expect(request.method,'GET');
+      expect(request.url.queryParameters,{'preset':'today','detail':'expanded'});
+      final d=_data('admin');
+      d['detail']='expanded';
+      d['refresh_revision']=List.filled(64,'a').join();
+      d['metrics']=[for(final key in historyExpectedKeys('admin',expanded:true)) _metric(key)];
+      return _response(d);
+    });addTearDown(mock.close);
+    final model=await _source(mock,g).fetchHistory(expectedRole:'admin',expectedClinicId:3,expanded:true);
+    expect(model.metrics.map((m)=>m.key).toSet(),historyExpectedKeys('admin',expanded:true));
+  });
+  testWidgets('DEF-F1 verified history remains during same-period refresh and clears on revocation',(tester) async{
+    final g=_guard();final pending=Completer<http.Response>();var requests=0;
+    final mock=MockClient((_) async{requests++;return requests==1?_response(_data('admin')):await pending.future;});
+    addTearDown(mock.close);
+    await tester.pumpWidget(MaterialApp(home:DashboardHistoryScreen(source:_source(mock,g),role:'admin',clinicId:3,guard:g)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dash-hist-zone')),findsOneWidget);
+    await tester.tap(find.byTooltip('Refresh analytics'));await tester.pump();await tester.pump(const Duration(milliseconds:50));
+    expect(requests,2);
+    expect(find.byKey(const ValueKey('dash-hist-zone')),findsOneWidget);
+    g.invalidate();pending.complete(_response(_data('admin')));await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dash-hist-zone')),findsNothing);
+    expect(find.byKey(const ValueKey('dash-hist-session-cleared')),findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
   group('DASH-HIST exact historical contract',(){
     for(final role in historyRoleMetrics.keys){
       test('$role accepts only its reviewed metric set',(){

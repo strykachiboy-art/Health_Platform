@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_clinical_policy.dart';
+import 'package:clinic_system_pro/features/ambulance/presentation/role_gap_publication_workspace.dart';
 import 'package:go_router/go_router.dart';
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:clinic_system_pro/features/clinical_timeline/data/timeline_source.dart';
@@ -447,6 +449,26 @@ class _TimelineWorkspaceState extends State<TimelineWorkspace> {
                     ? null
                     : () => unawaited(_openProblem(event)),
                 child: const Text('Open authorized problem record'),
+              )
+            else if (roleGapClinicalStaged && event.sourceKind == 'ambulance_epcr')
+              TextButton(
+                key: ValueKey('timeline-source-${event.eventId}'),
+                onPressed: _busy || _navigating ? null : () async {
+                  final g = _generation;
+                  setState(() => _navigating = true);
+                  try {
+                    await widget.session.check();
+                    if (!mounted || !_current(g)) return;
+                    if (!context.mounted) { return; }
+                    await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => RoleGapPublicationWorkspace(session: widget.session, event: event)));
+                    await widget.session.check();
+                  } on Object {
+                    if (_current(g)) {setState(() => _page = null);}
+                  } finally {
+                    if (_current(g)) {setState(() => _navigating = false);}
+                  }
+                },
+                child: const Text('Open authorized released ambulance report'),
               )
             else if (widget.onOpenSource != null &&
                 event.route(widget.session.patientId) != null)

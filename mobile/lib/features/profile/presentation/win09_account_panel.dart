@@ -32,7 +32,7 @@ class _Win09AccountPanelState extends State<Win09AccountPanel>
   final _token = TextEditingController();
   final _password = TextEditingController();
   Uint8List? _avatar;
-  ({bool configured, bool hasImage, bool legacyImage})? _avatarStatus;
+  ({bool configured, bool hasImage, bool legacyImage, String? revision})? _avatarStatus;
   ({String state, bool googleLinked, int? patientId})? _enrollment;
   String? _challenge;
   String? _notice;
@@ -151,14 +151,25 @@ class _Win09AccountPanelState extends State<Win09AccountPanel>
       if (_current(generation)) setState(() => _notice = _reason(error));
     }
     try {
-      final status = await widget.remote.avatarStatus();
+      final status = await widget.remote.avatarRevisionStatus();
       if (!_current(generation)) return;
       setState(() => _avatarStatus = status);
       if (status.configured && status.hasImage && await ChatFScreenProtection.verified() && _current(generation)) {
         final raw = await widget.remote.avatar();
+        var sameRevision = false;
+        try {
+          final confirmed = await widget.remote.avatarRevisionStatus();
+          sameRevision = confirmed == status;
+        } on Object {
+          raw.fillRange(0, raw.length, 0);
+          rethrow;
+        }
         final protected = await ChatFScreenProtection.verified();
-        if (!_current(generation) || !protected) {
+        if (!_current(generation) || !protected || !sameRevision) {
           raw.fillRange(0,raw.length,0);
+          if (_current(generation) && !sameRevision) {
+            setState(() { _avatarStatus = null; _notice = 'Photo changed during readback. Refresh status.'; });
+          }
           return;
         }
         setState(() => _avatar = raw);
@@ -175,6 +186,7 @@ class _Win09AccountPanelState extends State<Win09AccountPanel>
   Future<void> _avatarWrite({required bool remove}) async {
     if (!_canAct || _avatarStatus?.configured != true || _avatarStatus?.legacyImage == true) return;
     final generation = _generation;
+    final priorRevision = _avatarStatus?.revision;
     setState(() { _busy = true; _notice = null; });
     Uint8List? bytes;
     bool submitted = false;
@@ -210,6 +222,13 @@ class _Win09AccountPanelState extends State<Win09AccountPanel>
         await widget.remote.putAvatar(bytes,mime);
       }
       if (!_current(generation)) return;
+      final readback = await widget.remote.avatarRevisionStatus();
+      if (!_current(generation)) { return; }
+      if (!readback.configured || readback.legacyImage ||
+          (remove ? readback.hasImage || readback.revision != null
+              : !readback.hasImage || readback.revision == null || readback.revision == priorRevision)) {
+        throw StateError('Photo revision change not verified.');
+      }
       setState(() => _busy = false);
       await _refresh();
     } on Object catch (error) {

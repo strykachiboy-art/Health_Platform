@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'clinical_resource_picker.dart';
+import 'administrative_nursing_summary_card.dart';
 import 'package:clinic_system_pro/features/problems/data/problem_source.dart';
 import 'package:clinic_system_pro/features/problems/presentation/problem_context_card.dart';
 
@@ -320,6 +321,9 @@ class _NursingCarePlansTasksScreenState
                     'Patient ${review.admission.patientId} · '
                     'Admission ${review.admission.id}',
                   ),
+                  if (review.administrativeSummary != null)
+                    AdministrativeNursingSummaryCard(summary: review.administrativeSummary!)
+                  else ...[
                   if (widget.problemSource != null)
                     ProblemContextCard(key: ValueKey('problem-nursing-${review.admission.id}'),
                       source: widget.problemSource!, patientId: review.admission.patientId,
@@ -524,6 +528,7 @@ class _NursingCarePlansTasksScreenState
                           ),
                       ],
                     ),
+                  ],
                   ],
                 ],
               ],

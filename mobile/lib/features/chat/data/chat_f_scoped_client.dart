@@ -8,6 +8,9 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 
 import 'package:clinic_system_pro/core/config/integration_profile.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_fleet_policy.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_operations_policy.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_clinical_policy.dart';
 
 import 'clinic_chat_read_remote_data_source.dart';
 import 'c8_chat_contract.dart';
@@ -129,7 +132,27 @@ class ChatFScopedClient {
     if (operational && (!ambulanceOperationalStaged || bytes != null || grant != null || (body == null && !path.endsWith('/operational-team')))) {
       throw const FormatException('Invalid operational ambulance request');
     }
-    if (!(chatPolicy || operational || map || gps || path.startsWith('api/v1/chat/') ||
+    final fleetUri = Uri.parse(path);
+    final fleetRead = isRoleGapFleetRead(fleetUri);
+    if (fleetRead && (!roleGapFleetStaged || fleetUri.hasScheme ||
+        fleetUri.hasAuthority || path.startsWith('/') || patch || put ||
+        grant != null || bytes != null ||
+        !validRoleGapFleetRead(fleetUri, body == null ? 'GET' : 'POST',
+          emptyBody: body == null))) {
+      throw const FormatException('Invalid staged fleet observation');
+    }
+    final operationKind = operationsKind(fleetUri);
+    if (operationKind != null && (!roleGapOperationsStaged || fleetUri.hasScheme ||
+        fleetUri.hasAuthority || path.startsWith('/') || patch || put || grant != null || bytes != null ||
+        !operationsTransport(fleetUri, body == null ? 'GET' : 'POST', emptyBody: body == null) ||
+        (body != null && (body['action'] is! String || utf8.encode(jsonEncode(body)).length > 32768)))) {
+      throw const FormatException('Invalid staged ambulance operation');
+    }
+    final clinical = clinicalKind(fleetUri);
+    if (clinical != null && (!roleGapClinicalStaged || fleetUri.hasScheme || fleetUri.hasAuthority || path.startsWith('/') || patch || put || grant != null || bytes != null || !clinicalTransport(fleetUri, body == null ? 'GET' : 'POST', emptyBody: body == null) || (body != null && (body['action'] is! String || utf8.encode(jsonEncode(body)).length > 32768)))) {
+      throw const FormatException('Invalid staged clinical operation');
+    }
+    if (!(clinical != null || operationKind != null || fleetRead || chatPolicy || operational || map || gps || path.startsWith('api/v1/chat/') ||
             RegExp(r'^api/v1/ambulance/trips/(?:call-duty-coverage|[1-9][0-9]*/(?:call-team|calls|requester-contact|verbal-order|verbal-orders/[1-9][0-9]*(?:/confirm)?))$').hasMatch(path)) ||
         (path.startsWith('api/v1/ambulance/') && (bytes != null || grant != null)) ||
         (body != null && bytes != null) ||
@@ -140,7 +163,21 @@ class ChatFScopedClient {
       throw const FormatException('Invalid protected operation');
     }
     final a = await check();
+    if (clinical != null && !clinicalRole(clinical, a.role.trim().toLowerCase(), body?['action'] as String?)) {
+      throw const ChatFRejected(403);
+    }
+    if (operationKind != null && !operationsRole(operationKind, a.role.trim().toLowerCase(), body?['action'] as String?)) {
+      throw const ChatFRejected(403);
+    }
     if (chatPolicy && a.role != 'admin') throw const ChatFRejected(403);
+    if (fleetRead) {
+      final role = a.role.trim().toLowerCase();
+      final ownDuty = fleetUri.path.endsWith('/my-duty');
+      if (ownDuty ? role != 'driver' :
+          !const {'admin', 'ambulance_coordinator', 'ambulance_dispatcher'}.contains(role)) {
+        throw const ChatFRejected(403);
+      }
+    }
     final uri = read.apiClient.config.endpoint(path);
     if (!protectedEndpoint(uri)) throw const ClinicChatSessionUnavailable();
     final req =

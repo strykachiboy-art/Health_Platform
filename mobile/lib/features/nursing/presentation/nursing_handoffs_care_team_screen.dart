@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'clinical_resource_picker.dart';
+import 'administrative_nursing_summary_card.dart';
 
 import 'package:clinic_system_pro/features/chat/data/clinic_chat_read_remote_data_source.dart';
 import 'package:clinic_system_pro/features/chat/presentation/clinic_chat_text_conversation_screen.dart';
@@ -525,6 +526,7 @@ class _NursingHandoffsCareTeamScreenState
                     'Admission ${review.admission.id} · patient ${review.admission.patientId}',
                   ),
                   const Text('Authoritative primary care team'),
+                  if (review.administrativeSummary == null)
                   OutlinedButton.icon(
                     key: const ValueKey('chat-e-open-case'),
                     onPressed: !_busy && !locked ? _openCaseChat : null,
@@ -625,6 +627,9 @@ class _NursingHandoffsCareTeamScreenState
                     child: const Text('End current primary assignment'),
                   ),
                   const Divider(),
+                  if (review.administrativeSummary != null)
+                    AdministrativeNursingSummaryCard(summary: review.administrativeSummary!)
+                  else ...[
                   const Text('Nursing shift handoffs'),
                   for (final handoff in review.handoffs)
                     ListTile(
@@ -816,6 +821,7 @@ class _NursingHandoffsCareTeamScreenState
                             : null,
                         child: const Text('Cancel handoff'),
                       ),
+                  ],
                   ],
                 ],
               ],

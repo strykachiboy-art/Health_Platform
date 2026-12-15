@@ -203,7 +203,7 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
         throw const FormatException('Lab detail is not on the loaded page.');
       }
       var canRelease = false;
-      if (widget.onOpenRelease != null && value.status == LabOrderStatus.completed) {
+      if (!value.administrativeOnly && widget.onOpenRelease != null && value.status == LabOrderStatus.completed) {
         final state = await source.loadSession();
         final actor = state.session;
         canRelease = state.disposition == AuthSessionDisposition.ready &&
@@ -259,6 +259,14 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
           Text('Lab order #${order.id}'),
           Text('Status: ${_status(order.status)}'),
           Text('Recorded: ${order.createdAt}'),
+          if (order.administrativeOnly) ...[
+            const Text('Administrative status only. Results and clinical notes are restricted.'),
+            Text('Ordered by staff #${order.orderedById}'),
+            for (final entry in order.administrativeStaff.entries)
+              Text('${entry.key.replaceAll("_id", "").replaceAll("_", " ")}: staff #${entry.value}'),
+            for (final entry in order.administrativeMilestones.entries)
+              Text('${entry.key.replaceAll("_", " ")}: ${entry.value}'),
+          ],
           for (final item in order.items) ...[
             Text('Test: ${item.test?.name ?? 'Test #${item.testId}'}'),
             if (item.resultValue != null)

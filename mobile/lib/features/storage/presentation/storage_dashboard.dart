@@ -13,6 +13,11 @@ class StorageDashboard extends StatefulWidget {
 
 class _StorageDashboardState extends State<StorageDashboard> {
   StorageOverview? _data;
+  StoragePeriodOverview? _period;
+  String _preset='latest';
+  DateTimeRange? _custom;
+  DateTime? _clinicToday;
+  bool _previous=false;
   bool _loading = false;
   int _generation = 0;
   @override
@@ -34,17 +39,46 @@ class _StorageDashboardState extends State<StorageDashboard> {
   void _clear() {
     _generation++;
     if (!mounted) return;
-    setState(() { _data = null; _loading = false; });
+    setState(() { _data = null; _period=null; _preset='latest'; _custom=null; _clinicToday=null; _previous=false; _loading = false; });
   }
   Future<void> _load() async {
     if (_loading || !widget.remote.current) return;
     final generation = ++_generation;
     final remote = widget.remote;
-    setState(() { _data = null; _loading = true; });
+    final preset=_preset,custom=_custom;
+    setState(() { _loading = true; });
     StorageOverview? value;
-    try { value = await remote.read(); } on Object { value = null; }
+    StoragePeriodOverview? period;
+    try {
+      if (preset=='latest') { value=await remote.read(); }
+      else {
+        period=await remote.readPeriod(preset,from:preset=='custom'?_date(custom!.start):null,to:preset=='custom'?_date(custom!.end):null);
+        value=period.current.overview;
+      }
+    } on Object { value = null; period=null; }
     if (!mounted || generation != _generation || !identical(remote,widget.remote)) return;
-    setState(() { _data = remote.current ? value : null; _loading = false; });
+    setState(() {
+      if (!remote.current || value==null) { _data=null; _period=null; }
+      else if (period==null || _period?.revision!=period.revision) { _data=value; _period=period; }
+      if (remote.current && preset=='today' && period!=null) _clinicToday=period.current.to;
+      _loading=false;
+    });
+  }
+  String _date(DateTime d)=>DateTime.utc(d.year,d.month,d.day).toIso8601String().substring(0,10);
+  Future<void> _choose(String? next) async {
+    if (next==null || _loading || !widget.remote.current) return;
+    if (next=='custom') {
+      final today=_clinicToday;
+      if (today==null) return;
+      final g=_generation;
+      final range=await showDateRangePicker(context:context,firstDate:DateTime(2000),
+        lastDate:DateTime(today.year,today.month,today.day),initialDateRange:_custom);
+      if (!mounted || g!=_generation || !widget.remote.current || range==null) return;
+      if (StoragePeriod.date(_date(range.end)).difference(StoragePeriod.date(_date(range.start))).inDays>=366) return;
+      _custom=range;
+    }
+    setState(() { _preset=next; _data=null; _period=null; _previous=false; });
+    await _load();
   }
   @override
   void dispose() {
@@ -54,16 +88,33 @@ class _StorageDashboardState extends State<StorageDashboard> {
   }
   @override
   Widget build(BuildContext context) {
-    final data = widget.remote.current ? _data : null;
+    final period=widget.remote.current?_period:null;
+    final data = widget.remote.current ? (_previous && period!=null?period.previous.overview:_data) : null;
     return Scaffold(
       appBar: AppBar(title: const Text('Storage intelligence'), actions: [
         IconButton(tooltip: 'Refresh storage history', onPressed: _loading || !widget.remote.current ? null : () => unawaited(_load()), icon: const Icon(Icons.refresh)),
       ]),
-      body: _loading && widget.remote.current
-          ? const Center(child: CircularProgressIndicator())
-          : data == null
-            ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('Storage overview unavailable. Check your authorized clinic session and staged service readiness.', textAlign: TextAlign.center)))
-            : StorageOverviewView(data: data),
+      body: Column(children:[
+        if(widget.remote.current) Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:8),child:
+          DropdownButton<String>(isExpanded:true,value:_preset,
+            items:[const DropdownMenuItem(value:'latest',child:Text('Latest observations')),
+              for(final e in storagePresets.entries) DropdownMenuItem(value:e.key,enabled:e.key!='custom'||_clinicToday!=null,child:Text(e.value))],
+            onChanged:_loading?null:(v)=>unawaited(_choose(v)))),
+        if(_preset=='custom' && _custom!=null) TextButton(onPressed:_loading?null:()=>unawaited(_choose('custom')),child:Text('${_date(_custom!.start)} – ${_date(_custom!.end)}')),
+        if(period!=null) ...[
+          Text('Clinic reporting timezone: ${period.zone}'),
+          SwitchListTile(title:const Text('Previous equal-length period'),value:_previous,onChanged:(v)=>setState(()=>_previous=v)),
+          Text('${_date((_previous?period.previous:period.current).from)} – ${_date((_previous?period.previous:period.current).to)}'),
+          if((_previous?period.previous:period.current).truncated) const Text('Only the latest 30 observations in this period are available.'),
+          const Text('Actual growth and physical capacity are not measured.'),
+        ],
+        if(_loading && data!=null) const LinearProgressIndicator(),
+        Expanded(child:_loading && data==null && widget.remote.current
+          ? const Center(child:CircularProgressIndicator())
+          : data==null
+            ? const Center(child:Padding(padding:EdgeInsets.all(24),child:Text('Storage overview unavailable. Check your authorized clinic session and staged service readiness.',textAlign:TextAlign.center)))
+            : StorageOverviewView(data:data)),
+      ]),
     );
   }
 }
@@ -93,7 +144,12 @@ class _StorageOverviewViewState extends State<StorageOverviewView> {
   @override
   void didUpdateWidget(covariant StorageOverviewView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.data,widget.data)) { _index = 0; _showAll = false; }
+    if (!identical(oldWidget.data,widget.data)) {
+      final old=oldWidget.data.observations;
+      final id=_index<old.length?old[_index].id:null;
+      final found=widget.data.observations.indexWhere((r)=>r.id==id);
+      _index=found<0?0:found;
+    }
   }
   @override
   Widget build(BuildContext context) {

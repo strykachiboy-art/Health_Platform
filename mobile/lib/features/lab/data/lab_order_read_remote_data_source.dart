@@ -62,6 +62,7 @@ class LabOrderReadRemoteDataSource {
 
   static bool _same(AuthTokenResponse a, AuthTokenResponse b) =>
       a.userId == b.userId &&
+      a.tenantId == b.tenantId &&
       a.clinicContextId == b.clinicContextId &&
       a.role.trim().toLowerCase() == b.role.trim().toLowerCase() &&
       a.accessToken == b.accessToken &&
@@ -151,6 +152,12 @@ class LabOrderReadRemoteDataSource {
       revision,
       session,
     );
+    final administrative = session.role.trim().toLowerCase() == 'admin';
+    final pageData = raw['data'];
+    if (pageData is! Map<String, dynamic> ||
+        (administrative ? pageData['administrative_only'] != true : pageData.containsKey('administrative_only'))) {
+      throw const FormatException('Unexpected laboratory page authority.');
+    }
     return LabReadPage<LabPatientOrder>.fromEnvelope(
       raw,
       requestedPage: page,
@@ -159,6 +166,7 @@ class LabOrderReadRemoteDataSource {
         row,
         expectedClinicId: session.clinicContextId!,
         expectedPatientId: patientId,
+        administrativeOnly: administrative,
       ),
       idOf: (order) => order.id,
     );
@@ -186,6 +194,7 @@ class LabOrderReadRemoteDataSource {
       expectedClinicId: session.clinicContextId!,
       expectedPatientId: patientId,
       expectedId: orderId,
+      administrativeOnly: session.role.trim().toLowerCase() == 'admin',
     );
   }
 }

@@ -1,3 +1,5 @@
+import 'administrative_nursing_summary.dart';
+
 import 'package:clinic_system_pro/features/patients/data/models/patient_admission.dart';
 
 // P23E.D: transient clinic, patient, and admission-scoped nursing models.
@@ -262,12 +264,14 @@ class NursingCareList<T> {
 
 class NursingCareSnapshot {
   const NursingCareSnapshot({
+    this.administrativeSummary,
     required this.admission,
     required this.clinicId,
     required this.plans,
     required this.tasks,
     required this.mayWrite,
   });
+  final AdministrativeNursingSummary? administrativeSummary;
   final PatientAdmission admission;
   final int clinicId;
   final List<NursingCarePlan> plans;

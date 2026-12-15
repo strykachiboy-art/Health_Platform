@@ -568,6 +568,39 @@ class BrandingRemote {
     );
   }
 
+  Future<List<({int id, String name, bool canCustomize, bool canReset})>> branches({
+    required BrandingActive active,
+  }) async {
+    final revision = guard.revision;
+    final actor = await _actor(BrandingScope.clinic, revision, active);
+    final data = _data(await _send('GET', 'api/v1/clinics/branding/branches', actor, active));
+    if (!_same(actor, await _actor(BrandingScope.clinic, revision, active)) ||
+        data.length != 3 || data['organization_id'] != actor.tenantId ||
+        data['selected_clinic_id'] != actor.clinicContextId || data['items'] is! List) {
+      throw const BrandingUnavailable();
+    }
+    final rows = data['items'] as List;
+    if (rows.length > 500) { throw const BrandingUnavailable(); }
+    final seen = <int>{};
+    final result = <({int id, String name, bool canCustomize, bool canReset})>[];
+    for (final row in rows) {
+      if (row is! Map<String, dynamic> || row.length != 4 ||
+          row['clinic_id'] is! int || row['clinic_name'] is! String ||
+          row['can_customize'] is! bool || row['can_reset'] is! bool) {
+        throw const BrandingUnavailable();
+      }
+      final id = row['clinic_id'] as int;
+      final name = row['clinic_name'] as String;
+      if (id <= 0 || id > 2147483647 || !seen.add(id) || name.trim().isEmpty || name.length > 200) {
+        throw const BrandingUnavailable();
+      }
+      result.add((id: id, name: name, canCustomize: row['can_customize'] as bool,
+        canReset: row['can_reset'] as bool));
+    }
+    if (!seen.contains(actor.clinicContextId)) { throw const BrandingUnavailable(); }
+    return List.unmodifiable(result);
+  }
+
   Future<BrandingCapabilities> capabilities({
     required BrandingActive active,
   }) async {

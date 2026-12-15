@@ -6,6 +6,9 @@ import 'package:http/http.dart' as http;
 
 import '../config/backend_config.dart';
 import 'api_exception.dart';
+import 'role_gap_fleet_policy.dart';
+import 'role_gap_operations_policy.dart';
+import 'role_gap_clinical_policy.dart';
 
 enum ApiCommunicationStatus {
   notChecked,
@@ -51,7 +54,15 @@ class ApiClient {
         !uri.hasQuery && request.bodyBytes.isNotEmpty && request.bodyBytes.length <= 64 &&
         request.headers['Content-Type']?.split(';').first == 'application/json';
     final policyRead = chatPolicy && request.method == 'GET' && !uri.hasQuery && request.bodyBytes.isEmpty;
-    final allowedPath = scopedPatch || policyRead || operationalAllowed || uri.path.startsWith('/api/v1/chat/') ||
+    final fleetRead = roleGapFleetStaged && validRoleGapFleetRead(
+      uri, request.method, emptyBody: request.bodyBytes.isEmpty,
+    );
+    final operationsAllowed = roleGapOperationsStaged && operationsTransport(
+      uri, request.method, emptyBody: request.bodyBytes.isEmpty,
+    ) && (request.method == 'GET' || (request.bodyBytes.length <= 32768 &&
+        request.headers['Content-Type']?.split(';').first == 'application/json'));
+    final clinicalAllowed = roleGapClinicalStaged && clinicalTransport(uri, request.method, emptyBody: request.bodyBytes.isEmpty) && (request.method == 'GET' || (request.bodyBytes.length <= 32768 && request.headers['Content-Type']?.split(';').first == 'application/json'));
+    final allowedPath = clinicalAllowed || operationsAllowed || fleetRead || scopedPatch || policyRead || operationalAllowed || uri.path.startsWith('/api/v1/chat/') ||
         RegExp(r'^/api/v1/ambulance/trips/(?:call-duty-coverage|[1-9][0-9]*/(?:call-team|calls|requester-contact|verbal-order|verbal-orders/[1-9][0-9]*(?:/confirm)?|tracking(?:/(?:start|point|stop))?|map(?:/route|/tiles/(?:[5-9]|1[0-8])/[0-9]{1,6}/[0-9]{1,6}\.png)?))$').hasMatch(uri.path);
     if (!secure ||
         uri.origin != config.baseUri.origin ||
@@ -682,7 +693,8 @@ class ApiClient {
     final isDirectory = RegExp(
       r'^/api/v1/clinics/branding/organizations(?:/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})?$',
     ).hasMatch(path);
-    final isCapabilities = path == '/api/v1/clinics/branding/capabilities';
+    final isCapabilities = path == '/api/v1/clinics/branding/capabilities' ||
+        path == '/api/v1/clinics/branding/branches';
     final isVerify = RegExp(r'^/api/v1/printing/verify/[0-9a-f]{32}$')
         .hasMatch(path);
     final isThermal = RegExp(

@@ -2,14 +2,16 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_operations_policy.dart';
 import '../data/ambulance_selection.dart';
 import 'ambulance_selection_picker.dart';
 import 'package:clinic_system_pro/features/ambulance/data/ambulance_lifecycle_remote_data_source.dart';
 import 'package:clinic_system_pro/features/ambulance/data/models/ambulance_lifecycle.dart';
 
 class AmbulanceLifecycleScreen extends StatefulWidget {
-  const AmbulanceLifecycleScreen({super.key, required this.source});
+  const AmbulanceLifecycleScreen({super.key, required this.source, this.driverOnly = false});
   final AmbulanceLifecycleRemoteDataSource source;
+  final bool driverOnly;
   @override
   State<AmbulanceLifecycleScreen> createState() =>
       _AmbulanceLifecycleScreenState();
@@ -28,6 +30,7 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
   AmbulanceLifecycleConfirmation? _confirmation;
   AmbulanceLifecycleCommand? _command;
   bool _reviewed = false;
+  bool _stationary = false;
   bool _busy = false;
   bool _locked = false;
   String? _message;
@@ -240,7 +243,7 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
   );
 
   Future<void> _inspect() async {
-    if (!_current || _busy || widget.source.writeAttempted) {
+    if (!_current || _busy || widget.source.writeAttempted || (roleGapOperationsStaged && !_stationary)) {
       return;
     }
     late final AmbulanceLifecycleCommand command;
@@ -290,6 +293,7 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
     final inspection = _inspection;
     if (!_current ||
         _busy ||
+        (roleGapOperationsStaged && !_stationary) ||
         !_reviewed ||
         command == null ||
         inspection == null ||
@@ -319,7 +323,7 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
         ],
       ),
     );
-    if (!_accept(generation) || approved != true) {
+    if (!_accept(generation) || approved != true || (roleGapOperationsStaged && !_stationary)) {
       return;
     }
     setState(() {
@@ -381,11 +385,15 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
             const Text(
               'Online-only, server-owned ambulance operations. No automatic retries.',
             ),
+            if (roleGapOperationsStaged) CheckboxListTile(value: _stationary,
+              title: const Text('I confirm the vehicle is stationary and safe to interact with'),
+              onChanged: _current && !_busy ? (value) => setState(() { _stationary = value == true; _reviewed = false; }) : null),
             DropdownButton<AmbulanceLifecycleKind>(
               key: const ValueKey('p23i-s07-action'),
               value: _kind,
               isExpanded: true,
               items: AmbulanceLifecycleKind.values
+                  .where((kind) => !widget.driverOnly || const {AmbulanceLifecycleKind.tripProgress, AmbulanceLifecycleKind.completeTrip}.contains(kind))
                   .map(
                     (kind) =>
                         DropdownMenuItem(value: kind, child: Text(switch (kind) {
@@ -442,7 +450,7 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
             const SizedBox(height: 16),
             OutlinedButton(
               key: const ValueKey('p23i-s07-inspect'),
-              onPressed: _current && !_busy && !widget.source.writeAttempted && (!_statusAction || _selectedStatus != null)
+              onPressed: _current && !_busy && (!roleGapOperationsStaged || _stationary) && !widget.source.writeAttempted && (!_statusAction || _selectedStatus != null)
                   ? () => unawaited(_inspect())
                   : null,
               child: const Text('Inspect server evidence'),
@@ -468,6 +476,7 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
                   _current &&
                       !_busy &&
                       _reviewed &&
+                      (!roleGapOperationsStaged || _stationary) &&
                       _inspection != null &&
                       !widget.source.writeAttempted
                   ? () => unawaited(_apply())

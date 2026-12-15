@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_operations_policy.dart';
 
 import '../../chat/data/chat_f_scoped_client.dart';
 import '../../chat/data/clinic_chat_read_remote_data_source.dart';
@@ -26,6 +27,7 @@ class _AmbulanceGpsScreenState extends State<AmbulanceGpsScreen> with WidgetsBin
   GpsSnapshot? _snapshot;
   bool _closed = false, _busy = false, _sharing = false, _started = false;
   String? _role;
+  bool _stationary = false;
   String _message = 'Checking authorized trip…';
   bool get _current => mounted && !_closed && _api.scoped.current &&
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
@@ -109,7 +111,7 @@ class _AmbulanceGpsScreenState extends State<AmbulanceGpsScreen> with WidgetsBin
     } on Object { _invalidate(); }
   }
   Future<void> _start() async {
-    if (!_current || _busy || _started || _role != 'driver' || !NativeAmbulanceGps.supported) { return; }
+    if (!_current || _busy || _started || _role != 'driver' || !NativeAmbulanceGps.supported || (roleGapOperationsStaged && !_stationary)) { return; }
     setState(() => _busy = true);
     try {
       if (!await _native.permission()) {
@@ -126,7 +128,7 @@ class _AmbulanceGpsScreenState extends State<AmbulanceGpsScreen> with WidgetsBin
     if (_current && _sharing) { await _tick(); }
   }
   Future<void> _stop() async {
-    if (!_current || !_sharing) { return; }
+    if (!_current || !_sharing || (roleGapOperationsStaged && !_stationary)) { return; }
     if (_busy) { _invalidate(); return; }
     setState(() { _sharing = false; _busy = true; _snapshot = null; _freshness = null; });
     try {
@@ -154,9 +156,12 @@ class _AmbulanceGpsScreenState extends State<AmbulanceGpsScreen> with WidgetsBin
           const Text('Coordinate plot, not a road map. P = pickup; D = destination; V = vehicle. Distances and routes not inferred.'),
         ],
         if (_role == 'driver' && NativeAmbulanceGps.supported && !_closed) ...[
-          OutlinedButton(onPressed: _busy || _started || s == null ? null : _permission, child: const Text('Grant precise location permission')),
-          FilledButton(onPressed: _busy || _started || s == null ? null : _start, child: const Text('Start sharing GPS for this trip')),
-          OutlinedButton(onPressed: !_sharing ? null : _stop, child: const Text('Stop sharing GPS')),
+          if (roleGapOperationsStaged) CheckboxListTile(value: _stationary,
+            title: const Text('I am stationary and can safely control GPS'),
+            onChanged: _busy ? null : (value) => setState(() => _stationary = value == true)),
+          OutlinedButton(onPressed: _busy || _started || s == null || (roleGapOperationsStaged && !_stationary) ? null : _permission, child: const Text('Grant precise location permission')),
+          FilledButton(onPressed: _busy || _started || s == null || (roleGapOperationsStaged && !_stationary) ? null : _start, child: const Text('Start sharing GPS for this trip')),
+          OutlinedButton(onPressed: !_sharing || (roleGapOperationsStaged && !_stationary) ? null : _stop, child: const Text('Stop sharing GPS')),
           const Text('Leaving, backgrounding or losing authority stops local collection. If stop is not confirmed, the server expires the point within its 120-second window.'),
         ],
       ]));

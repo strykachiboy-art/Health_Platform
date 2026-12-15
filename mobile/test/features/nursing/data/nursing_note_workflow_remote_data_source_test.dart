@@ -88,6 +88,13 @@ http.Response _read(
         ? _json({'message': 'No active admission found'}, 404)
         : _json(_admission());
   }
+  if (req.url.path.endsWith('/admissions/11/administrative-summary')) {
+    return _json({'clinic_id': 3, 'patient_id': 7, 'admission_id': 11, 'admission_status': 'admitted',
+      'notes_by_status': {'draft': 1, 'signed': 0},
+      'handoffs_by_status': {'draft': 1, 'ready': 0, 'acknowledged': 0, 'cancelled': 0},
+      'care_plans_by_status': {'active': 1, 'on_hold': 0, 'completed': 0, 'cancelled': 0},
+      'tasks_by_status': {'pending': 1, 'in_progress': 0, 'completed': 0, 'cancelled': 0}, 'overdue_open_tasks': 0});
+  }
   if (req.url.path.endsWith('/admissions/11/notes')) {
     return _json({
       'items': listed == null ? <Object>[] : [listed],
@@ -158,6 +165,10 @@ void main() {
       final s = _source(client, guard, role: role);
       final review = (await s.inspect(patientId: 7))!;
       expect(review.mayWrite, isFalse);
+      if (role == 'admin') {
+        expect(review.notes, isEmpty);
+        expect(review.administrativeSummary?.overdue, 0);
+      }
       await expectLater(
         s.createDraft(
           reviewed: review,

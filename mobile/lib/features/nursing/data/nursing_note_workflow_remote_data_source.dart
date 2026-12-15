@@ -7,6 +7,7 @@ import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.
 import 'package:clinic_system_pro/features/patients/data/patient_admission_remote_data_source.dart';
 
 import 'models/nursing_note_workflow.dart';
+import 'models/administrative_nursing_summary.dart';
 
 class NursingNoteSessionUnavailable implements Exception {
   const NursingNoteSessionUnavailable();
@@ -95,6 +96,7 @@ class NursingNoteWorkflowRemoteDataSource {
 
   static bool _same(AuthTokenResponse a, AuthTokenResponse b) =>
       a.userId == b.userId &&
+      a.tenantId == b.tenantId &&
       a.clinicContextId == b.clinicContextId &&
       a.role.trim().toLowerCase() == b.role.trim().toLowerCase() &&
       a.accessToken == b.accessToken &&
@@ -103,6 +105,10 @@ class NursingNoteWorkflowRemoteDataSource {
   Future<Map<String, dynamic>> _get(String path) async {
     final revision = sessionNavigationGuard.revision;
     final before = await _session(revision);
+    if (before.role.trim().toLowerCase() == 'admin' &&
+        !RegExp(r'^api/v1/nursing/admissions/[1-9][0-9]*/administrative-summary$').hasMatch(path)) {
+      throw const NursingNoteSessionUnavailable();
+    }
     final response = await apiClient.getJson(
       path,
       bearerToken: before.accessToken,
@@ -130,6 +136,18 @@ class NursingNoteWorkflowRemoteDataSource {
     }
     if (admission.patientId != patientId || !admission.isActive) {
       throw const FormatException('Current admission mismatch.');
+    }
+    if (before.role.trim().toLowerCase() == 'admin') {
+      final summary = AdministrativeNursingSummary.parse(
+        await _get('api/v1/nursing/admissions/${admission.id}/administrative-summary'),
+        clinicId: before.clinicContextId!, patientId: patientId, admissionId: admission.id,
+      );
+      final after = await _session(revision);
+      if (!_same(before, after) || !_valid(revision)) {
+        throw const NursingNoteSessionUnavailable();
+      }
+      return NursingNoteReview(admission: admission, clinicId: before.clinicContextId!,
+        notes: const [], mayWrite: false, administrativeSummary: summary);
     }
     final response = await _get(
       'api/v1/nursing/admissions/${admission.id}/notes',

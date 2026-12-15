@@ -19,10 +19,12 @@ class BrandingScreen extends StatefulWidget {
     required this.source,
     required this.platform,
     this.studio = true,
+    this.onSwitchBranch,
   });
   final BrandingRemote source;
   final bool platform;
   final bool studio;
+  final Future<void> Function(int)? onSwitchBranch;
   @override
   State<BrandingScreen> createState() => _BrandingScreenState();
 }
@@ -180,6 +182,35 @@ class _BrandingScreenState extends State<BrandingScreen> {
       if (active()) {
         setState(() => _busy = false);
       }
+    }
+  }
+
+  Future<void> _selectBranch() async {
+    final switchBranch = widget.onSwitchBranch;
+    if (_busy || switchBranch == null || widget.platform) { return; }
+    final generation = ++_generation;
+    final revision = widget.source.guard.revision;
+    bool active() => _active(generation, revision);
+    setState(() { _busy = true; _message = null; });
+    try {
+      final rows = await widget.source.branches(active: active);
+      if (!active() || !mounted) { return; }
+      final selected = await showDialog<int>(context: context, builder: (ctx) => SimpleDialog(
+        title: const Text('Switch clinic for branding'),
+        children: [for (final row in rows) SimpleDialogOption(
+          onPressed: () => Navigator.pop(ctx, row.id),
+          child: Text('${row.name} · ${row.canCustomize ? 'Customize' : 'Inherited defaults'}'),
+        )],
+      ));
+      if (!active() || selected == null || selected == _capabilities?.clinicId) { return; }
+      // Fresh discovery before the existing session transition. No arbitrary branch ID.
+      final fresh = await widget.source.branches(active: active);
+      if (!active() || !fresh.any((row) => row.id == selected)) { return; }
+      await switchBranch(selected);
+    } on Object catch (error) {
+      if (active()) { setState(() => _message = _error(error)); }
+    } finally {
+      if (active()) { setState(() => _busy = false); }
     }
   }
 
@@ -865,6 +896,10 @@ class _BrandingScreenState extends State<BrandingScreen> {
                     Text(
                       '${_capabilities!.name} · ${_capabilities!.membershipRole}',
                     ),
+                  if (widget.onSwitchBranch != null && _capabilities?.clinic == true)
+                    OutlinedButton.icon(key: const ValueKey('def02-branding-branch'),
+                      onPressed: _busy ? null : () => unawaited(_selectBranch()),
+                      icon: const Icon(Icons.account_tree_outlined), label: const Text('Select authorized branch')),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,

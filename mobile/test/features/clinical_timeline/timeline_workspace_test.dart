@@ -266,7 +266,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(calls.first, '/api/v1/patients/7');
       expect(calls.contains(t.timelineRoot), false);
+      final section = find.widgetWithText(ListTile, 'Clinical timeline');
+      expect(section, findsOneWidget);
+      await tester.ensureVisible(section);
+      await tester.tap(section);
+      await tester.pumpAndSettle();
+      expect(calls.contains(t.timelineRoot), false);
       final open = find.byKey(const ValueKey('clinical-timeline-open'));
+      expect(open, findsOneWidget);
       await tester.ensureVisible(open);
       await tester.tap(open);
       await tester.pumpAndSettle();

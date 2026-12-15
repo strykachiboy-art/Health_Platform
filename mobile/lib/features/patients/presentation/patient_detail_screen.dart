@@ -27,6 +27,7 @@ import 'package:clinic_system_pro/features/patients/data/patient_vitals_remote_d
 import 'package:clinic_system_pro/features/patients/data/patient_admission_remote_data_source.dart';
 import 'package:clinic_system_pro/features/patients/data/patient_consultation_remote_data_source.dart';
 import 'package:clinic_system_pro/features/patients/presentation/patient_vitals_history_card.dart';
+import 'admin_vitals_status_card.dart';
 import 'package:clinic_system_pro/features/patients/presentation/patient_admission_history_card.dart';
 import 'package:clinic_system_pro/features/patients/presentation/patient_consultation_history_card.dart';
 import 'package:clinic_system_pro/features/patients/data/patient_prescription_remote_data_source.dart';
@@ -718,6 +719,10 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
             widget.vitalsDataSource != null &&
             !_patientSnapshotStale) ...[
           const SizedBox(height: 12),
+          if (_policy.permits(const {'admin'}))
+            AdminVitalsStatusCard(key: ValueKey('admin-vitals-status-${patient.id}'),
+              source: widget.vitalsDataSource!, patientId: patient.id)
+          else
           PatientVitalsHistoryCard(
             key: ValueKey('patient-vitals-for-${patient.id}'),
             patientId: patient.id,
@@ -773,7 +778,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
           ListTile(
             key: ValueKey('p23h-patient-lab-orders-${patient.id}'),
             leading: const Icon(Icons.science_outlined),
-            title: const Text('Laboratory orders and results'),
+            title: Text(_policy.permits(const {'admin'}) ? 'Laboratory order status' : 'Laboratory orders and results'),
             onTap: widget.onLabOrdersRequested,
           ),
         if (_write(PatientWorkspacePolicy.actions) &&

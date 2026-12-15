@@ -140,6 +140,9 @@ class LabOrderResultItem {
 
 class LabPatientOrder {
   const LabPatientOrder({
+    this.administrativeOnly = false,
+    this.administrativeMilestones = const {},
+    this.administrativeStaff = const {},
     required this.id,
     required this.clinicId,
     required this.patientId,
@@ -158,12 +161,16 @@ class LabPatientOrder {
   final LabOrderStatus status;
   final String createdAt;
   final List<LabOrderResultItem> items;
+  final bool administrativeOnly;
+  final Map<String, String> administrativeMilestones;
+  final Map<String, int> administrativeStaff;
 
   factory LabPatientOrder.fromJson(
     Map<String, dynamic> json, {
     required int expectedClinicId,
     required int expectedPatientId,
     int? expectedId,
+    bool administrativeOnly = false,
   }) {
     final id = _positive(json, 'id');
     final clinicId = _positive(json, 'clinic_id');
@@ -181,6 +188,32 @@ class LabPatientOrder {
       'cancelled' => LabOrderStatus.cancelled,
       _ => throw const FormatException('Unknown laboratory order status.'),
     };
+    if (administrativeOnly) {
+      const keys = {'id', 'clinic_id', 'patient_id', 'status', 'ordered_by_id',
+        'collected_by_id', 'processed_by_id', 'verified_by_id', 'created_at',
+        'sample_collected_at', 'processed_at', 'verified_at', 'completed_at',
+        'updated_at', 'administrative_only'};
+      if (json['administrative_only'] != true || json.length != keys.length || !keys.every(json.containsKey)) {
+        throw const FormatException('Invalid administrative laboratory metadata.');
+      }
+      final staff = <String, int>{};
+      for (final key in ['collected_by_id', 'processed_by_id', 'verified_by_id']) {
+        final value = _nullablePositive(json, key);
+        if (value != null) { staff[key] = value; }
+      }
+      final milestones = <String, String>{};
+      for (final key in ['sample_collected_at', 'processed_at', 'verified_at', 'completed_at', 'updated_at']) {
+        if (json[key] != null) { milestones[key] = _timestamp(json, key); }
+      }
+      return LabPatientOrder(id: id, clinicId: clinicId, patientId: patientId,
+        consultationId: null, orderedById: _positive(json, 'ordered_by_id'),
+        status: status, createdAt: _timestamp(json, 'created_at'),
+        items: const [], administrativeOnly: true,
+        administrativeMilestones: Map.unmodifiable(milestones), administrativeStaff: Map.unmodifiable(staff));
+    }
+    if (json.containsKey('administrative_only')) {
+      throw const FormatException('Unexpected administrative laboratory response.');
+    }
     final rawItems = json['items'];
     if (rawItems is! List || rawItems.isEmpty) {
       throw const FormatException('Invalid laboratory order items.');

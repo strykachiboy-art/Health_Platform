@@ -101,6 +101,13 @@ http.Response read(
         ? response({'message': 'No active admission found'}, 404)
         : response(admission());
   }
+  if (path.endsWith('/admissions/11/administrative-summary')) {
+    return response({'clinic_id': 3, 'patient_id': 7, 'admission_id': 11, 'admission_status': 'admitted',
+      'notes_by_status': {'draft': 1, 'signed': 0},
+      'handoffs_by_status': {'draft': 1, 'ready': 0, 'acknowledged': 0, 'cancelled': 0},
+      'care_plans_by_status': {'active': 1, 'on_hold': 0, 'completed': 0, 'cancelled': 0},
+      'tasks_by_status': {'pending': 1, 'in_progress': 0, 'completed': 0, 'cancelled': 0}, 'overdue_open_tasks': 0});
+  }
   if (path.endsWith('/admissions/11/care-plans')) {
     return response({
       'items': [plan(status: planStatus, version: planVersion)],
@@ -184,6 +191,10 @@ void main() {
       final s = source(client, guard, role: role);
       final reviewed = (await s.inspect(patientId: 7))!;
       expect(reviewed.mayWrite, isFalse);
+      if (role == 'admin') {
+        expect(reviewed.plans, isEmpty);
+        expect(reviewed.administrativeSummary?.overdue, 0);
+      }
       await expectLater(
         s.createPlan(
           reviewed: reviewed,

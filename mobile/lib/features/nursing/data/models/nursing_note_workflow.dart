@@ -1,3 +1,5 @@
+import 'administrative_nursing_summary.dart';
+
 import 'package:clinic_system_pro/features/patients/data/models/patient_admission.dart';
 
 // P23E.E: transient, clinic/patient/admission-scoped nursing note records.
@@ -160,12 +162,14 @@ class NursingNoteEntry {
 
 class NursingNoteReview {
   const NursingNoteReview({
+    this.administrativeSummary,
     required this.admission,
     required this.clinicId,
     required this.notes,
     required this.mayWrite,
   });
 
+  final AdministrativeNursingSummary? administrativeSummary;
   final PatientAdmission admission;
   final int clinicId;
   final List<NursingNoteEntry> notes;

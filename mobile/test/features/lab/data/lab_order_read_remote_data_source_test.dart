@@ -164,7 +164,6 @@ void main() {
   );
 
   for (final role in <String>[
-    'admin',
     'doctor',
     'nurse',
     'receptionist',

@@ -591,6 +591,8 @@ GoRouter createAppRouter({
       final guard = sessionNavigationGuard;
       final loader = loadHomeSession;
       if (supportPath && (guard?.canAccessProtectedRoutes != true || loader == null)) return '/login';
+      final communicationPath = path.startsWith('/communications/');
+      if (communicationPath && (guard?.canAccessProtectedRoutes != true || loader == null)) return '/login';
       // Check restored roles before mounting any existing authenticated feature.
       // The explicit session-control route is always available for sign-out.
       if (guard != null && loader != null && guard.canAccessProtectedRoutes && path != '/login') {
@@ -604,6 +606,10 @@ GoRouter createAppRouter({
           if (role == supportRole && path != '/support-profile') return '/support-profile';
           if (path == '/support-profile' && role != supportRole) return '/home';
           if (path == '/support-administration' && !const {'admin','super_admin'}.contains(role)) return '/home';
+          if (communicationPath && (!chatFStaged || (actor.clinicContextId ?? 0) <= 0 ||
+              (path == '/communications/my-consultations' ? role != 'patient' : !const {'admin', 'doctor', 'nurse'}.contains(role)))) {
+            return '/home';
+          }
         } on Object {
           return '/login?session=1';
         }
@@ -867,8 +873,12 @@ GoRouter createAppRouter({
               }
               return PatientPortalScreen(
                 source: source,
-                onOpenAppointmentWorkspace: c8_profile.isClinicIntegrationProfile && dashboardDataSource != null
-                    ? () async { await context.push<void>('/patient-care/appointments'); } : null,
+                transfusionSource: bbSource,
+                onOpenTransfusions: bbSource == null ? null : () async {
+                  await context.push<void>('/blood-bank');
+                },
+                onOpenAppointmentWorkspace: () async { await context.push<void>('/patient-care/appointments'); },
+                onOpenSection: (section) async { await context.push<void>('/patient-care/$section'); },
                 onOpenConsultations:
                     !chatFStaged ||
                         dashboardDataSource == null ||
@@ -879,18 +889,7 @@ GoRouter createAppRouter({
                             !sessionNavigationGuard.canAccessProtectedRoutes) {
                           return;
                         }
-                        await Navigator.of(context).push<void>(
-                          MaterialPageRoute<void>(
-                            builder: (_) => ChatFWorkspace(
-                              read: ClinicChatReadRemoteDataSource(
-                                apiClient: dashboardDataSource.apiClient,
-                                loadSession: dashboardDataSource.loadSession,
-                                sessionNavigationGuard: sessionNavigationGuard,
-                              ),
-                              patientOnly: true,
-                            ),
-                          ),
-                        );
+                        await context.push<void>('/communications/my-consultations');
                       },
                 onOpenRadiologyCopies: radcSource == null
                     ? null
@@ -1487,6 +1486,29 @@ GoRouter createAppRouter({
               );
             },
           ),
+          for (final entry in const {
+            'calls': 'sessions',
+            'invitations': 'invitations',
+            'consultations': 'patient',
+            'my-consultations': 'patient',
+          }.entries)
+            GoRoute(
+              path: '/communications/${entry.key}',
+              builder: (context, state) {
+                final guard = sessionNavigationGuard;
+                final dashboard = dashboardDataSource;
+                if (!chatFStaged || guard == null || dashboard == null ||
+                    !guard.canAccessProtectedRoutes || !identical(dashboard.sessionNavigationGuard, guard)) {
+                  return const Scaffold(body: Center(child: Text('Communication unavailable.')));
+                }
+                return ChatFWorkspace(
+                  key: ValueKey('communication-${entry.key}'),
+                  read: ClinicChatReadRemoteDataSource(apiClient: dashboard.apiClient,
+                    loadSession: dashboard.loadSession, sessionNavigationGuard: guard),
+                  patientOnly: entry.key == 'my-consultations', fixedSection: entry.value,
+                );
+              },
+            ),
           // WD06: one coordination entry to existing, backend-authorized UIs.
           GoRoute(
             path: '/coordination',
@@ -1691,6 +1713,9 @@ GoRouter createAppRouter({
                 return BrandingScreen(
                   key: ValueKey('l05-branding-$platform'),
                   platform: platform,
+                  onSwitchBranch: platform || clinicContextSwitcher == null ? null : (id) async {
+                    await clinicContextSwitcher.selectMemberClinic(id);
+                  },
                   source: BrandingRemote(
                     api: dashboard.apiClient,
                     loadSession: dashboard.loadSession,

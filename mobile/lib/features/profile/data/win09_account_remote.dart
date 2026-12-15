@@ -191,6 +191,22 @@ class Win09AccountRemote {
         legacyImage:data['legacy_image'] as bool);
   }
 
+  Future<({bool configured, bool hasImage, bool legacyImage, String? revision})> avatarRevisionStatus() async {
+    final result = await _request('GET','${_root}avatar-status');
+    final data = _data(result.body);
+    final rev = data['avatar_revision'];
+    if (data['user_id'] != result.actor.userId || data['configured'] is! bool ||
+        data['has_image'] is! bool || data['legacy_image'] is! bool || data['max_bytes'] != maxImage ||
+        !data.containsKey('avatar_revision') ||
+        (data['configured'] == true && data['has_image'] == true
+          ? rev is! String || !RegExp(r'^[0-9a-f]{64}$').hasMatch(rev)
+          : rev != null)) {
+      throw const FormatException('Invalid avatar revision status.');
+    }
+    return (configured: data['configured'] as bool, hasImage: data['has_image'] as bool,
+      legacyImage: data['legacy_image'] as bool, revision: rev as String?);
+  }
+
   Future<Uint8List> avatar() async {
     final result = await _request('GET','${_root}avatar',limit:maxImage,imageResponse:true);
     final raw = result.body;

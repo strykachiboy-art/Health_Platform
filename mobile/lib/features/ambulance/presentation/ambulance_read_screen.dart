@@ -4,6 +4,13 @@ import 'package:flutter/material.dart';
 import '../../chat/data/chat_f_scoped_client.dart';
 import '../../chat/data/clinic_chat_read_remote_data_source.dart';
 import 'ambulance_call_workspace.dart';
+import 'role_gap_fleet_workspace.dart';
+import 'role_gap_operations_workspace.dart';
+import 'operational_ambulance_workspace.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_operations_policy.dart';
+import '../data/ambulance_lifecycle_remote_data_source.dart';
+import 'ambulance_lifecycle_screen.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_fleet_policy.dart';
 import 'ambulance_gps_screen.dart';
 import '../data/ambulance_gps_client.dart';
 import 'package:clinic_system_pro/features/ambulance/data/ambulance_read_remote_data_source.dart';
@@ -30,12 +37,36 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
   bool _busy = false;
   String? _error;
   int _generation = 0;
+  String? _verifiedRole;
+  bool _stationary = false;
+  bool get _driver => roleGapOperationsStaged && _verifiedRole == 'driver';
+  bool get _opsReady => !roleGapOperationsStaged || (_verifiedRole != null && (!_driver || _stationary));
+
+  Future<void> _identify() async {
+    if (!roleGapOperationsStaged) { await _load(); return; }
+    final source = widget.dataSource;
+    final revision = source.sessionNavigationGuard.revision;
+    final generation = ++_generation;
+    final client = ChatFScopedClient(ClinicChatReadRemoteDataSource(apiClient: source.apiClient,
+      loadSession: source.loadSession, sessionNavigationGuard: source.sessionNavigationGuard));
+    try {
+      final actor = await client.check();
+      if (!_current(source, generation, revision)) return;
+      setState(() {
+        _verifiedRole = actor.role.trim().toLowerCase();
+        if (_driver) { _kind = AmbulanceReadKind.trips; }
+      });
+      if (!_driver) { await _load(); }
+    } on Object {
+      if (_current(source, generation, revision)) { setState(() => _error = 'Verified staff session unavailable.'); }
+    } finally { client.dispose(); }
+  }
 
   @override
   void initState() {
     super.initState();
     widget.dataSource.sessionNavigationGuard.addListener(_sessionChanged);
-    unawaited(_load());
+    unawaited(_identify());
   }
 
   @override
@@ -48,7 +79,9 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
     _clear();
     _busy = false;
     _error = null;
-    unawaited(_load());
+    _verifiedRole = null;
+    _stationary = false;
+    unawaited(_identify());
   }
 
   @override
@@ -73,6 +106,8 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
     setState(() {
       _clear();
       _busy = false;
+      _verifiedRole = null;
+      _stationary = false;
       _error = 'Ambulance records cleared after session change.';
     });
   }
@@ -89,7 +124,7 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
       source.sessionNavigationGuard.revision == revision;
 
   void _select(AmbulanceReadKind kind) {
-    if (_kind == kind) return;
+    if (!_opsReady || (_driver && kind == AmbulanceReadKind.vehicles) || _kind == kind) return;
     _generation++;
     setState(() {
       _kind = kind;
@@ -101,7 +136,7 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
   }
 
   Future<void> _load({bool more = false}) async {
-    if (_busy) return;
+    if (_busy || !_opsReady || (_driver && _kind != AmbulanceReadKind.trips)) return;
     final source = widget.dataSource;
     final revision = source.sessionNavigationGuard.revision;
     final generation = ++_generation;
@@ -172,7 +207,7 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
   }
 
   Future<void> _detail(int id) async {
-    if (_busy) return;
+    if (_busy || !_opsReady) return;
     final source = widget.dataSource;
     final revision = source.sessionNavigationGuard.revision;
     final generation = ++_generation;
@@ -225,11 +260,21 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
           const Text(
             'Staff-only server-confirmed ambulance records. Read-only fleet and trip details.',
           ),
+          if (roleGapFleetStaged && allowed)
+            RoleGapFleetEntry(source: widget.dataSource),
+          if (_driver) CheckboxListTile(value: _stationary,
+            title: const Text('I am stationary and can safely view assigned trips'),
+            onChanged: _busy ? null : (value) {
+              _generation++;
+              setState(() { _stationary = value == true; _clear(); _error = null; });
+              if (_stationary) { unawaited(_load()); }
+            }),
+          if (_driver) const Text('My assigned trips and history'),
           Row(
             children: [
-              OutlinedButton(
+              if (!_driver) OutlinedButton(
                 key: const ValueKey('p23i-s05-vehicles-tab'),
-                onPressed: allowed
+                onPressed: allowed && _opsReady
                     ? () => _select(AmbulanceReadKind.vehicles)
                     : null,
                 child: const Text('Fleet'),
@@ -237,7 +282,7 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
               const SizedBox(width: 8),
               OutlinedButton(
                 key: const ValueKey('p23i-s05-trips-tab'),
-                onPressed: allowed
+                onPressed: allowed && _opsReady
                     ? () => _select(AmbulanceReadKind.trips)
                     : null,
                 child: const Text('Trips'),
@@ -278,7 +323,7 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
                   child: ListTile(
                     title: Text('Trip #${t.id}'),
                     subtitle: Text(
-                      '${t.tripType} • ${t.status} • patient ${t.patientId ?? 'unassigned'}',
+                      _driver ? '${t.tripType} • ${t.status}' : '${t.tripType} • ${t.status} • patient ${t.patientId ?? 'unassigned'}',
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: _busy ? null : () => unawaited(_detail(t.id)),
@@ -315,7 +360,30 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
                 ),
               ),
             ),
-          if (ambulanceGpsStaged && allowed && !_busy && _tripDetail != null &&
+          if (roleGapOperationsStaged && allowed && _opsReady && !_busy && _tripDetail != null && _verifiedRole != null) ...[
+            RoleGapOperationsEntry(reader: widget.dataSource, kind: 'inspection', resource: _tripDetail!.id,
+              role: _verifiedRole!, driverStaffId: _tripDetail!.driverId, onReturn: () => unawaited(_load()), label: 'Trip inspection and review'),
+            RoleGapOperationsEntry(reader: widget.dataSource, kind: 'fuel', resource: _tripDetail!.id,
+              role: _verifiedRole!, driverStaffId: _tripDetail!.driverId, onReturn: () => unawaited(_load()), label: 'Trip fuel and corrections'),
+            RoleGapOperationsEntry(reader: widget.dataSource, kind: 'transfer', resource: _tripDetail!.id,
+              role: _verifiedRole!, onReturn: () => unawaited(_load()), label: 'Driver transfer'),
+            if (_driver) OutlinedButton(onPressed: () async {
+              final source = widget.dataSource;
+              await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => AmbulanceLifecycleScreen(
+                source: AmbulanceLifecycleRemoteDataSource(reader: source), driverOnly: true)));
+              if (mounted) { await _load(); }
+            }, child: const Text('Authorized trip lifecycle')),
+            if (ambulanceOperationalStaged && const {'admin','ambulance_coordinator','ambulance_dispatcher','paramedic','emt'}.contains(_verifiedRole))
+              OutlinedButton(onPressed: () async {
+                final id = _tripDetail!.id;
+                final source = widget.dataSource;
+                await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => OperationalAmbulanceWorkspace(
+                  tripId: id, read: ClinicChatReadRemoteDataSource(apiClient: source.apiClient,
+                    loadSession: source.loadSession, sessionNavigationGuard: source.sessionNavigationGuard))));
+                if (mounted) { await _load(); }
+              }, child: const Text('Crew, receiving team and milestones')),
+          ],
+          if (ambulanceGpsStaged && allowed && _opsReady && !_busy && _tripDetail != null &&
               const {'dispatched','en_route_to_pickup','at_pickup','patient_on_board','en_route_to_destination'}.contains(_tripDetail!.status))
             OutlinedButton(
               key: const ValueKey('ambulance-gps-entry'),
@@ -331,7 +399,7 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
               },
               child: const Text('GPS tracking (staged)'),
             ),
-          if (chatFStaged && allowed && !_busy && _tripDetail != null)
+          if (chatFStaged && allowed && _opsReady && !_busy && _tripDetail != null)
             OutlinedButton(
               key: const ValueKey('ambulance-communications-entry'),
               onPressed: () async {
@@ -353,7 +421,7 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
             ),
           if (_busy && page != null)
             const Center(child: CircularProgressIndicator()),
-          if (!_busy && allowed)
+          if (!_busy && allowed && _opsReady)
             OutlinedButton(
               key: const ValueKey('p23i-s05-refresh'),
               onPressed: () => unawaited(_load()),

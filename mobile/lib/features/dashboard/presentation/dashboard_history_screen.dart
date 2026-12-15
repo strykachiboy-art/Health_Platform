@@ -21,6 +21,7 @@ class DashboardHistoryScreen extends StatefulWidget {
 class _DashboardHistoryScreenState extends State<DashboardHistoryScreen> with WidgetsBindingObserver {
   DashboardHistory? _data;
   String _preset = 'today';
+  bool _expanded = false;
   DateTimeRange? _custom;
   DateTime? _clinicToday;
   String? _metricKey;
@@ -68,20 +69,22 @@ class _DashboardHistoryScreenState extends State<DashboardHistoryScreen> with Wi
     if (state==AppLifecycleState.resumed) _hint();
   }
   Future<void> _load() async {
-    if (!mounted || _blocked || !widget.guard.canAccessProtectedRoutes) return;
+    if (!mounted || _blocked || _loading || !widget.guard.canAccessProtectedRoutes) return;
     _timer?.cancel();
     final generation=++_generation;
     final revision=widget.guard.revision;
     final preset=_preset;
     final range=_custom;
-    setState(() { _data=null; _loading=true; _failed=false; _queued=false; });
+    final expanded=_expanded;
+    setState(() { _loading=true; _failed=false; _queued=false; });
     try {
       final data=await widget.source.fetchHistory(expectedRole:widget.role,
-        expectedClinicId:widget.clinicId,preset:preset,
+        expectedClinicId:widget.clinicId,preset:preset,expanded:expanded,
         dateFrom:preset=='custom'?range?.start:null,dateTo:preset=='custom'?range?.end:null);
       if (!mounted || _blocked || generation!=_generation || revision!=widget.guard.revision) return;
       setState(() {
-        _data=data; _loading=false;
+        if (data.refreshRevision == null || _data?.refreshRevision != data.refreshRevision) _data=data;
+        _loading=false;
         if (preset=='today') _clinicToday=data.current.to;
         if (!data.metrics.any((m)=>m.key==_metricKey)) _metricKey=data.metrics.isEmpty?null:data.metrics.first.key;
       });
@@ -99,14 +102,14 @@ class _DashboardHistoryScreenState extends State<DashboardHistoryScreen> with Wi
       final revision=widget.guard.revision;
       final range=await showDateRangePicker(context:context,
         firstDate:DateTime(2000),lastDate:DateTime(today.year,today.month,today.day),initialDateRange:_custom);
-      if (!mounted || _blocked || revision!=widget.guard.revision || range==null) return;
+      if (!mounted || _blocked || _loading || revision!=widget.guard.revision || range==null) return;
       if (DateTime.utc(range.end.year,range.end.month,range.end.day).difference(DateTime.utc(range.start.year,range.start.month,range.start.day)).inDays>=366) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Choose a range of at most 366 days.')));
         return;
       }
       _custom=range;
     }
-    setState(()=>_preset=value);
+    setState(() { _preset=value; _data=null; });
     await _load();
   }
   @override
@@ -132,6 +135,15 @@ class _DashboardHistoryScreenState extends State<DashboardHistoryScreen> with Wi
           child:Text('${historyDate(_custom!.start)} – ${historyDate(_custom!.end)} · Change dates')),
       ],
       const SizedBox(height:16),
+      SwitchListTile(
+        title: const Text('Expanded recorded activity'),
+        subtitle: const Text('Additional authorized metrics from retained events.'),
+        value: _expanded,
+        onChanged: _loading ? null : (value) {
+          setState(() { _expanded=value; _data=null; });
+          unawaited(_load());
+        },
+      ),
       if (_loading) const LinearProgressIndicator(key:ValueKey('dash-hist-loading')),
       if (_failed) const Text('Historical analytics could not be verified. No historical values are shown. Use Refresh to try again.',key:ValueKey('dash-hist-error')),
       if (data!=null) ...[

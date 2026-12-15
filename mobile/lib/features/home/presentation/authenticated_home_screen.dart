@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:clinic_system_pro/core/session/rel01_role_policy.dart';
+import 'package:clinic_system_pro/features/chat/data/chat_f_scoped_client.dart';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -78,14 +79,7 @@ List<HomeDestination> homeDestinationsFor({
   if (normalizedRole == 'support_staff') {
     return const [HomeDestination('support_profile', 'Support workspace', '/support-profile', Icons.shield_outlined)];
   }
-  final destinations = <HomeDestination>[
-    const HomeDestination(
-      'health',
-      'Backend status',
-      '/health',
-      Icons.monitor_heart_outlined,
-    ),
-  ];
+  final destinations = <HomeDestination>[];
   // S14: Show the patient-owned portal after any verified Patient login.
   // This is a navigation suggestion, NOT a grant of enrollment or PHI access.
   // Flask resolves and authorizes the actual patient and clinic on every read.
@@ -294,6 +288,13 @@ List<HomeDestination> homeDestinationsFor({
         Icons.forum_outlined,
       ),
     );
+    if (chatFStaged) {
+      destinations.addAll(const [
+        HomeDestination('communication_calls', 'Calls and meetings', '/communications/calls', Icons.call_outlined),
+        HomeDestination('communication_invitations', 'Invitations', '/communications/invitations', Icons.mail_outline),
+        HomeDestination('communication_consultations', 'Patient consultations', '/communications/consultations', Icons.video_call_outlined),
+      ]);
+    }
   }
   // Lab technicians cannot access the unified CPOE endpoint. Give them the
   // dedicated backend-authorized blood-product order-ID lookup instead.
@@ -463,25 +464,8 @@ List<HomeDestination> homeDestinationsFor({
       ),
     );
   }
-  // S15: Personal patient workspaces are independent navigation suggestions.
-  // The existing patient-owned backend, never this list, grants data access.
-  if (normalizedRole == 'patient') {
-    final careIndex = destinations.indexWhere(
-      (destination) => destination.id == 'patient_portal',
-    );
-    if (careIndex >= 0) {
-      destinations.insertAll(careIndex + 1, const <HomeDestination>[
-        HomeDestination('patient_appointments', 'My appointments',
-            '/patient-care/appointments', Icons.event_note_outlined),
-        HomeDestination('patient_prescriptions', 'My prescriptions',
-            '/patient-care/prescriptions', Icons.medication_outlined),
-        HomeDestination('patient_billing', 'Billing & invoices',
-            '/patient-care/billing', Icons.receipt_long_outlined),
-        HomeDestination('patient_messages', 'My care messages',
-            '/patient-care/messages', Icons.chat_bubble_outline),
-      ]);
-    }
-  }
+  // My care owns personal workflow entry points; standalone routes remain available
+  // through contextual shortcuts and authorized deep links.
   // Append HIE without displacing established navigation destinations.
   // The shared HIE source and backend still recheck session and authority.
   if (clinicContextId != null &&
@@ -519,9 +503,8 @@ List<HomeDestination> homeDestinationsFor({
   if (clinicContextId != null && clinicContextId > 0) {
     if (const {'admin', 'doctor', 'nurse', 'lab_technician'}.contains(normalizedRole)) {
       destinations.add(const HomeDestination('blood_bank', 'Blood Bank', '/blood-bank', Icons.bloodtype_outlined));
-    } else if (normalizedRole == 'patient') {
-      destinations.add(const HomeDestination('my_transfusions', 'My transfusions', '/blood-bank', Icons.bloodtype_outlined));
     }
+    // Patient history entry is conditional on a verified released-history read in My care.
   }
   if ((clinicContextId ?? 0) > 0 && staffDirectoryRoles.contains(normalizedRole)) {
     destinations.add(const HomeDestination('staff_directory', 'Staff directory', '/staff-directory', Icons.groups_outlined));

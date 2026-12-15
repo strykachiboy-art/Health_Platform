@@ -35,36 +35,27 @@ void main() {
     expect(ids('PATIENT'), [
       'device_management',
       'patient_portal',
-      'patient_appointments',
-      'patient_prescriptions',
-      'patient_billing',
-      'patient_messages',
-      'health',
     ]);
-    expect(ids('accountant'), ['device_management', 'health']);
-    expect(ids('driver'), ['device_management', 'health']);
+    expect(ids('accountant'), ['device_management']);
+    expect(ids('driver'), ['device_management']);
     expect(ids('doctor'), [
       'clinical_safety',
       'patients',
       'device_management',
-      'health',
       'emergency_request',
     ]);
-    expect(ids('RECEPTIONIST'), ['patients', 'device_management', 'health']);
+    expect(ids('RECEPTIONIST'), ['patients', 'device_management']);
     expect(ids('ADMIN'), [
       'clinical_safety',
       'patients',
       'device_management',
-      'health',
       if (brandingStaged) 'administration',
     ]);
-    expect(ids('SUPER_ADMIN'), ['health', 'administration']);
+    expect(ids('SUPER_ADMIN'), ['administration']);
     expect(ids('SUPER_ADMIN', clinic: 3), [
-      'surgery',
       'clinical_safety',
       'feedback',
       'notifications',
-      'health',
       'administration',
     ]);
     expect(ids('PATIENT', clinic: 3), contains('feedback'));
@@ -83,7 +74,7 @@ void main() {
       expect(ids(role), isNot(contains('select01_prescriptions')));
     }
     expect(ids('PATIENT'), isNot(contains('feedback')));
-    expect(ids('not_a_role'), ['health']);
+    expect(ids('not_a_role'), isEmpty);
   });
 
   testWidgets('P24H feedback route redirects without session authority', (
@@ -208,14 +199,9 @@ void main() {
     final doctorIds = doctor.map((d) => d.id).toSet();
     expect(
       patientIds,
-      containsAll(<String>[
-        'patient_portal',
-        'patient_appointments',
-        'patient_prescriptions',
-        'patient_billing',
-        'patient_messages',
-      ]),
+      contains('patient_portal'),
     );
+    expect(patientIds.intersection({'patient_appointments', 'patient_prescriptions', 'patient_billing', 'patient_messages', 'my_transfusions', 'health'}), isEmpty);
     expect(doctorIds, isNot(contains('patient_billing')));
     expect(patientIds, isNot(contains('billing')));
     expect(patientIds, isNot(contains('patients')));
@@ -235,18 +221,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Patient workspace'), findsOneWidget);
-    // Health is still a route; verify after content above the fold.
+    // Legacy diagnostics are no longer a role navigation destination.
     expect(find.byKey(const ValueKey('p22-home-patients')), findsNothing);
     expect(
       find.byKey(const ValueKey('p22-home-clinical_safety')),
       findsNothing,
     );
     expect(find.textContaining('does not invent counts'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('p22-home-health')),
-      120,
-    );
-    expect(find.byKey(const ValueKey('p22-home-health')), findsOneWidget);
+    expect(find.byKey(const ValueKey('p22-home-health')), findsNothing);
   });
 
   testWidgets('P22.S01 admin home advertises only supported routes', (

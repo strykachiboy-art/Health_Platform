@@ -56,6 +56,7 @@ class PatientVitalsRemoteDataSource {
 
   static bool _sameSession(AuthTokenResponse a, AuthTokenResponse b) =>
       a.userId == b.userId &&
+      a.tenantId == b.tenantId &&
       a.clinicContextId == b.clinicContextId &&
       a.role.trim().toLowerCase() == b.role.trim().toLowerCase() &&
       a.accessToken == b.accessToken &&
@@ -108,6 +109,9 @@ class PatientVitalsRemoteDataSource {
     final revision = sessionNavigationGuard.revision;
     final before = await _start(revision);
 
+    if (before.role.trim().toLowerCase() == 'admin') {
+      throw const PatientVitalsSessionMismatchException();
+    }
     final path = Uri(
       path: 'api/v1/patients/$patientId/vitals',
       queryParameters: {'page': '$page', 'per_page': '$perPage'},
@@ -133,6 +137,32 @@ class PatientVitalsRemoteDataSource {
     );
   }
 
+  Future<({int count, DateTime? latest})> fetchRecordingStatus({required int patientId}) async {
+    _validatePatient(patientId);
+    final revision = sessionNavigationGuard.revision;
+    final before = await _start(revision);
+    if (before.role.trim().toLowerCase() != 'admin') {
+      throw const PatientVitalsSessionMismatchException();
+    }
+    final result = await apiClient.getJson('api/v1/patients/$patientId/vitals-recording-status',
+      bearerToken: before.accessToken);
+    await _verify(before, revision);
+    final data = result['data'];
+    if (result['success'] != true || data is! Map<String, dynamic> || data.length != 4 ||
+        !const {'patient_id', 'clinic_id', 'recording_count', 'latest_recorded_at'}.every(data.containsKey) ||
+        data['patient_id'] != patientId || data['clinic_id'] != before.clinicContextId) {
+      throw const FormatException('Invalid vitals recording status.');
+    }
+    final count = data['recording_count'];
+    final raw = data['latest_recorded_at'];
+    final latest = raw is String ? DateTime.tryParse(raw) : null;
+    if (count is! int || count < 0 || count > 2147483647 ||
+        (count == 0 ? raw != null : latest == null || !latest.isUtc)) {
+      throw const FormatException('Invalid vitals recording count or timestamp.');
+    }
+    return (count: count, latest: latest);
+  }
+
   /// Returns null only for success:true and data:null.
   Future<PatientVitals?> fetchLatestVitals({required int patientId}) async {
     _validatePatient(patientId);
@@ -140,6 +170,9 @@ class PatientVitalsRemoteDataSource {
     final revision = sessionNavigationGuard.revision;
     final before = await _start(revision);
 
+    if (before.role.trim().toLowerCase() == 'admin') {
+      throw const PatientVitalsSessionMismatchException();
+    }
     final response = await apiClient.getJson(
       'api/v1/patients/$patientId/vitals/latest',
       bearerToken: before.accessToken,

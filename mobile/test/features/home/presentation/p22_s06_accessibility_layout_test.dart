@@ -68,9 +68,16 @@ void main() {
           // ListView virtualizes offscreen navigation cards, especially
           // at 390px with accessibility text scaling. Scroll to build and
           // verify the real authorized patient destination; don't weaken it.
+          final overviewScroll = find.descendant(
+            of: find.byKey(const ValueKey('p22-home-overview')),
+            matching: find.byType(Scrollable),
+          );
+          expect(overviewScroll, findsOneWidget);
           final patientsTile = find.byKey(const ValueKey('p22-home-patients'));
           if (patientsTile.evaluate().isEmpty) {
-            await tester.scrollUntilVisible(patientsTile, 250);
+            await tester.scrollUntilVisible(
+              patientsTile, 250, scrollable: overviewScroll,
+            );
             await tester.pumpAndSettle();
           }
           expect(patientsTile, findsOneWidget);
@@ -82,6 +89,7 @@ void main() {
             await tester.scrollUntilVisible(
               authorityNotice,
               width < 850 ? 250 : -250,
+              scrollable: overviewScroll,
             );
             await tester.pumpAndSettle();
           }
@@ -129,10 +137,11 @@ void main() {
       find.byKey(const ValueKey('p22-home-emergency_request')),
       findsNothing,
     );
-    final healthTile = find.byKey(const ValueKey('p22-home-health'));
-    if (healthTile.evaluate().isEmpty) {
+    expect(find.byKey(const ValueKey('p22-home-health')), findsNothing);
+    final careTile = find.byKey(const ValueKey('p22-home-patient_portal'));
+    if (careTile.evaluate().isEmpty) {
       await tester.scrollUntilVisible(
-        healthTile,
+        careTile,
         200,
         scrollable: find.descendant(
           of: find.byKey(const ValueKey('p22-home-overview')),
@@ -141,7 +150,7 @@ void main() {
       );
       await tester.pumpAndSettle();
     }
-    expect(healthTile, findsOneWidget);
+    expect(careTile, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

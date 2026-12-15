@@ -129,6 +129,7 @@ class DashboardRemoteDataSource {
     required String expectedRole,
     required int? expectedClinicId,
     String preset = 'today',
+    bool expanded = false,
     DateTime? dateFrom,
     DateTime? dateTo,
   }) async {
@@ -155,6 +156,7 @@ class DashboardRemoteDataSource {
     }
     final response = await apiClient.getJson(Uri(path:'api/v1/dashboard/history',queryParameters:{
       'preset':preset,
+      if (expanded) 'detail':'expanded',
       if (dateFrom != null) 'date_from':historyDate(dateFrom),
       if (dateTo != null) 'date_to':historyDate(dateTo),
     }).toString(), bearerToken:before.accessToken);
@@ -163,6 +165,6 @@ class DashboardRemoteDataSource {
     if (!_isCurrentGuard(revision) || !_sameSession(before,after) || before.refreshToken != after.refreshToken) {
       throw const DashboardSessionMismatchException();
     }
-    return DashboardHistory.fromEnvelope(response,role:expectedRole,clinicId:expectedClinicId,preset:preset,dateFrom:dateFrom,dateTo:dateTo);
+    return DashboardHistory.fromEnvelope(response,role:expectedRole,clinicId:expectedClinicId,preset:preset,dateFrom:dateFrom,dateTo:dateTo,expanded:expanded);
   }
 }
