@@ -144,18 +144,21 @@ void main() {
             const {'doctor', 'lab_technician', 'patient'}.contains(role);
         expect(links.length, allowed ? 1 : 0, reason: '$role $clinic');
         if (allowed) {
-          // WIN09 staff directory follows the existing Lab / Blood Bank
-          // pair for the two staff roles; Patient has no directory shortcut.
-          final expectedTail = <String>[
-            'lab_release',
-            role == 'patient' ? 'my_transfusions' : 'blood_bank',
-            if (role != 'patient') 'staff_directory',
-          ];
           final ids = all.map((d) => d.id).toList();
-          expect(ids.sublist(ids.length - expectedTail.length), expectedTail,
-              reason: '$role $clinic');
-          expect(ids.where((id) => id == 'staff_directory'),
-              hasLength(role == 'patient' ? 0 : 1));
+          if (role == 'patient') {
+            // Released transfusion history is conditional inside My care.
+            expect(ids, isNot(contains('my_transfusions')));
+            expect(ids, isNot(contains('blood_bank')));
+            expect(ids, isNot(contains('staff_directory')));
+            expect(all.where((d) => d.id == 'patient_portal'), hasLength(1));
+            expect(all.singleWhere((d) => d.id == 'patient_portal').path,
+                '/patient-portal');
+          } else {
+            expect(ids.where((id) => id == 'blood_bank'), hasLength(1));
+            expect(ids.where((id) => id == 'staff_directory'), hasLength(1));
+            expect(ids.indexOf('lab_release'), lessThan(ids.indexOf('blood_bank')));
+            expect(ids.indexOf('blood_bank'), lessThan(ids.indexOf('staff_directory')));
+          }
           expect(
             links.single.path,
             role == 'patient' ? '/patient-lab-results' : '/lab-release',

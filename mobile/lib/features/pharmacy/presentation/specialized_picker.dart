@@ -8,7 +8,9 @@ import 'package:clinic_system_pro/features/patients/data/models/patient_page.dar
 import 'package:clinic_system_pro/features/patients/data/models/patient_consultation.dart';
 
 class SpecializedOption {
-  const SpecializedOption(this.id, this.label, this.detail, {this.relatedId, this.sourcePage});
+  const SpecializedOption(this.id, this.label, this.detail, {this.relatedId, this.sourcePage, this.isControlled, this.classificationReviewRequired = false});
+  final bool? isControlled;
+  final bool classificationReviewRequired;
   final int? relatedId, sourcePage;
   final int id;
   final String label;
@@ -137,7 +139,7 @@ class SpecializedPage {
       if (row['is_active'] == false) {
         detail.add('Inactive');
       }
-      result.add(SpecializedOption(id, label, detail.join(' · '), relatedId: related as int?));
+      result.add(SpecializedOption(id, label, detail.join(' · '), relatedId: related as int?, isControlled: row['is_controlled'] is bool ? row['is_controlled'] as bool : null, classificationReviewRequired: row['classification_review_required'] == true || (row['category'] == 'controlled_substance' && row['is_controlled'] != true)));
     }
     return SpecializedPage(List.unmodifiable(result), data['has_next'] as bool);
   }

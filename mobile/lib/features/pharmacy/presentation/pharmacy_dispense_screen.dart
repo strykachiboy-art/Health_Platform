@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:clinic_system_pro/features/pharmacy/data/models/pharmacy_dispense.dart';
 import 'package:clinic_system_pro/features/pharmacy/data/pharmacy_dispense_remote_data_source.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_controlled_policy.dart';
 
 /// P23H.S03B — pharmacist-only clinical confirmation of one batch allocation.
 /// A reviewed screen never queues an offline dispense or replays a POST.
@@ -31,6 +32,12 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
   final _batchId = TextEditingController();
   final _quantity = TextEditingController();
   final _notes = TextEditingController();
+  final _physicalBatch = TextEditingController();
+  bool _identityVerified = false;
+  bool _controlledAttested = false;
+  void _clearControlled() {
+    _physicalBatch.clear(); _identityVerified = false; _controlledAttested = false;
+  }
   PharmacyDispenseReview? _review;
   PharmacyDispenseRecord? _confirmed;
   String? _message;
@@ -58,6 +65,7 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
     setState(() {
       _review = null;
       _confirmed = null;
+      _clearControlled();
       _attempted = true;
       _message = 'Session or clinic changed. Reopen dispensing workflow.';
     });
@@ -77,6 +85,7 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
       _revision = widget.source.inventory.sessionNavigationGuard.revision;
       _review = null;
       _confirmed = null;
+      _clearControlled();
       _attempted = true; // Never recycle a State to authorize another write.
       _message = 'Scope changed. Reopen dispensing workflow.';
     }
@@ -91,6 +100,7 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
       _batchId,
       _quantity,
       _notes,
+      _physicalBatch,
     ]) {
       controller.dispose();
     }
@@ -105,6 +115,7 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
       _generation++;
       _review = null;
       _confirmed = null;
+      _clearControlled();
       _busy = false;
       _message = null;
     });
@@ -131,6 +142,7 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
       _busy = true;
       _review = null;
       _confirmed = null;
+      _clearControlled();
       _message = null;
     });
     try {
@@ -168,6 +180,16 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
         widget.source.writeAttempted) {
       return;
     }
+    final attested = _controlledAttested;
+    final verified = _identityVerified;
+    final physical = reviewed.isControlled ? _physicalBatch.text : null;
+    try {
+      validateControlledDispense(controlled: reviewed.isControlled, attested: attested, identityVerified: verified, physicalBatch: physical, expectedBatch: reviewed.batchNumber);
+    } on FormatException {
+      setState(() => _message = 'Controlled dispensing confirmation unavailable.');
+      return;
+    }
+    final reviewGeneration = _generation;
     final notes = _notes.text.trim();
     if (notes.length > 2000) {
       setState(
@@ -202,6 +224,7 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
     if (!mounted ||
         !_authorized ||
         approved != true ||
+        reviewGeneration != _generation || !identical(reviewed, _review) ||
         _attempted ||
         widget.source.writeAttempted) {
       return;
@@ -212,6 +235,7 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
       _busy = true;
       _review = null;
       _confirmed = null;
+      _clearControlled();
       _message = null;
     });
     try {
@@ -219,6 +243,9 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
         reviewed: reviewed,
         idempotencyKey: const Uuid().v4(),
         notes: notes.isEmpty ? null : notes,
+        controlledAttested: attested,
+        patientIdentityVerified: verified,
+        physicalBatchNumber: physical,
       );
       if (!mounted || !_authorized || generation != _generation) {
         return;
@@ -295,7 +322,7 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
         !_busy &&
         !_attempted &&
         !widget.source.writeAttempted &&
-        _review != null;
+        _review != null && (!_review!.isControlled || (roleGapControlledStaged && _controlledAttested && _identityVerified && _physicalBatch.text == _review!.batchNumber));
     return Scaffold(
       appBar: AppBar(title: const Text('Pharmacy dispense')),
       body: ListView(
@@ -339,6 +366,7 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text('Medication: ${_review!.drugName}'),
+                    if (_review!.isControlled) const Text('Controlled medication — backend credential and sealed order checks required.'),
                     Text('Batch: ${_review!.batchNumber}'),
                     Text('Batch expires: ${_review!.batchExpiry}'),
                     Text('Batch quantity reported: ${_review!.batchQuantity}'),
@@ -351,6 +379,20 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
                 ),
               ),
             ),
+            if (_review!.isControlled && !roleGapControlledStaged)
+              const Text('Controlled dispensing held in this build.'),
+            if (_review!.isControlled && roleGapControlledStaged) ...[
+              TextField(controller: _physicalBatch, enabled: !_busy && !_attempted,
+                decoration: const InputDecoration(labelText: 'Independently enter physical batch number'),
+                onChanged: (_) => setState(() { _controlledAttested = false; })),
+              CheckboxListTile(value: _identityVerified,
+                title: const Text('I independently verified the patient identity'),
+                onChanged: !_busy && !_attempted ? (v) => setState(() { _identityVerified = v == true; _controlledAttested = false; }) : null),
+              CheckboxListTile(value: _controlledAttested,
+                title: const Text('I attest the reviewed controlled dispense under the staged policy'),
+                subtitle: const Text('Server must verify current credential and sealed prescription; not a medication administration.'),
+                onChanged: !_busy && !_attempted && _identityVerified && _physicalBatch.text == _review!.batchNumber ? (v) => setState(() => _controlledAttested = v == true) : null),
+            ],
             FilledButton(
               key: const ValueKey('s03b-confirm-dispense'),
               onPressed: canSubmit

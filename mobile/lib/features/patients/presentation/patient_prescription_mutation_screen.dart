@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import 'package:clinic_system_pro/features/patients/data/models/patient_prescription_detail.dart';
 import 'package:clinic_system_pro/features/patients/data/patient_prescription_mutation_remote_data_source.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_controlled_policy.dart';
 
 enum PrescriptionMutationAction { create, cancel, complete }
 
@@ -42,6 +43,13 @@ class _PatientPrescriptionMutationScreenState
   final _drugId = TextEditingController();
   final _medications = <PrescriptionDraftMedication>[];
   String? _drugLabel;
+  bool? _classification;
+  final _structuredDose = TextEditingController();
+  final _structuredUnit = TextEditingController();
+  final _frequencyCode = TextEditingController();
+  final _controlledExpiry = TextEditingController();
+  bool _controlledAttested = false;
+  bool get _hasControlled => _classification == true || _medications.any((m) => m.controlledClassification == true);
   SpecializedOption? _consultation;
   int _draftRevision = 0;
   final _dosage = TextEditingController();
@@ -95,6 +103,8 @@ class _PatientPrescriptionMutationScreenState
       _consultation = widget.initialConsultation;
       _clearMedication();
       _acknowledged = false;
+      _controlledExpiry.clear();
+      _controlledAttested = false;
       _justification.clear();
       _message = null;
       _loading = false;
@@ -123,6 +133,10 @@ class _PatientPrescriptionMutationScreenState
       _instructions,
       _reason,
       _justification,
+      _structuredDose,
+      _structuredUnit,
+      _frequencyCode,
+      _controlledExpiry,
     ]) {
       c.dispose();
     }
@@ -142,6 +156,10 @@ class _PatientPrescriptionMutationScreenState
       _medications.clear();
       _consultation = null;
       _clearMedication();
+      _controlledExpiry.clear();
+      _controlledAttested = false;
+      _acknowledged = false;
+      _justification.clear();
       _message = 'Session or clinic changed. Reopen the clinical workflow.';
       _loading = false;
       _attempted = true;
@@ -186,7 +204,16 @@ class _PatientPrescriptionMutationScreenState
         !_reviewedInput) {
       throw const FormatException('Complete all required fields and review.');
     }
+    if (roleGapControlledStaged && _classification == null) {
+      throw const FormatException('Medication classification unavailable.');
+    }
     final draft = PrescriptionDraftMedication(
+      controlledClassification: _classification,
+      controlledFields: _classification == true ? ControlledMedicationFields(
+        doseValue: double.tryParse(_structuredDose.text.trim()) ?? double.nan,
+        doseUnit: _structuredUnit.text.trim(),
+        frequencyCode: _frequencyCode.text.trim(),
+      ) : null,
       drugId: drugId,
       dosage: _dosage.text.trim(),
       frequency: _frequency.text.trim(),
@@ -210,6 +237,9 @@ class _PatientPrescriptionMutationScreenState
   void _clearMedication() {
     for (final c in [_drugId,_dosage,_frequency,_duration,_quantity,_routeCode,_routeDisplay,_instructions]) { c.clear(); }
     _draftRevision++; _drugLabel = null; _priority = null; _orderType = null; _reviewedInput = false;
+    _classification = null;
+    _structuredDose.clear(); _structuredUnit.clear(); _frequencyCode.clear();
+    _controlledAttested = false;
   }
 
   void _addMedication() {
@@ -227,7 +257,17 @@ class _PatientPrescriptionMutationScreenState
     final choice = await SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.sessionNavigationGuard).choose(
       context, title: 'Select prescribing medication', path: 'api/v1/prescriptions/selection/drugs', roles: const {'doctor'}, shared: true);
     if (!mounted || !_current || _busy || _attempted || generation != _generation || choice == null) return;
-    setState(() { _drugId.text = '${choice.id}'; _drugLabel = '${choice.label} Â· ${choice.detail}'; _reviewedInput = false; });
+    if (choice.classificationReviewRequired || (roleGapControlledStaged && choice.isControlled == null)) {
+      setState(() { _clearMedication(); _message = 'Medication classification unavailable. Choose an eligible record.'; });
+      return;
+    }
+    setState(() {
+      _drugId.text = '${choice.id}'; _drugLabel = '${choice.label} · ${choice.detail}';
+      _classification = choice.isControlled;
+      _structuredDose.clear(); _structuredUnit.clear(); _frequencyCode.clear();
+      _reviewedInput = false; _controlledAttested = false;
+      if (_hasControlled) { _acknowledged = false; _justification.clear(); }
+    });
   }
 
   Future<void> _pickConsultation() async {
@@ -236,7 +276,7 @@ class _PatientPrescriptionMutationScreenState
     final choice = await SpecializedPicker(api: reader.apiClient, load: reader.loadSession, guard: reader.sessionNavigationGuard).choose(context,
       title: 'Browse linked consultations or #ID', path: 'api/v1/consultations/patient/$patient', roles: const {'doctor'}, consultationPatient: patient);
     if (!mounted || !_current || _busy || _attempted || generation != _generation || choice == null) return;
-    setState(() { _consultation = choice; _reviewedInput = false; });
+    setState(() { _consultation = choice; _reviewedInput = false; _controlledAttested = false; });
   }
 
   Future<void> _submit() async {
@@ -244,12 +284,21 @@ class _PatientPrescriptionMutationScreenState
       return;
     }
     final medications = <PrescriptionDraftMedication>[..._medications];
+    DateTime? expires;
+    var controlled = false;
     if (widget.action == PrescriptionMutationAction.create) {
       try {
         if (medications.isEmpty || [_drugId,_dosage,_frequency,_duration,_quantity,_routeCode,_routeDisplay,_instructions].any((c) => c.text.trim().isNotEmpty) || _priority != null || _orderType != null) medications.add(_draft());
         if (!_reviewedInput || medications.length > 100 || medications.map((m) => m.drugId).toSet().length != medications.length ||
             (_acknowledged && _justification.text.trim().isEmpty)) {
           throw const FormatException('Review all distinct medications.');
+        }
+        controlled = medications.any((m) => m.controlledClassification == true);
+        if (controlled) {
+          if (!roleGapControlledStaged || !_controlledAttested || _acknowledged) {
+            throw const FormatException('Controlled attestation or safety review unavailable.');
+          }
+          expires = controlledExpiry(_controlledExpiry.text.trim(), DateTime.now());
         }
       } on Object {
         setState(
@@ -310,6 +359,8 @@ class _PatientPrescriptionMutationScreenState
           medications: medications,
           consultationId: _consultation?.id,
           idempotencyKey: const Uuid().v4(),
+          controlledAttested: controlled,
+          controlledExpiresAt: expires,
           clinicalSafetyAcknowledged: _acknowledged,
           clinicalSafetyJustification: _acknowledged
               ? _justification.text.trim()
@@ -368,7 +419,7 @@ class _PatientPrescriptionMutationScreenState
     maxLines: maxLines,
     enabled: !_busy && !_attempted,
     readOnly: identical(controller, _drugId),
-    onChanged: (_) => setState(() { _reviewedInput = false; if (identical(controller, _drugId)) _drugLabel = null; }),
+    onChanged: (_) => setState(() { _reviewedInput = false; _controlledAttested = false; if (identical(controller, _drugId)) _drugLabel = null; }),
     decoration: InputDecoration(labelText: label),
   );
 
@@ -411,10 +462,10 @@ class _PatientPrescriptionMutationScreenState
                 ],
                 if (creating) ...[
                   OutlinedButton(onPressed: enabled ? _pickConsultation : null, child: Text(_consultation == null ? 'Link consultation (optional)' : _consultation!.label)),
-                  if (_consultation != null) TextButton(onPressed: enabled ? () => setState(() { _consultation = null; _reviewedInput = false; }) : null, child: const Text('Clear consultation')),
+                  if (_consultation != null) TextButton(onPressed: enabled ? () => setState(() { _consultation = null; _reviewedInput = false; _controlledAttested = false; }) : null, child: const Text('Clear consultation')),
                   for (final medication in _medications)
                     ListTile(title: Text('Medication #${medication.drugId}'), subtitle: Text('${medication.dosage} · ${medication.frequency} · ${medication.duration} · Qty ${medication.quantity} · ${medication.routeDisplay}'),
-                      trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: enabled ? () => setState(() { _medications.remove(medication); _reviewedInput = false; }) : null)),
+                      trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: enabled ? () => setState(() { _medications.remove(medication); _reviewedInput = false; _controlledAttested = false; }) : null)),
                   OutlinedButton.icon(onPressed: enabled ? _pickDrug : null, icon: const Icon(Icons.search), label: const Text('Find medication')),
                   if (_drugLabel != null) Text(_drugLabel!),
                   _field(
@@ -423,6 +474,15 @@ class _PatientPrescriptionMutationScreenState
                     _drugId,
                     numeric: true,
                   ),
+                  if (_classification == true) ...[
+                    const Text('Controlled medication — testing-only policy; no clinical authority granted.'),
+                    if (!roleGapControlledStaged) const Text('Controlled order held in this build.'),
+                    if (roleGapControlledStaged) ...[
+                      _field('f2c-dose-value', 'Structured dose value (clinician entered)', _structuredDose),
+                      _field('f2c-dose-unit', 'Structured dose unit', _structuredUnit),
+                      _field('f2c-frequency-code', 'Structured frequency code', _frequencyCode),
+                    ],
+                  ],
                   _field('p23h-s02-dose', 'Clinician-entered dosage', _dosage),
                   _field(
                     'p23h-s02-frequency',
@@ -463,7 +523,7 @@ class _PatientPrescriptionMutationScreenState
                     ],
                     onChanged: _busy
                         ? null
-                        : (v) => setState(() { _priority = v; _reviewedInput = false; }),
+                        : (v) => setState(() { _priority = v; _reviewedInput = false; _controlledAttested = false; }),
                   ),
                   DropdownButtonFormField<String>(
                     key: ValueKey(_draftRevision == 0 ? 'p23h-s02-type' : 'p23h-s02-type-$_draftRevision'),
@@ -487,7 +547,7 @@ class _PatientPrescriptionMutationScreenState
                     ],
                     onChanged: _busy
                         ? null
-                        : (v) => setState(() { _orderType = v; _reviewedInput = false; }),
+                        : (v) => setState(() { _orderType = v; _reviewedInput = false; _controlledAttested = false; }),
                   ),
                   CheckboxListTile(
                     key: const ValueKey('p23h-s02-reviewed'),
@@ -497,9 +557,19 @@ class _PatientPrescriptionMutationScreenState
                     value: _reviewedInput,
                     onChanged: _busy
                         ? null
-                        : (v) => setState(() => _reviewedInput = v ?? false),
+                        : (v) => setState(() { _reviewedInput = v ?? false; _controlledAttested = false; }),
                   ),
                   OutlinedButton(onPressed: enabled ? _addMedication : null, child: const Text('Add medication to prescription')),
+                  if (_hasControlled && roleGapControlledStaged) ...[
+                    _field('f2c-expiry', 'Explicit order expiry (ISO 8601 with timezone)', _controlledExpiry),
+                    CheckboxListTile(
+                      key: const ValueKey('f2c-rx-attestation'),
+                      title: const Text('I attest this reviewed controlled order for the verified patient under the staged policy'),
+                      subtitle: const Text('The server must verify credentials and clinical safety. No unseen safety warning is acknowledged.'),
+                      value: _controlledAttested,
+                      onChanged: enabled && _reviewedInput ? (v) => setState(() => _controlledAttested = v == true) : null,
+                    ),
+                  ],
                   CheckboxListTile(
                     key: const ValueKey('p23h-s02-cds-acknowledged'),
                     title: const Text(
@@ -510,7 +580,7 @@ class _PatientPrescriptionMutationScreenState
                       'The backend may still reject this order.',
                     ),
                     value: _acknowledged,
-                    onChanged: _busy
+                    onChanged: _busy || _hasControlled
                         ? null
                         : (v) => setState(() => _acknowledged = v ?? false),
                   ),

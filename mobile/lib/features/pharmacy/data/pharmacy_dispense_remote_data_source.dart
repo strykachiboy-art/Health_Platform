@@ -8,6 +8,7 @@ import 'package:clinic_system_pro/features/patients/data/models/patient_prescrip
 import 'package:clinic_system_pro/features/pharmacy/data/models/pharmacy_stock.dart';
 import 'package:clinic_system_pro/features/pharmacy/data/models/pharmacy_dispense.dart';
 import 'package:clinic_system_pro/features/pharmacy/data/pharmacy_inventory_remote_data_source.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_controlled_policy.dart';
 
 class PharmacyDispenseScopeUnavailable implements Exception {
   const PharmacyDispenseScopeUnavailable();
@@ -38,6 +39,8 @@ class PharmacyDispenseReview {
     required this.batchQuantity,
     required this.batchExpiry,
     required this.prescribedQuantity,
+    this.isControlled = false,
+    this.prescriptionExpiry,
   });
 
   final int patientId;
@@ -51,6 +54,8 @@ class PharmacyDispenseReview {
   final int batchQuantity;
   final String batchExpiry;
   final int prescribedQuantity;
+  final bool isControlled;
+  final String? prescriptionExpiry;
 
   bool sameServerEvidence(PharmacyDispenseReview other) =>
       patientId == other.patientId &&
@@ -63,7 +68,9 @@ class PharmacyDispenseReview {
       quantity == other.quantity &&
       batchQuantity == other.batchQuantity &&
       batchExpiry == other.batchExpiry &&
-      prescribedQuantity == other.prescribedQuantity;
+      prescribedQuantity == other.prescribedQuantity &&
+      isControlled == other.isControlled &&
+      prescriptionExpiry == other.prescriptionExpiry;
 }
 
 class PharmacyDispenseRemoteDataSource {
@@ -72,6 +79,8 @@ class PharmacyDispenseRemoteDataSource {
   final PharmacyInventoryRemoteDataSource inventory;
   bool _writeAttempted = false;
   PharmacyDispenseReview? _review;
+  AuthTokenResponse? _reviewActor;
+  int? _reviewRevision;
 
   bool get writeAttempted => _writeAttempted;
 
@@ -82,6 +91,7 @@ class PharmacyDispenseRemoteDataSource {
   static bool _same(AuthTokenResponse a, AuthTokenResponse b) =>
       a.userId == b.userId &&
       a.clinicContextId == b.clinicContextId &&
+      a.tenantId == b.tenantId &&
       a.role.trim().toLowerCase() == b.role.trim().toLowerCase() &&
       a.accessToken == b.accessToken &&
       a.refreshToken == b.refreshToken;
@@ -196,7 +206,7 @@ class PharmacyDispenseRemoteDataSource {
       expectedClinicId: original.clinicContextId!,
       expectedId: item.drugId,
     );
-    if (!drug.isActive) {
+    if (!drug.isActive || (drug.category == 'controlled_substance' && !drug.isControlled)) {
       throw const PharmacyDispenseEvidenceChanged();
     }
     final batch = PharmacyBatch.fromJson(
@@ -209,7 +219,12 @@ class PharmacyDispenseRemoteDataSource {
         !_expiryFuture(batch.expiryDate)) {
       throw const PharmacyDispenseEvidenceChanged();
     }
+    if (drug.isControlled && roleGapControlledStaged) {
+      controlledExpiry(prescription.expiresAt, DateTime.now());
+    }
     return PharmacyDispenseReview(
+      isControlled: drug.isControlled,
+      prescriptionExpiry: prescription.expiresAt,
       patientId: patientId,
       prescriptionId: prescriptionId,
       prescriptionItemId: prescriptionItemId,
@@ -253,6 +268,8 @@ class PharmacyDispenseRemoteDataSource {
     );
     await _verify(original, revision);
     _review = evidence;
+    _reviewActor = original;
+    _reviewRevision = revision;
     return evidence;
   }
 
@@ -262,6 +279,9 @@ class PharmacyDispenseRemoteDataSource {
     required PharmacyDispenseReview reviewed,
     required String idempotencyKey,
     String? notes,
+    bool controlledAttested = false,
+    bool patientIdentityVerified = false,
+    String? physicalBatchNumber,
   }) async {
     if (_writeAttempted) {
       throw const PharmacyDispenseAlreadyAttempted();
@@ -269,6 +289,7 @@ class PharmacyDispenseRemoteDataSource {
     if (!identical(reviewed, _review)) {
       throw const PharmacyDispenseEvidenceChanged();
     }
+    validateControlledDispense(controlled: reviewed.isControlled, attested: controlledAttested, identityVerified: patientIdentityVerified, physicalBatch: physicalBatchNumber, expectedBatch: reviewed.batchNumber);
     if (idempotencyKey.isEmpty ||
         idempotencyKey != idempotencyKey.trim() ||
         idempotencyKey.length > 255 ||
@@ -279,6 +300,9 @@ class PharmacyDispenseRemoteDataSource {
     }
     final revision = inventory.sessionNavigationGuard.revision;
     final original = await _pharmacist(revision);
+    if (_reviewRevision != revision || _reviewActor == null || !_same(_reviewActor!, original)) {
+      throw const PharmacyDispenseEvidenceChanged();
+    }
     final fresh = await _loadEvidence(
       original: original,
       revision: revision,
@@ -293,12 +317,18 @@ class PharmacyDispenseRemoteDataSource {
       throw const PharmacyDispenseEvidenceChanged();
     }
 
+    if (_writeAttempted || !identical(reviewed, _review)) {
+      throw const PharmacyDispenseAlreadyAttempted();
+    }
     _writeAttempted = true;
     _review = null;
+    _reviewActor = null;
+    _reviewRevision = null;
     try {
       final response = await inventory.apiClient.postJson(
         'api/v1/pharmacy/dispense',
         body: <String, dynamic>{
+          if (reviewed.isControlled) 'controlled_attested': true,
           'prescription_id': reviewed.prescriptionId,
           'items': <Map<String, dynamic>>[
             <String, dynamic>{

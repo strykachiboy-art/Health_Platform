@@ -11,6 +11,8 @@ import 'package:clinic_system_pro/core/config/integration_profile.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_fleet_policy.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_operations_policy.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_clinical_policy.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_reception_policy.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_lab_policy.dart';
 
 import 'clinic_chat_read_remote_data_source.dart';
 import 'c8_chat_contract.dart';
@@ -152,7 +154,15 @@ class ChatFScopedClient {
     if (clinical != null && (!roleGapClinicalStaged || fleetUri.hasScheme || fleetUri.hasAuthority || path.startsWith('/') || patch || put || grant != null || bytes != null || !clinicalTransport(fleetUri, body == null ? 'GET' : 'POST', emptyBody: body == null) || (body != null && (body['action'] is! String || utf8.encode(jsonEncode(body)).length > 32768)))) {
       throw const FormatException('Invalid staged clinical operation');
     }
-    if (!(clinical != null || operationKind != null || fleetRead || chatPolicy || operational || map || gps || path.startsWith('api/v1/chat/') ||
+    final reception = receptionKind(fleetUri);
+    if (reception != null && (!roleGapReceptionStaged || fleetUri.hasScheme || fleetUri.hasAuthority || path.startsWith('/') || patch || put || grant != null || bytes != null || !receptionTransport(fleetUri, body == null ? 'GET' : 'POST', emptyBody: body == null) || (body != null && utf8.encode(jsonEncode(body)).length > 32768))) {
+      throw const FormatException('Invalid staged reception operation');
+    }
+    final labGap = labGapKind(fleetUri);
+    if (labGap != null && (!roleGapLabStaged || fleetUri.hasScheme || fleetUri.hasAuthority || path.startsWith('/') || patch || put || grant != null || bytes != null || !labGapTransport(fleetUri, body == null ? 'GET' : 'POST', emptyBody: body == null) || (body != null && utf8.encode(jsonEncode(body)).length > 32768))) {
+      throw const FormatException('Invalid staged laboratory operation');
+    }
+    if (!(labGap != null || reception != null || clinical != null || operationKind != null || fleetRead || chatPolicy || operational || map || gps || path.startsWith('api/v1/chat/') ||
             RegExp(r'^api/v1/ambulance/trips/(?:call-duty-coverage|[1-9][0-9]*/(?:call-team|calls|requester-contact|verbal-order|verbal-orders/[1-9][0-9]*(?:/confirm)?))$').hasMatch(path)) ||
         (path.startsWith('api/v1/ambulance/') && (bytes != null || grant != null)) ||
         (body != null && bytes != null) ||
@@ -163,6 +173,12 @@ class ChatFScopedClient {
       throw const FormatException('Invalid protected operation');
     }
     final a = await check();
+    if (labGap != null && !labGapRole(labGap, a.role.trim().toLowerCase(), body != null, body?['action'])) {
+      throw const ChatFRejected(403);
+    }
+    if (reception != null && !receptionRole(reception, a.role.trim().toLowerCase(), body != null)) {
+      throw const ChatFRejected(403);
+    }
     if (clinical != null && !clinicalRole(clinical, a.role.trim().toLowerCase(), body?['action'] as String?)) {
       throw const ChatFRejected(403);
     }

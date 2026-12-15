@@ -5,6 +5,7 @@ import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.
 import 'package:clinic_system_pro/features/patients/data/models/patient_prescription.dart';
 import 'package:clinic_system_pro/features/patients/data/models/patient_prescription_detail.dart';
 import 'package:clinic_system_pro/features/patients/data/patient_prescription_remote_data_source.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_controlled_policy.dart';
 
 class PrescriptionMutationScopeUnavailable implements Exception {
   const PrescriptionMutationScopeUnavailable();
@@ -34,6 +35,8 @@ class PrescriptionDraftMedication {
     required this.orderPriority,
     required this.orderType,
     this.instructions,
+    this.controlledClassification,
+    this.controlledFields,
   });
 
   final int drugId;
@@ -46,6 +49,8 @@ class PrescriptionDraftMedication {
   final String orderPriority;
   final String orderType;
   final String? instructions;
+  final bool? controlledClassification;
+  final ControlledMedicationFields? controlledFields;
 
   static bool _validText(String value, int limit) =>
       value.isNotEmpty && value == value.trim() && value.length <= limit;
@@ -69,7 +74,15 @@ class PrescriptionDraftMedication {
         (instructions != null && !_validText(instructions!, 1000))) {
       throw const FormatException('Invalid medication order fields.');
     }
+    if (controlledClassification == true) {
+      if (!roleGapControlledStaged || controlledFields == null) {
+        throw const FormatException('Controlled prescribing is held without staged structured evidence.');
+      }
+    } else if (controlledFields != null) {
+      throw const FormatException('Unexpected controlled fields.');
+    }
     return <String, dynamic>{
+      if (controlledFields != null) ...controlledFields!.toWire(),
       'drug_id': drugId,
       'dosage': dosage,
       'frequency': frequency,
@@ -110,6 +123,7 @@ class PatientPrescriptionMutationRemoteDataSource {
   static bool _same(AuthTokenResponse x, AuthTokenResponse y) =>
       x.userId == y.userId &&
       x.clinicContextId == y.clinicContextId &&
+      x.tenantId == y.tenantId &&
       x.role.trim().toLowerCase() == y.role.trim().toLowerCase() &&
       x.accessToken == y.accessToken &&
       x.refreshToken == y.refreshToken;
@@ -185,6 +199,8 @@ class PatientPrescriptionMutationRemoteDataSource {
     String? notes,
     bool clinicalSafetyAcknowledged = false,
     String? clinicalSafetyJustification,
+    bool controlledAttested = false,
+    DateTime? controlledExpiresAt,
   }) async {
     if (_writeAttempted) throw const PrescriptionMutationAlreadyAttempted();
     _id(patientId, 'patientId');
@@ -208,6 +224,16 @@ class PatientPrescriptionMutationRemoteDataSource {
         (!clinicalSafetyAcknowledged && clinicalSafetyJustification != null)) {
       throw const FormatException('Invalid prescription creation evidence.');
     }
+    final hasControlled = medications.any((m) => m.controlledClassification == true);
+    if (hasControlled) {
+      if (!roleGapControlledStaged || !controlledAttested || controlledExpiresAt == null ||
+          !controlledExpiresAt.isAfter(DateTime.now()) || clinicalSafetyAcknowledged ||
+          medications.any((m) => m.controlledClassification == null)) {
+        throw const FormatException('Controlled order held: explicit classification, expiry and attestation required; unseen safety warnings cannot be acknowledged.');
+      }
+    } else if (controlledAttested || controlledExpiresAt != null) {
+      throw const FormatException('No controlled order to attest.');
+    }
     final items = <Map<String, dynamic>>[];
     final drugIds = <int>{};
     for (final medication in medications) {
@@ -220,7 +246,31 @@ class PatientPrescriptionMutationRemoteDataSource {
 
     final revision = reader.sessionNavigationGuard.revision;
     final before = await _session(revision, doctorOnly: true);
+    if (roleGapControlledStaged && medications.any((m) => m.controlledClassification != null)) {
+      if (medications.any((m) => m.controlledClassification == null)) {
+        throw const FormatException('Medication classification unavailable.');
+      }
+      for (final medication in medications) {
+        await _verify(before, revision, doctorOnly: true);
+        final catalogue = await reader.apiClient.getJson(
+          'api/v1/prescriptions/selection/drugs?exact_id=${medication.drugId}&page=1&per_page=25',
+          bearerToken: before.accessToken,
+        );
+        await _verify(before, revision, doctorOnly: true);
+        if (controlledCatalogueClassification(catalogue, before.clinicContextId!, medication.drugId) != medication.controlledClassification) {
+          throw const PrescriptionMutationEvidenceChanged();
+        }
+      }
+      if (hasControlled && !controlledExpiresAt!.isAfter(DateTime.now())) {
+        throw const PrescriptionMutationEvidenceChanged();
+      }
+    }
+    if (_writeAttempted) {
+      throw const PrescriptionMutationAlreadyAttempted();
+    }
     final body = <String, dynamic>{
+      if (hasControlled) 'controlled_attested': true,
+      if (hasControlled) 'expires_at': controlledExpiresAt!.toUtc().toIso8601String(),
       'patient_id': patientId,
       'consultation_id': ?consultationId,
       'items': items,
@@ -269,6 +319,9 @@ class PatientPrescriptionMutationRemoteDataSource {
           detail.structuredItems.length != medications.length) {
         throw const FormatException('Server readback disagrees with creation.');
       }
+      if (hasControlled && controlledExpiry(detail.prescription.expiresAt, DateTime.now()) != controlledExpiresAt!.toUtc()) {
+        throw const FormatException('Controlled expiry readback differs.');
+      }
       for (final medication in medications) {
         final matches = detail.prescription.items
             .where((item) => item.drugId == medication.drugId)
@@ -285,7 +338,11 @@ class PatientPrescriptionMutationRemoteDataSource {
                           item.routeCode == medication.routeCode &&
                           item.routeDisplay == medication.routeDisplay &&
                           item.priority == medication.orderPriority &&
-                          item.orderType == medication.orderType,
+                          item.orderType == medication.orderType &&
+                          (medication.controlledFields == null ||
+                              (item.doseValue == medication.controlledFields!.doseValue &&
+                               item.doseUnit == medication.controlledFields!.doseUnit &&
+                               item.frequencyCode == medication.controlledFields!.frequencyCode)),
                     )
                     .length !=
                 1) {

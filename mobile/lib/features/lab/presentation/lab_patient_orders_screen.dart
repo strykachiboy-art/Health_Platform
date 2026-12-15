@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:clinic_system_pro/core/networking/role_gap_lab_policy.dart';
+import 'package:clinic_system_pro/features/chat/data/clinic_chat_read_remote_data_source.dart';
+import 'role_gap_lab_workspace.dart';
 
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
@@ -37,6 +40,7 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
   String? _detailError;
   LabPatientOrder? _detail;
   bool _canRelease = false;
+  bool _canSpecimen = false;
 
   @override
   void initState() {
@@ -85,6 +89,7 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
     _detailLoading = false;
     _detailError = null;
     _canRelease = false;
+    _canSpecimen = false;
   }
 
   void _sessionChanged() {
@@ -190,6 +195,7 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
       _detailError = null;
       _detailLoading = true;
       _canRelease = false;
+      _canSpecimen = false;
     });
     try {
       final value = await source.fetchOrder(
@@ -210,11 +216,18 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
             actor != null && actor.clinicContextId == value.clinicId &&
             const {'doctor', 'lab_technician'}.contains(actor.role);
       }
+      var canSpecimen = false;
+      if (roleGapLabStaged && !value.administrativeOnly) {
+        final state = await source.loadSession();
+        final actor = state.session;
+        canSpecimen = state.disposition == AuthSessionDisposition.ready && actor != null && actor.clinicContextId == value.clinicId && actor.role.trim().toLowerCase() == 'lab_technician';
+      }
       if (!_current(generation, revision, patientId, source)) return;
       setState(() {
         _detailLoading = false;
         _detail = value;
         _canRelease = canRelease;
+        _canSpecimen = canSpecimen;
       });
     } catch (error) {
       if (!_current(generation, revision, patientId, source)) {
@@ -330,6 +343,13 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
               if (_detail != null) ...[
                 const Text('Refreshed server order detail'),
                 _order(_detail!, detail: true),
+                if (_canSpecimen && roleGapLabStaged)
+                  OutlinedButton(key: const ValueKey('lab-open-specimen-workspace'),onPressed: () {
+                    final order = _detail!;
+                    final source = widget.dataSource;
+                    final revision = source.sessionNavigationGuard.revision;
+                    unawaited(Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => RoleGapLabWorkspace(read: ClinicChatReadRemoteDataSource(apiClient: source.apiClient,loadSession: source.loadSession,sessionNavigationGuard: source.sessionNavigationGuard),order: order))).then((_) { if (mounted && identical(widget.dataSource, source) && widget.patientId == order.patientId && source.sessionNavigationGuard.revision == revision && source.sessionNavigationGuard.canAccessProtectedRoutes) { unawaited(_loadDetail(order.id)); } }));
+                  },child: const Text('Specimen identity and collection')),
                 if (_canRelease && widget.onOpenRelease != null)
                   OutlinedButton(
                     key: const ValueKey('lab-open-patient-release'),

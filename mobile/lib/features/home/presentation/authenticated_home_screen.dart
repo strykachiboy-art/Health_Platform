@@ -1,4 +1,9 @@
 import 'dart:async';
+import 'package:clinic_system_pro/core/networking/role_gap_reception_policy.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_lab_policy.dart';
+import 'package:clinic_system_pro/features/lab/presentation/role_gap_lab_workspace.dart';
+import 'package:clinic_system_pro/features/appointments/presentation/role_gap_reception_workspace.dart';
+import 'package:clinic_system_pro/features/chat/data/clinic_chat_read_remote_data_source.dart';
 
 import 'package:clinic_system_pro/core/session/rel01_role_policy.dart';
 import 'package:clinic_system_pro/features/chat/data/chat_f_scoped_client.dart';
@@ -720,6 +725,15 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
                 )
               : null,
           actions: [
+            if (roleGapLabStaged && !_loading && _tenantBound && (_clinicId ?? 0) > 0 && role != null && labGapRoles.contains(role.trim().toLowerCase()) && widget.dashboardDataSource != null && widget.sessionNavigationGuard?.canAccessProtectedRoutes == true)
+              IconButton(key: const ValueKey('role-gap-lab-critical-open'),tooltip: 'Critical-result communication',icon: const Icon(Icons.notifications_active_outlined),onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => RoleGapLabWorkspace(read: ClinicChatReadRemoteDataSource(apiClient: widget.dashboardDataSource!.apiClient,loadSession: widget.loadSession,sessionNavigationGuard: widget.sessionNavigationGuard!))))),
+            if (roleGapReceptionStaged && !_loading && _tenantBound && (_clinicId ?? 0) > 0 && role != null && (receptionRoles.contains(role.trim().toLowerCase()) || visitorRoles.contains(role.trim().toLowerCase())) && widget.dashboardDataSource != null && widget.sessionNavigationGuard?.canAccessProtectedRoutes == true)
+              IconButton(
+                key: const ValueKey('role-gap-reception-open'),
+                tooltip: 'Reception and visitor operations',
+                icon: const Icon(Icons.badge_outlined),
+                onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => RoleGapReceptionWorkspace(read: ClinicChatReadRemoteDataSource(apiClient: widget.dashboardDataSource!.apiClient, loadSession: widget.loadSession, sessionNavigationGuard: widget.sessionNavigationGuard!)))),
+              ),
             if (widget.unifiedSearchConfigured && !_loading &&
                 _tenantBound && (_clinicId ?? 0) > 0 && role != null &&
                 searchRoles.contains(role.trim().toLowerCase()) &&
