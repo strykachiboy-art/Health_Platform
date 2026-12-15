@@ -11,6 +11,9 @@ import 'role_gap_operations_policy.dart';
 import 'role_gap_clinical_policy.dart';
 import 'role_gap_reception_policy.dart';
 import 'role_gap_lab_policy.dart';
+import 'role_gap_procurement_policy.dart';
+import 'role_gap_finance_policy.dart';
+import 'role_gap_workforce_policy.dart';
 
 enum ApiCommunicationStatus {
   notChecked,
@@ -66,7 +69,10 @@ class ApiClient {
     final clinicalAllowed = roleGapClinicalStaged && clinicalTransport(uri, request.method, emptyBody: request.bodyBytes.isEmpty) && (request.method == 'GET' || (request.bodyBytes.length <= 32768 && request.headers['Content-Type']?.split(';').first == 'application/json'));
     final receptionAllowed = roleGapReceptionStaged && receptionTransport(uri, request.method, emptyBody: request.bodyBytes.isEmpty) && (request.method == 'GET' || (request.bodyBytes.length <= 32768 && request.headers['Content-Type']?.split(';').first == 'application/json'));
     final labAllowed = roleGapLabStaged && labGapTransport(uri, request.method, emptyBody: request.bodyBytes.isEmpty) && (request.method == 'GET' || (request.bodyBytes.length <= 32768 && request.headers['Content-Type']?.split(';').first == 'application/json'));
-    final allowedPath = labAllowed || receptionAllowed || clinicalAllowed || operationsAllowed || fleetRead || scopedPatch || policyRead || operationalAllowed || uri.path.startsWith('/api/v1/chat/') ||
+    final procurementAllowed = roleGapProcurementStaged && procurementTransport(uri, request.method, emptyBody: request.bodyBytes.isEmpty) && (request.method == 'GET' || (request.bodyBytes.length <= 32768 && request.headers['Content-Type']?.split(';').first == 'application/json'));
+    final financeAllowed = roleGapFinanceStaged && financeTransport(uri, request.method, emptyBody: request.bodyBytes.isEmpty) && (request.method == 'GET' || (request.bodyBytes.length <= 32768 && request.headers['Content-Type']?.split(';').first == 'application/json'));
+    final workforceAllowed = roleGapWorkforceStaged && workforceTransport(uri, request.method, emptyBody: request.bodyBytes.isEmpty) && (request.method == 'GET' || (request.bodyBytes.length <= 32768 && request.headers['Content-Type']?.split(';').first == 'application/json'));
+    final allowedPath = workforceAllowed || financeAllowed || procurementAllowed || labAllowed || receptionAllowed || clinicalAllowed || operationsAllowed || fleetRead || scopedPatch || policyRead || operationalAllowed || uri.path.startsWith('/api/v1/chat/') ||
         RegExp(r'^/api/v1/ambulance/trips/(?:call-duty-coverage|[1-9][0-9]*/(?:call-team|calls|requester-contact|verbal-order|verbal-orders/[1-9][0-9]*(?:/confirm)?|tracking(?:/(?:start|point|stop))?|map(?:/route|/tiles/(?:[5-9]|1[0-8])/[0-9]{1,6}/[0-9]{1,6}\.png)?))$').hasMatch(uri.path);
     if (!secure ||
         uri.origin != config.baseUri.origin ||

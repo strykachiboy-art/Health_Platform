@@ -13,6 +13,9 @@ import 'package:clinic_system_pro/core/networking/role_gap_operations_policy.dar
 import 'package:clinic_system_pro/core/networking/role_gap_clinical_policy.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_reception_policy.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_lab_policy.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_procurement_policy.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_finance_policy.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_workforce_policy.dart';
 
 import 'clinic_chat_read_remote_data_source.dart';
 import 'c8_chat_contract.dart';
@@ -162,7 +165,19 @@ class ChatFScopedClient {
     if (labGap != null && (!roleGapLabStaged || fleetUri.hasScheme || fleetUri.hasAuthority || path.startsWith('/') || patch || put || grant != null || bytes != null || !labGapTransport(fleetUri, body == null ? 'GET' : 'POST', emptyBody: body == null) || (body != null && utf8.encode(jsonEncode(body)).length > 32768))) {
       throw const FormatException('Invalid staged laboratory operation');
     }
-    if (!(labGap != null || reception != null || clinical != null || operationKind != null || fleetRead || chatPolicy || operational || map || gps || path.startsWith('api/v1/chat/') ||
+    final procurement = procurementKind(fleetUri);
+    if (procurement != null && (!roleGapProcurementStaged || fleetUri.hasScheme || fleetUri.hasAuthority || path.startsWith('/') || patch || put || grant != null || bytes != null || !procurementTransport(fleetUri, body == null ? 'GET' : 'POST', emptyBody: body == null) || (body != null && utf8.encode(jsonEncode(body)).length > 32768))) {
+      throw const FormatException('Invalid staged procurement operation');
+    }
+    final finance = financeKind(fleetUri);
+    if (finance != null && (!roleGapFinanceStaged || fleetUri.hasScheme || fleetUri.hasAuthority || path.startsWith('/') || patch || put || grant != null || bytes != null || !financeTransport(fleetUri, body == null ? 'GET' : 'POST', emptyBody: body == null) || (body != null && utf8.encode(jsonEncode(body)).length > 32768))) {
+      throw const FormatException('Invalid staged finance operation');
+    }
+    final workforce = workforceKind(fleetUri);
+    if (workforce != null && (!roleGapWorkforceStaged || fleetUri.hasScheme || fleetUri.hasAuthority || path.startsWith('/') || patch || put || grant != null || bytes != null || !workforceTransport(fleetUri, body == null ? 'GET' : 'POST', emptyBody: body == null) || (body != null && utf8.encode(jsonEncode(body)).length > 32768))) {
+      throw const FormatException('Invalid staged workforce operation');
+    }
+    if (!(workforce != null || finance != null || procurement != null || labGap != null || reception != null || clinical != null || operationKind != null || fleetRead || chatPolicy || operational || map || gps || path.startsWith('api/v1/chat/') ||
             RegExp(r'^api/v1/ambulance/trips/(?:call-duty-coverage|[1-9][0-9]*/(?:call-team|calls|requester-contact|verbal-order|verbal-orders/[1-9][0-9]*(?:/confirm)?))$').hasMatch(path)) ||
         (path.startsWith('api/v1/ambulance/') && (bytes != null || grant != null)) ||
         (body != null && bytes != null) ||
@@ -173,6 +188,15 @@ class ChatFScopedClient {
       throw const FormatException('Invalid protected operation');
     }
     final a = await check();
+    if (finance != null && !financeRole(finance, a.role.trim().toLowerCase(), body != null, body?['action'])) {
+      throw const ChatFRejected(403);
+    }
+    if (workforce != null && !workforceRole(workforce, a.role.trim().toLowerCase(), body != null, body?['action'])) {
+      throw const ChatFRejected(403);
+    }
+    if (procurement != null && !procurementRole(procurement, a.role.trim().toLowerCase(), body != null, body?['action'])) {
+      throw const ChatFRejected(403);
+    }
     if (labGap != null && !labGapRole(labGap, a.role.trim().toLowerCase(), body != null, body?['action'])) {
       throw const ChatFRejected(403);
     }

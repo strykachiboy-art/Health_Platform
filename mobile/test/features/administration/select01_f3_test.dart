@@ -361,7 +361,9 @@ void main() {
     () {
       final payments = OperationalSelection.payments(12);
       expect(payments.parents, {'invoice_id': 12});
-      expect(payments.allows('accountant'), false);
+      expect(payments.allows('accountant'), true);
+      expect(payments.allows('admin'), false);
+      expect(payments.allows('doctor'), false);
       final maintenance = OperationalSelection.maintenance(
         8,
         status: 'scheduled',
@@ -444,7 +446,7 @@ void main() {
     addTearDown(client.close);
     final picker = SpecializedPicker(
       api: api(client),
-      load: () async => ready('accountant'),
+      load: () async => ready('admin'),
       guard: guard,
     );
     SpecializedOption? selected;
@@ -545,6 +547,8 @@ void main() {
     final queries = <String>[];
     final client = MockClient((r) async {
       expect(r.method, 'GET');
+      expect(r.url.path, '/api/v1/billing/invoices/outstanding');
+      expect(r.url.queryParameters['per_page'], '20');
       final n = r.url.queryParameters['page']!;
       queries.add(n);
       final number = int.parse(n);
@@ -566,7 +570,7 @@ void main() {
     addTearDown(client.close);
     final source = BillingOutstandingRemoteDataSource(
       apiClient: api(client),
-      loadSession: () async => ready('admin'),
+      loadSession: () async => ready('accountant'),
       sessionNavigationGuard: guard,
     );
     SpecializedOption? selected;

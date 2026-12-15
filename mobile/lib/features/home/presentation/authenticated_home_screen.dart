@@ -1,6 +1,12 @@
 import 'dart:async';
 import 'package:clinic_system_pro/core/networking/role_gap_reception_policy.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_lab_policy.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_procurement_policy.dart';
+import 'package:clinic_system_pro/features/inventory/presentation/role_gap_procurement_workspace.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_finance_policy.dart';
+import 'package:clinic_system_pro/features/billing/presentation/role_gap_finance_workspace.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_workforce_policy.dart';
+import 'package:clinic_system_pro/features/staff/presentation/role_gap_workforce_workspace.dart';
 import 'package:clinic_system_pro/features/lab/presentation/role_gap_lab_workspace.dart';
 import 'package:clinic_system_pro/features/appointments/presentation/role_gap_reception_workspace.dart';
 import 'package:clinic_system_pro/features/chat/data/clinic_chat_read_remote_data_source.dart';
@@ -725,6 +731,12 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
                 )
               : null,
           actions: [
+            if (roleGapWorkforceStaged && !_loading && _tenantBound && (_clinicId ?? 0) > 0 && role != null && workforceRoles.contains(role.trim().toLowerCase()) && widget.dashboardDataSource != null && widget.sessionNavigationGuard?.canAccessProtectedRoutes == true)
+              IconButton(key: const ValueKey('role-gap-workforce-open'),tooltip: 'Workforce and payroll',icon: const Icon(Icons.badge_outlined),onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => RoleGapWorkforceWorkspace(read: ClinicChatReadRemoteDataSource(apiClient: widget.dashboardDataSource!.apiClient,loadSession: widget.loadSession,sessionNavigationGuard: widget.sessionNavigationGuard!))))),
+            if (roleGapFinanceStaged && !_loading && _tenantBound && (_clinicId ?? 0) > 0 && role != null && role.trim().toLowerCase() == 'accountant' && widget.dashboardDataSource != null && widget.sessionNavigationGuard?.canAccessProtectedRoutes == true)
+              IconButton(key: const ValueKey('role-gap-finance-open'),tooltip: 'Finance reconciliation',icon: const Icon(Icons.account_balance_wallet_outlined),onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => RoleGapFinanceWorkspace(read: ClinicChatReadRemoteDataSource(apiClient: widget.dashboardDataSource!.apiClient,loadSession: widget.loadSession,sessionNavigationGuard: widget.sessionNavigationGuard!))))),
+            if (roleGapProcurementStaged && !_loading && _tenantBound && (_clinicId ?? 0) > 0 && role != null && procurementRoles.contains(role.trim().toLowerCase()) && widget.dashboardDataSource != null && widget.sessionNavigationGuard?.canAccessProtectedRoutes == true)
+              IconButton(key: const ValueKey('role-gap-procurement-open'),tooltip: 'Procurement and stock controls',icon: const Icon(Icons.inventory_2_outlined),onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => RoleGapProcurementWorkspace(read: ClinicChatReadRemoteDataSource(apiClient: widget.dashboardDataSource!.apiClient,loadSession: widget.loadSession,sessionNavigationGuard: widget.sessionNavigationGuard!))))),
             if (roleGapLabStaged && !_loading && _tenantBound && (_clinicId ?? 0) > 0 && role != null && labGapRoles.contains(role.trim().toLowerCase()) && widget.dashboardDataSource != null && widget.sessionNavigationGuard?.canAccessProtectedRoutes == true)
               IconButton(key: const ValueKey('role-gap-lab-critical-open'),tooltip: 'Critical-result communication',icon: const Icon(Icons.notifications_active_outlined),onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => RoleGapLabWorkspace(read: ClinicChatReadRemoteDataSource(apiClient: widget.dashboardDataSource!.apiClient,loadSession: widget.loadSession,sessionNavigationGuard: widget.sessionNavigationGuard!))))),
             if (roleGapReceptionStaged && !_loading && _tenantBound && (_clinicId ?? 0) > 0 && role != null && (receptionRoles.contains(role.trim().toLowerCase()) || visitorRoles.contains(role.trim().toLowerCase())) && widget.dashboardDataSource != null && widget.sessionNavigationGuard?.canAccessProtectedRoutes == true)
