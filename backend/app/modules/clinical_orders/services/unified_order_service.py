@@ -608,12 +608,23 @@ def _collect_model_orders(
     patient_id: int,
     clinic_id: int,
 ) -> list[ClinicalOrderSummarySchema]:
-    rows = db.session.execute(
-        select(model).where(
-            model.clinic_id == clinic_id,
-            model.patient_id == patient_id,
-        )
-    ).scalars().all()
+    stmt = select(model).where(
+        model.clinic_id == clinic_id,
+        model.patient_id == patient_id,
+    )
+    if model is ImagingOrder:
+        from flask import current_app,has_app_context
+        from sqlalchemy import and_,or_
+        from app.modules.consultation.models.consultation_model import Consultation
+        from app.modules.radiology.services import role_gap_radiology_integrated as b2
+        if has_app_context() and current_app.testing and current_app.config.get(b2.FLAG) is True:
+            outpatient=and_(model.admission_id.is_(None),b2.managed_order(model.id),select(Consultation.id).where(
+                Consultation.id==model.consultation_id,Consultation.clinic_id==clinic_id,
+                Consultation.patient_id==patient_id,Consultation.staff_id==model.ordered_by_staff_id).exists())
+            stmt=stmt.where(or_(model.admission_id.is_not(None),outpatient))
+        else:
+            stmt=stmt.where(model.admission_id.is_not(None))
+    rows = db.session.execute(stmt).scalars().all()
 
     return [
         ClinicalOrderSummarySchema.model_validate(

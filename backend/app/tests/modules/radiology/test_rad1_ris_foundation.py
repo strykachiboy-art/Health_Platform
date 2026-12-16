@@ -70,10 +70,45 @@ def test_app_registers_only_inert_rad1_routes(app):
     assert ('/api/v1/radiology/me/staged-reports/<int:exam_id>', 'GET') in api
     assert ('/api/v1/radiology/me/staged-reports/<int:exam_id>/pdf', 'GET') in api
     assert ('/api/v1/radiology/selection/patients/<int:patient_id>/exams', 'GET') in api
-    assert len(api) == 26, api
+    assert ('/api/v1/radiology/planning/patients/<int:patient_id>/inpatient-orders', 'GET') in api
+    assert ('/api/v1/radiology/planning/patients/<int:patient_id>/referral-encounters', 'GET') in api
+    assert ('/api/v1/radiology/planning/stations', 'GET') in api
+    assert ('/api/v1/radiology/planning/exams/<int:exam_id>/schedule', 'POST') in api
+    assert ('/api/v1/radiology/planning/worklist', 'GET') in api
+    assert ('/api/v1/radiology/planning/exams/<int:exam_id>/interpretation-preview', 'GET') in api
+    assert ('/api/v1/radiology/planning/exams/<int:exam_id>/interpretation-grants', 'POST') in api
+    assert ('/api/v1/radiology/planning/exams/<int:exam_id>/interpretation-grants/revoke', 'POST') in api
+    assert ('/api/v1/radiology/planning/assigned-worklist', 'GET') in api
+    assert ('/api/v1/radiology/planning/consultations/<int:consultation_id>/outpatient-orders', 'GET') in api
+    assert ('/api/v1/radiology/planning/consultations/<int:consultation_id>/outpatient-orders', 'POST') in api
+    assert ('/api/v1/radiology/planning/consultations/<int:consultation_id>/outpatient-orders/<int:order_id>/cancel', 'POST') in api
+    assert ('/api/v1/radiology/planning/consultations/<int:consultation_id>/outpatient-orders/<int:order_id>/exam', 'GET') in api
+    assert ('/api/v1/radiology/planning/consultations/<int:consultation_id>/outpatient-orders/<int:order_id>/exam', 'POST') in api
+    assert ('/api/v1/radiology/planning/consultations/<int:consultation_id>/outpatient-orders/<int:order_id>/exam/schedule', 'POST') in api
+    assert ('/api/v1/radiology/planning/consultations/<int:consultation_id>/outpatient-orders/<int:order_id>/exam/cancel', 'POST') in api
+    assert ('/api/v1/radiology/planning/outpatient-worklist', 'GET') in api
+    assert ('/api/v1/radiology/integration/exams/<int:exam_id>/action', 'POST') in api
+    assert ('/api/v1/radiology/integration/worklist', 'GET') in api
+    assert ('/api/v1/radiology/integration/patients/<int:patient_id>/records', 'GET') in api
+    assert ('/api/v1/radiology/integration/exams/<int:exam_id>/studies/<int:publication_id>/viewer/<path:target>', 'GET') in api
+    assert ('/api/v1/radiology/integration/exams/<int:exam_id>/studies/<int:publication_id>/instance', 'GET') in api
+    assert ('/api/v1/radiology/integration/me/copies', 'GET') in api
+    assert ('/api/v1/radiology/integration/me/copies/<int:exam_id>', 'GET') in api
+    assert ('/api/v1/radiology/integration/me/copies/<int:exam_id>/pdf', 'GET') in api
+    assert ('/api/v1/radiology/integration/review/exams', 'GET') in api
+    assert ('/api/v1/radiology/integration/exams/<int:exam_id>/authority-options', 'GET') in api
+    assert ('/api/v1/radiology/integration/exams/<int:exam_id>/operation-state', 'GET') in api
+    assert ('/api/v1/radiology/integration/exams/<int:exam_id>/report-state', 'GET') in api
+    assert ('/api/v1/radiology/integration/exams/<int:exam_id>/result-review', 'GET') in api
+    for method in ('GET','POST'):
+        assert ('/api/v1/radiology/integration/meetings/<int:session_id>/references', method) in api
+    assert len(api) == 58, api
+    # The exact read-only assigned-worklist path contains the substring 'sign'.
+    # Retain every prohibited token for every other route and HTTP method.
+    non_exempt = api - {('/api/v1/radiology/planning/assigned-worklist', 'GET')}
     assert not any(any(x in route.lower() for x in (
         'final', 'sign', 'archive', 'dicom', 'ingest', 'critical', 'execute', 'release'
-    )) for route, _ in api)
+    )) for route, _ in non_exempt)
 
 
 def test_missing_auth_patient_or_nurse_cannot_establish(client, setup_ris, auth_headers_for):

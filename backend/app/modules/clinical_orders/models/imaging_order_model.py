@@ -18,6 +18,8 @@ class ImagingOrder(db.Model):
     __tablename__ = "imaging_orders"
 
     __table_args__ = (
+        db.CheckConstraint("admission_id IS NOT NULL OR consultation_id IS NOT NULL",
+                           name="ck_imaging_orders_encounter_required"),
         db.CheckConstraint(
             "modality IN ("
             "'xray', 'ct', 'mri', 'ultrasound', "
@@ -101,7 +103,7 @@ class ImagingOrder(db.Model):
     admission_id = db.Column(
         db.Integer,
         db.ForeignKey("admissions.id"),
-        nullable=False,
+        nullable=True,
         index=True,
     )
 

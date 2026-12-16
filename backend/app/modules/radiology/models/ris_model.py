@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from app.extensions import db
+from sqlalchemy.ext.hybrid import hybrid_property
+from sqlalchemy import func
 
 
 def _utcnow():
@@ -227,11 +229,27 @@ class RadiologyStagedReport(db.Model):
     __tablename__ = 'radiology_staged_reports'
     __table_args__ = (
         db.UniqueConstraint('publication_id', name='uq_radc_report_publication'),
+        db.UniqueConstraint('sc_publication_id', name='uq_rad01_sc_report_publication'),
+        db.CheckConstraint('(publication_id IS NOT NULL AND sc_publication_id IS NULL) OR (publication_id IS NULL AND sc_publication_id IS NOT NULL)', name='ck_rad01_report_source'),
         db.CheckConstraint('draft_revision >= 1', name='ck_radc_report_revision'),
         db.CheckConstraint('length(snapshot_sha256) = 64', name='ck_radc_report_digest'),
     )
     report_id = db.Column(db.Integer, db.ForeignKey('radiology_reports.id'), primary_key=True)
-    publication_id = db.Column(db.Integer, db.ForeignKey('radiology_staged_ct_studies.publication_id'), nullable=False)
+    ct_publication_id = db.Column('publication_id', db.Integer, db.ForeignKey('radiology_staged_ct_studies.publication_id'), nullable=True)
+    sc_publication_id = db.Column(db.Integer, db.ForeignKey('radiology_staged_acquisitions.publication_id', name='fk_rad01_report_sc_source'), nullable=True)
+
+    @hybrid_property
+    def publication_id(self):
+        return self.ct_publication_id if self.ct_publication_id is not None else self.sc_publication_id
+
+    @publication_id.setter
+    def publication_id(self, value):
+        # Existing CT constructors retain their original meaning.
+        self.ct_publication_id = value
+
+    @publication_id.expression
+    def publication_id(cls):
+        return func.coalesce(cls.ct_publication_id, cls.sc_publication_id)
     draft_revision = db.Column(db.Integer, nullable=False)
     snapshot = db.Column(db.JSON, nullable=False)
     snapshot_sha256 = db.Column(db.String(64), nullable=False)
@@ -259,3 +277,69 @@ class RadiologyStagedReportRelease(db.Model):
     released_at = db.Column(db.DateTime, nullable=False, default=_utcnow)
     withdrawn_at = db.Column(db.DateTime, nullable=True)
     withdrawn_by_staff_id = db.Column(db.Integer, db.ForeignKey('staff.id'), nullable=True)
+
+
+# RAD01 B2: independent, synthetic-only integration ledger. The marker is
+# durable and is checked by legacy paths even with all feature flags disabled.
+class RadiologyIntegratedExam(db.Model):
+    __tablename__ = 'radiology_integrated_exams'
+    exam_id = db.Column(db.Integer, db.ForeignKey('radiology_exams.id'), primary_key=True)
+    clinic_id = db.Column(db.Integer, db.ForeignKey('clinics.id'), nullable=False)
+    enrolled_by_staff_id = db.Column(db.Integer, db.ForeignKey('staff.id'), nullable=False)
+    enrolled_at = db.Column(db.DateTime, nullable=False, default=_utcnow)
+
+
+class RadiologyIntegratedGrant(db.Model):
+    __tablename__ = 'radiology_integrated_grants'
+    __table_args__ = (
+        db.CheckConstraint("capability IN ('acquire','interpret')", name='ck_rad01b2_grant_cap'),
+        db.CheckConstraint('approved_by_staff_id != staff_id', name='ck_rad01b2_independent'),
+        db.CheckConstraint('expires_at > approved_at', name='ck_rad01b2_expiry'),
+        db.CheckConstraint('revoked_at IS NULL OR revoked_at >= approved_at', name='ck_rad01b2_revoke'),
+    )
+    exam_id = db.Column(db.Integer, db.ForeignKey('radiology_integrated_exams.exam_id'), primary_key=True)
+    staff_id = db.Column(db.Integer, db.ForeignKey('staff.id'), primary_key=True)
+    capability = db.Column(db.String(16), nullable=False)
+    modality = db.Column(db.String(32), nullable=False)
+    clinic_id = db.Column(db.Integer, db.ForeignKey('clinics.id'), nullable=False)
+    credential_reference = db.Column(db.String(128), nullable=False)
+    approved_by_staff_id = db.Column(db.Integer, db.ForeignKey('staff.id'), nullable=False)
+    approved_at = db.Column(db.DateTime, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    revoked_at = db.Column(db.DateTime, nullable=True)
+
+
+class RadiologyIntegratedReceipt(db.Model):
+    __tablename__ = 'radiology_integrated_receipts'
+    __table_args__ = (db.CheckConstraint('length(payload_sha256) = 64', name='ck_rad01b2_receipt_digest'),)
+    publication_id = db.Column(db.Integer, db.ForeignKey('radiology_worklist_publications.id'), primary_key=True)
+    exam_id = db.Column(db.Integer, db.ForeignKey('radiology_integrated_exams.exam_id'), nullable=False)
+    actor_staff_id = db.Column(db.Integer, db.ForeignKey('staff.id'), nullable=False)
+    payload_sha256 = db.Column(db.String(64), nullable=False)
+    station_code = db.Column(db.String(64), nullable=False)
+    evidence_reference = db.Column(db.String(128), nullable=False)
+    recorded_at = db.Column(db.DateTime, nullable=False, default=_utcnow)
+
+
+class RadiologyIntegratedReview(db.Model):
+    __tablename__ = 'radiology_integrated_reviews'
+    __table_args__ = (
+        db.CheckConstraint('version >= 1 AND length(content_sha256) = 64', name='ck_rad01b2_review_digest'),
+        db.CheckConstraint('(acknowledged_at IS NULL) = (acknowledged_by_staff_id IS NULL)', name='ck_rad01b2_ack_pair'),
+        db.CheckConstraint('(escalated_at IS NULL) = (escalated_to_staff_id IS NULL)', name='ck_rad01b2_escalation_pair'),
+        db.CheckConstraint('(chart_at IS NULL) = (chart_by_staff_id IS NULL)', name='ck_rad01b2_chart_pair'),
+        db.CheckConstraint('chart_withdrawn_at IS NULL OR chart_at IS NOT NULL', name='ck_rad01b2_chart_withdraw'),
+    )
+    report_id = db.Column(db.Integer, db.ForeignKey('radiology_reports.id'), primary_key=True)
+    version = db.Column(db.Integer, primary_key=True)
+    content_sha256 = db.Column(db.String(64), nullable=False)
+    is_critical = db.Column(db.Boolean, nullable=False)
+    reviewed_by_staff_id = db.Column(db.Integer, db.ForeignKey('staff.id'), nullable=False)
+    reviewed_at = db.Column(db.DateTime, nullable=False, default=_utcnow)
+    acknowledged_by_staff_id = db.Column(db.Integer, db.ForeignKey('staff.id'), nullable=True)
+    acknowledged_at = db.Column(db.DateTime, nullable=True)
+    escalated_to_staff_id = db.Column(db.Integer, db.ForeignKey('staff.id'), nullable=True)
+    escalated_at = db.Column(db.DateTime, nullable=True)
+    chart_by_staff_id = db.Column(db.Integer, db.ForeignKey('staff.id'), nullable=True)
+    chart_at = db.Column(db.DateTime, nullable=True)
+    chart_withdrawn_at = db.Column(db.DateTime, nullable=True)

@@ -61,7 +61,14 @@ def page_statement(tables, *, clinic_id, filters, kinds, after):
         if kind == 'prescription':
             where.append(staff_lineage(row.c.prescribed_by_id, row))
         if kind in ADMISSION_ORDERS | {'nursing_task', 'medication_administration'}:
-            where.append(admission_lineage(row))
+            lineage=admission_lineage(row)
+            from flask import current_app,has_app_context
+            if kind=='imaging_order' and has_app_context() and current_app.testing and current_app.config.get('RAD01_B2_INTEGRATED_STAGED_ENABLED') is True:
+                from app.modules.radiology.services import role_gap_radiology_integrated as b2
+                lineage=or_(lineage,and_(row.c.admission_id.is_(None),b2.managed_order(row.c.id),
+                    select(c.c.id).where(c.c.id==row.c.consultation_id,c.c.clinic_id==clinic_id,
+                    c.c.patient_id==p.c.id,c.c.staff_id==row.c.ordered_by_staff_id).correlate(row,p).exists()))
+            where.append(lineage)
         if kind == 'nursing_task':
             where.append(select(plan.c.id).where(plan.c.id == row.c.care_plan_id,
                 plan.c.clinic_id == clinic_id, plan.c.patient_id == p.c.id,
@@ -79,12 +86,13 @@ def page_statement(tables, *, clinic_id, filters, kinds, after):
         if after is not None and rank == after[0]:
             where.append(row.c.id < after[1])
         admission = row.c.admission_id if 'admission_id' in row.c else cast(literal(None), Integer())
+        encounter = row.c.consultation_id if kind=='imaging_order' else cast(literal(None),Integer())
         # Limit each branch BEFORE UNION, bounding materialized result rows.
         # No claim that all substring searches avoid a clinic-local scan.
         branch = select(cast(literal(rank), Integer()).label('rank'),
             cast(literal(kind), String()).label('resource_type'), row.c.id.label('record_id'),
             p.c.id.label('patient_id'), p.c.first_name, p.c.last_name, p.c.patient_number,
-            status.label('status'), admission.label('admission_id')).select_from(source).where(and_(*where))
+            status.label('status'), admission.label('admission_id'), encounter.label('imaging_consultation_id')).select_from(source).where(and_(*where))
         bounded = branch.order_by(row.c.id.desc()).limit(filters.limit + 1).subquery()
         branches.append(select(bounded))
     if not branches:

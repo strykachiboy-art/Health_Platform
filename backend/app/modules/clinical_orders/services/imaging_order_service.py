@@ -334,6 +334,11 @@ def _get_order(
             f"Imaging order {imaging_order_id} not found"
         )
 
+    from app.modules.radiology.services import role_gap_radiology_integrated as b2
+    if db.session.execute(select(ImagingOrder.id).where(ImagingOrder.id==order.id,b2.managed_order(order.id))).first():
+        raise NotFoundError("Integrated examination requires its controlled workflow")
+    if order.admission_id is None:
+        raise NotFoundError("Outpatient request unavailable through inpatient workflow")
     admission = _get_admission(
         order.admission_id,
         clinic_id,

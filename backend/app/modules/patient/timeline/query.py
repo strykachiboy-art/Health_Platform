@@ -113,8 +113,14 @@ def event_selects(tables, *, clinic_id, patient_id, organization_id, staff_id, r
     io = t['imaging_orders']; po = t['procedure_orders']; no = t['nursing_orders']
     def order_scope(table):
         return and_(scoped(table), admission_lineage(table.c.admission_id), consultation_lineage(table.c.consultation_id))
-    add('imaging', 'imaging_order_created', 'recorded', 'imaging_order', io, io.c.ordered_at, order_scope(io), actor=io.c.ordered_by_staff_id)
-    add('imaging', 'imaging_current_slot', 'scheduled', 'imaging_order', io, io.c.scheduled_at, and_(order_scope(io), io.c.status != 'cancelled'), actor=io.c.ordered_by_staff_id)
+    imaging_scope=order_scope(io)
+    from flask import current_app,has_app_context
+    if has_app_context() and current_app.testing and current_app.config.get('RAD01_B2_INTEGRATED_STAGED_ENABLED') is True:
+        from app.modules.radiology.services import role_gap_radiology_integrated as b2
+        imaging_scope=or_(imaging_scope,and_(scoped(io),io.c.admission_id.is_(None),b2.managed_order(io.c.id),
+            select(C.c.id).where(C.c.id==io.c.consultation_id,scoped(C),C.c.staff_id==io.c.ordered_by_staff_id).exists()))
+    add('imaging', 'imaging_order_created', 'recorded', 'imaging_order', io, io.c.ordered_at, imaging_scope, actor=io.c.ordered_by_staff_id)
+    add('imaging', 'imaging_current_slot', 'scheduled', 'imaging_order', io, io.c.scheduled_at, and_(imaging_scope, io.c.status != 'cancelled'), actor=io.c.ordered_by_staff_id)
     add('imaging', 'imaging_order_completed', 'completed', 'imaging_order', io, io.c.completed_at, and_(order_scope(io), io.c.status == 'completed'), actor=io.c.completed_by_staff_id)
     # No clinical diagnostic report event from synthetic RAD-C freeze/release.
 

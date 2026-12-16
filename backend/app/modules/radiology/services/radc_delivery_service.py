@@ -29,8 +29,13 @@ def _archive():
     return StagedOrthanc(**config)
 
 
-def _context(exam_id, clinic_id, actor_staff_id, publication_id, archive):
-    exam, order, actor = local._context(exam_id, clinic_id, actor_staff_id, lock=True)
+def _context(exam_id, clinic_id, actor_staff_id, publication_id, archive, integrated=False, active=True):
+    if integrated:
+        local._enabled()
+        from app.modules.radiology.services import role_gap_radiology_integrated as b2
+        exam,order,actor=b2.context(exam_id,clinic_id,actor_staff_id,lock=True,active=active)
+    else:
+        exam, order, actor = local._context(exam_id, clinic_id, actor_staff_id, lock=True)
     if type(publication_id) is not int or publication_id <= 0:
         raise NotFoundError('Worklist unavailable')
     pub = db.session.execute(select(RadiologyWorklistPublication).where(
@@ -102,7 +107,7 @@ def _audit(actor, exam, pub, state):
 def status(**args):
     try:
         archive = _archive()
-        exam, order, _, pub, row = _context(**args, archive=archive)
+        exam, order, _, pub, row = _context(**args, archive=archive, active=False)
         return _receipt(exam, order, pub, row)
     finally:
         db.session.rollback()
@@ -158,7 +163,7 @@ def reconcile(**args):
     """Read only at Orthanc; absence never authorizes a second create."""
     try:
         archive = _archive()
-        exam, order, actor, pub, row = _context(**args, archive=archive)
+        exam, order, actor, pub, row = _context(**args, archive=archive, active=False)
         if row is None:
             raise ConflictError('No recorded attempt to reconcile')
         if row.state == 'dispatch_pending':
@@ -198,7 +203,7 @@ def reconcile(**args):
 def withdraw(**args):
     try:
         archive = _archive()
-        exam, order, actor, pub, row = _context(**args, archive=archive)
+        exam, order, actor, pub, row = _context(**args, archive=archive, active=False)
         if row is None or row.state != 'acknowledged':
             raise ConflictError('Withdrawal unavailable; reconcile')
         _confirm(archive.get(row.external_id), row.external_id, _tags(pub))
@@ -209,7 +214,7 @@ def withdraw(**args):
         db.session.rollback()
         raise
     try:
-        exam, order, actor, pub, row = _context(**args, archive=archive)
+        exam, order, actor, pub, row = _context(**args, archive=archive, active=False)
         if row.state != 'withdraw_pending':
             raise ConflictError('Withdrawal state changed; reconcile')
         _confirm(archive.get(row.external_id), row.external_id, _tags(pub))

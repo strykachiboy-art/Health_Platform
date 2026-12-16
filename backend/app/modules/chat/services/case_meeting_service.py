@@ -103,8 +103,14 @@ def check_reference(actor,kind,resource_id):
         from app.modules.radiology.services.ris_service import get_exam
         from app.modules.clinical_orders.services.imaging_order_service import get_imaging_order
         try:
-            result=get_exam(exam_id=resource_id,clinic_id=actor.clinic_id,actor_staff_id=user.staff.id)
-            order=get_imaging_order(result['imaging_order_id'],clinic_id=actor.clinic_id)
+            from app.modules.radiology.models.ris_model import RadiologyIntegratedExam
+            if db.session.get(RadiologyIntegratedExam,resource_id) is not None:
+                from app.modules.radiology.services import role_gap_radiology_integrated as b2
+                _,order,_=b2.context(resource_id,actor.clinic_id,user.staff.id,active=False)
+                if order.admission_id is None:raise NotFoundError('Admission meeting requires inpatient reference')
+            else:
+                result=get_exam(exam_id=resource_id,clinic_id=actor.clinic_id,actor_staff_id=user.staff.id)
+                order=get_imaging_order(result['imaging_order_id'],clinic_id=actor.clinic_id)
         except DomainError as exc:
             raise NotFoundError('Clinical reference unavailable') from exc
         if order.patient_id!=actor.patient_id or order.admission_id!=actor.admission_id:
@@ -127,7 +133,12 @@ def check_reference(actor,kind,resource_id):
         if rx.clinic_id!=actor.clinic_id or rx.patient_id!=actor.patient_id:raise NotFoundError('Clinical reference unavailable')
     if kind=='imaging_order':
         from app.modules.clinical_orders.services.imaging_order_service import get_imaging_order
-        try:order=get_imaging_order(resource_id,clinic_id=actor.clinic_id)
+        try:
+            from app.modules.radiology.services import role_gap_radiology_integrated as b2
+            if db.session.execute(db.select(ImagingOrder.id).where(ImagingOrder.id==resource_id,b2.managed_order(resource_id))).first():
+                b2.enabled();order=b2.lineage(row,actor.clinic_id,active=False)
+                if order.admission_id is None:raise NotFoundError('Admission meeting requires inpatient reference')
+            else:order=get_imaging_order(resource_id,clinic_id=actor.clinic_id)
         except DomainError as exc:raise NotFoundError('Clinical reference unavailable') from exc
         if order.admission_id!=actor.admission_id:raise NotFoundError('Clinical reference unavailable')
     return {'kind':kind,'resource_id':resource_id}

@@ -1116,4 +1116,8 @@ def list_unified_clinical_orders_route(
         .model_dump(mode="json")
     )
 
+    for item in payload['items']:
+        if item['order_type']=='imaging' and item['admission_id'] is None:
+            if not item.get('consultation_id'):raise ValidationError('Missing imaging consultation')
+            item['rad01_lineage']='managed_outpatient'
     return jsonify(payload), 200

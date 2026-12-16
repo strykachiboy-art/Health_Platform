@@ -128,6 +128,8 @@ def snapshot(*, kind: str, record_id: int, clinic_id: int,
             RadiologyExam.id==record_id,ImagingOrder.clinic_id==clinic_id)).scalar_one_or_none()
         if exam is None:raise PrintDenied('Print unavailable')
         order=_row(ImagingOrder,record_id=exam.imaging_order_id,clinic_id=clinic_id)
+        from app.modules.radiology.models.ris_model import RadiologyIntegratedExam
+        if db.session.get(RadiologyIntegratedExam,exam.id) is not None:raise PrintDenied('Integrated private note is not a printable draft')
         authorize(kind=kind,actor_clinic_id=clinic_id,record_clinic_id=order.clinic_id,
                   actor_role=actor_role,actor_staff_id=actor_staff_id,
                   owner_staff_id=order.ordered_by_staff_id)

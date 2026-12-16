@@ -173,17 +173,23 @@ def _bytes(archive,iid):
     finally: conn.close()
 
 
-def _context(exam_id,clinic_id,actor_staff_id,publication_id):
+def _context(exam_id,clinic_id,actor_staff_id,publication_id,integrated=False,purpose="interpret"):
     if current_app.config.get('RAD_C_ACQUISITION_STAGED_ENABLED') is not True:
         raise NotFoundError('Staged acquisition held')
     archive=delivery._archive()
-    actor=local.require_interpreting_authority(exam_id=exam_id,clinic_id=clinic_id,actor_staff_id=actor_staff_id)
-    exam,order,_=local._context(exam_id,clinic_id,actor_staff_id,lock=True,owner=False)
+    if integrated:
+        from app.modules.radiology.services import role_gap_radiology_integrated as b2
+        exam,order,actor=b2.context(exam_id,clinic_id,actor_staff_id,lock=True,purpose=purpose)
+    else:
+        actor=local.require_interpreting_authority(exam_id=exam_id,clinic_id=clinic_id,actor_staff_id=actor_staff_id)
+        exam,order,_=local._context(exam_id,clinic_id,actor_staff_id,lock=True,owner=False)
     # Reuse delivery integrity checks with the canonical ordering doctor, NOT a caller-supplied identity.
-    _,_,_,pub,row=delivery._context(exam_id,clinic_id,order.ordered_by_staff_id,publication_id,archive)
+    _,_,_,pub,row=delivery._context(exam_id,clinic_id,order.ordered_by_staff_id,publication_id,archive,integrated=integrated)
     if row is None or row.state!='acknowledged' or not delivery._current(exam,order,pub):
         raise ConflictError('Current acknowledged publication required')
     delivery._confirm(archive.get(row.external_id),row.external_id,delivery._tags(pub))
+    if integrated:
+        b2.check_device(exam,pub,actor_id=actor.id if purpose=="acquire" else None)
     return archive,exam,actor,pub
 
 
@@ -195,7 +201,9 @@ def _receipt(exam,row):
 
 @transactional
 def validate(**args):
-    archive,exam,actor,pub=_context(**args)
+    archive,exam,actor,pub=_context(**args,purpose="acquire" if args.get("integrated") else "interpret")
+    if args.get("integrated") and pub.payload.get("modality") not in ("DX","CR"):
+        raise ConflictError("Integrated SC exercise requires an X-ray station")
     existing=db.session.execute(select(RadiologyStudyAssociation).where(RadiologyStudyAssociation.study_instance_uid==pub.payload['study_instance_uid'])).scalar_one_or_none()
     if existing is not None: raise ConflictError('Existing association requires reconciliation')
     state='staged_validated'; iid=series=sop=filehash=pixelhash=None

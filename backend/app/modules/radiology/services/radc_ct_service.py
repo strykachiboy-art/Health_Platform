@@ -110,7 +110,7 @@ def _snapshot(archive,p,*,worker=False):
 
 @transactional
 def validate(**args):
-    archive,exam,actor,pub=_context(**args)
+    archive,exam,actor,pub=_context(**args,purpose="acquire" if args.get("integrated") else "interpret")
     existing=db.session.execute(select(RadiologyStudyAssociation).where(RadiologyStudyAssociation.study_instance_uid==pub.payload['study_instance_uid'])).scalar_one_or_none()
     if existing is not None: raise ConflictError('Existing association requires reconciliation')
     state='staged_validated';manifest=[];digest=None
@@ -198,7 +198,7 @@ def view(*,target,query,**args):
         if manifest!=row.manifest: raise InvalidStudy('CT archive content changed')
         if kind=='descriptor':
             data=json.dumps({'study_instance_uid':uid,'instance_count':len(manifest),
-                'dicomweb_root':f'/api/v1/radiology/exams/{exam.id}/staged-ct/{pub.id}/viewer',
+                'dicomweb_root':(f'/api/v1/radiology/integration/exams/{exam.id}/studies/{pub.id}/viewer' if args.get('integrated') else f'/api/v1/radiology/exams/{exam.id}/staged-ct/{pub.id}/viewer'),
                 'authorization':'bearer_per_request','browser_handoff_authorized':False,
                 'diagnostic_use_authorized':False},separators=(',',':')).encode('ascii'),'application/json'
         elif kind in ('instance','frame'):

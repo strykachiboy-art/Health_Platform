@@ -55,6 +55,10 @@ def search(user_id, claims, filters):
               'patient_number': r['patient_number'], 'status': r['status'],
               'admission_id': r['admission_id'], 'kind': 'patient' if r['resource_type'] == 'patient' else 'operational'}
              for r in rows[:filters.limit]]
+    for item,r in zip(items,rows):
+        if item['resource_type']=='imaging_order' and item['admission_id'] is None:
+            if not r['imaging_consultation_id']:raise SearchDenied('Consultation lineage unavailable')
+            item.update(rad01_lineage='managed_outpatient',consultation_id=r['imaging_consultation_id'])
     next_cursor = None
     if len(rows) > filters.limit:
         last = rows[filters.limit - 1]

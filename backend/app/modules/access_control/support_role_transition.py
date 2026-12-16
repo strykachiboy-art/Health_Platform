@@ -43,7 +43,17 @@ def support_session_allowed(user):
     if not has_request_context() or current_app.config.get('RBAC_SUPPORT_PROFILE_ENABLED') is not True:
         return False
     if not permitted_endpoint(request.method, request.endpoint):
-        return False
+        # RAD01 B2: narrow, test-only admission to three acquisition-facing
+        # endpoints. The existing profile flag, onboarding/conversion receipt,
+        # JWT revocation, tenant membership and per-exam grant checks remain.
+        if (not current_app.testing
+                or current_app.config.get('RAD01_B2_INTEGRATED_STAGED_ENABLED') is not True
+                or (request.method, request.endpoint) not in {
+                    ('POST', 'radiology.rad01_b2_action'),
+                    ('GET', 'radiology.rad01_b2_worklist'),
+                    ('GET', 'radiology.rad01_f2_operation_state'),
+                }):
+            return False
     if request.headers.get('X-Emergency-Access-ID') is not None:
         return False
     t = db.metadata.tables['support_role_conversions']

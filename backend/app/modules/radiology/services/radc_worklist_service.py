@@ -30,8 +30,11 @@ def _enabled():
         raise NotFoundError('Clinical radiology is held')
 
 
-def _context(exam_id, clinic_id, actor_staff_id, *, lock=False, owner=True):
+def _context(exam_id, clinic_id, actor_staff_id, *, lock=False, owner=True, integrated=False):
     _enabled()
+    if integrated:
+        from app.modules.radiology.services import role_gap_radiology_integrated as b2
+        return b2.context(exam_id,clinic_id,actor_staff_id,lock=lock,purpose="owner" if owner else "interpret")
     ensure_clinic_active(clinic_id)
     actor = ris._staff(actor_staff_id, clinic_id)
     if actor.user.clinic_id != clinic_id:
@@ -68,6 +71,9 @@ def require_interpreting_authority(*, exam_id, clinic_id, actor_staff_id):
         raise NotFoundError('Approved interpretation authority unavailable')
     if exam.status == 'cancelled' or order.status == 'cancelled':
         raise ConflictError('Cancelled examination')
+    if grant.credential_reference.startswith('SYNTHETIC_RAD01_'):
+        from app.modules.radiology.services import role_gap_radiology_credentials as credentials
+        credentials.verify_current(actor, order, grant)
     return actor
 
 
@@ -141,8 +147,8 @@ def _validate_digest(row):
         raise ConflictError('Worklist publication integrity requires reconciliation')
 
 
-def get_publication(*, exam_id, clinic_id, actor_staff_id):
-    exam, order, _ = _context(exam_id, clinic_id, actor_staff_id)
+def get_publication(*, exam_id, clinic_id, actor_staff_id, integrated=False):
+    exam, order, _ = _context(exam_id, clinic_id, actor_staff_id,integrated=integrated)
     row = _latest(exam)
     _validate_digest(row)
     identity = _identity(exam, order)
@@ -159,8 +165,8 @@ def get_publication(*, exam_id, clinic_id, actor_staff_id):
 
 
 @transactional
-def publish(*, exam_id, clinic_id, actor_staff_id, expected_version):
-    exam, order, actor = _context(exam_id, clinic_id, actor_staff_id, lock=True)
+def publish(*, exam_id, clinic_id, actor_staff_id, expected_version,integrated=False):
+    exam, order, actor = _context(exam_id, clinic_id, actor_staff_id, lock=True,integrated=integrated)
     if type(expected_version) is not int or expected_version != exam.version:
         raise ConflictError('Stale RIS examination version')
     step = _current_step(exam, order)
