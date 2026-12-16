@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/radiology/data/rad01_f1_source.dart' show rad01F3Staged;
 import 'dart:async';
 
 import 'package:clinic_system_pro/features/patients/data/patient_workspace_policy.dart';
@@ -734,6 +735,10 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
             widget.admissionDataSource != null &&
             !_patientSnapshotStale) ...[
           const SizedBox(height: 12),
+          if (rad01F3Staged && _normal && _role == 'doctor')
+            OutlinedButton.icon(icon:const Icon(Icons.history_rounded),
+              onPressed:() => context.push<void>('/rad01-f3/patient/${patient.id}'),
+              label:const Text('Imaging history and results')),
           PatientAdmissionHistoryCard(
             key: ValueKey('patient-admissions-for-${patient.id}'),
             problemSource: _normal && _view(PatientWorkspacePolicy.timeline)

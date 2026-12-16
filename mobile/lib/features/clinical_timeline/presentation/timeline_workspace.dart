@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/radiology/data/rad01_f1_source.dart' show rad01F3Staged;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -366,9 +367,11 @@ class _TimelineWorkspaceState extends State<TimelineWorkspace> {
     }
   }
 
-  Future<void> _openSource(TimelineEvent event) async {
+  Future<void> _openSource(TimelineEvent event, {bool imaging = false}) async {
     final callback = widget.onOpenSource;
-    final path = event.route(widget.session.patientId);
+    final path = imaging && rad01F3Staged && widget.session.role == 'doctor' && event.sourceKind == 'imaging_order'
+        ? '/rad01-f3/patient/${widget.session.patientId}/order/${event.sourceId}'
+        : event.route(widget.session.patientId);
     if (callback == null || path == null || !_active || _busy || _navigating) {
       return;
     }
@@ -442,6 +445,10 @@ class _TimelineWorkspaceState extends State<TimelineWorkspace> {
               const Text(
                 'Historical amendment event — current source may differ.',
               ),
+            if (rad01F3Staged && widget.session.role == 'doctor' && event.sourceKind == 'imaging_order' &&
+                widget.onOpenSource != null)
+              TextButton(onPressed:_busy || _navigating ? null : () => unawaited(_openSource(event, imaging:true)),
+                child:const Text('Review staged imaging')),
             if (_canOpenProblem(event))
               TextButton(
                 key: ValueKey('timeline-source-${event.eventId}'),

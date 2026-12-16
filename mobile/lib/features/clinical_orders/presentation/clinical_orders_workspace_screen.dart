@@ -1,3 +1,5 @@
+import 'package:go_router/go_router.dart';
+import 'package:clinic_system_pro/features/radiology/data/rad01_f1_source.dart' show rad01F3Staged;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -79,7 +81,9 @@ class _ClinicalOrdersWorkspaceScreenState
     super.dispose();
   }
 
+  bool _orderingDoctor = false;
   void _onSessionChanged() {
+    _orderingDoctor = false;
     _generation++;
     _patientInput.clear();
     _timeline = null;
@@ -117,7 +121,7 @@ class _ClinicalOrdersWorkspaceScreenState
       return;
     }
     try {
-      await widget.dataSource.authorizedSession();
+      final actor = await widget.dataSource.authorizedSession();
       if (!mounted ||
           generation != _generation ||
           guard.revision != revision ||
@@ -144,6 +148,7 @@ class _ClinicalOrdersWorkspaceScreenState
       }
       setState(() {
         _timeline = result;
+        _orderingDoctor = actor.role == 'doctor';
         _authorized = true;
         _loading = false;
       });
@@ -416,6 +421,11 @@ class _ClinicalOrdersWorkspaceScreenState
                             '${item.orderType} · ${item.status} · ${item.priority}',
                           ),
                         ),
+                        if (rad01F3Staged && _orderingDoctor && item.orderType == 'imaging' &&
+                            item.sourceEntityType == 'ImagingOrder')
+                          TextButton(onPressed:() => context.push<void>(
+                            '/rad01-f3/patient/${item.patientId}/order/${item.sourceEntityId}'),
+                            child:const Text('Review staged imaging')),
                         if (item.admissionId != null)
                           Text('Admission #${item.admissionId}'),
                         if (item.consultationId != null &&

@@ -135,6 +135,7 @@ class ClinicPrintAction extends StatefulWidget {
     required this.guard,
     required this.source,
     required this.recordId,
+    this.integratedVersion,
     this.enabled = true,
     this.device = const NativeClinicPrintDevice(),
     this.clientFactory,
@@ -144,6 +145,7 @@ class ClinicPrintAction extends StatefulWidget {
   final SessionNavigationGuard guard;
   final ClinicPrintSource source;
   final int recordId;
+  final int? integratedVersion;
   final bool enabled;
   final ClinicPrintDevice device;
   final http.Client Function()? clientFactory;
@@ -169,7 +171,8 @@ class _ClinicPrintActionState extends State<ClinicPrintAction> {
       oldWidget.guard.removeListener(_invalidate);
       widget.guard.addListener(_invalidate);
     }
-    if (oldWidget.recordId != widget.recordId ||
+    if (oldWidget.integratedVersion != widget.integratedVersion ||
+        oldWidget.recordId != widget.recordId ||
         oldWidget.source != widget.source ||
         !identical(oldWidget.guard, widget.guard) ||
         !identical(oldWidget.api, widget.api) ||
@@ -263,6 +266,7 @@ class _ClinicPrintActionState extends State<ClinicPrintAction> {
       final result = await service.printCurrent(
         source: source,
         id: id,
+        integratedVersion: widget.integratedVersion,
         active: active,
       );
       if (active()) {

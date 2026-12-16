@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/radiology/data/rad01_f1_source.dart' show rad01F3Staged;
 import 'package:clinic_system_pro/core/networking/api_client.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
@@ -150,6 +151,10 @@ class SearchHit {
         (isPatient && (patientId != recordId || admissionId != null))) {
       _bad();
     }
+    final outpatient = rad01F3Staged && resourceType == 'imaging_order' &&
+        j.containsKey('admission_id') && admissionId == null && j['rad01_lineage'] == 'managed_outpatient' &&
+        _id(j['consultation_id']) > 0;
+    if (j.containsKey('rad01_lineage') && !outpatient) { _bad(); }
     if (const {
           'imaging_order',
           'procedure_order',
@@ -159,7 +164,7 @@ class SearchHit {
           'nursing_task',
           'medication_administration',
         }.contains(resourceType) &&
-        admissionId == null) {
+        admissionId == null && !outpatient) {
       _bad();
     }
   }
@@ -183,6 +188,8 @@ class SearchHit {
       'appointment' => '/appointments/patient/$patientId',
       'lab_order' => '/patients/$patientId/lab-orders',
       'prescription' => '/patients/$patientId/prescriptions/$recordId',
+      'imaging_order' when admissionId == null => role == 'doctor' && rad01F3Staged
+          ? '/rad01-f3/patient/$patientId/order/$recordId' : null,
       'imaging_order' => '/clinical-orders/patient/$patientId/imaging',
       'procedure_order' => '/clinical-orders/patient/$patientId/procedures',
       'blood_product_order' =>

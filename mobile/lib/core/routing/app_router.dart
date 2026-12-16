@@ -151,6 +151,9 @@ import 'package:clinic_system_pro/features/surgery/presentation/surgery_action_s
 import 'package:clinic_system_pro/features/radiology/data/rad7_ris_remote_data_source.dart';
 import 'package:clinic_system_pro/features/radiology/presentation/rad7_radiology_screen.dart';
 import 'package:clinic_system_pro/features/radiology/data/radc_staged_remote_data_source.dart';
+import 'package:clinic_system_pro/features/radiology/data/rad01_f1_source.dart';
+import 'package:clinic_system_pro/features/radiology/presentation/rad01_f1_workspace.dart';
+import 'package:clinic_system_pro/features/radiology/presentation/rad01_f3_workspace.dart';
 import 'package:clinic_system_pro/features/radiology/presentation/radc_workspace_screen.dart';
 import 'package:clinic_system_pro/features/printing/presentation/rad7_printing_screen.dart';
 import 'package:clinic_system_pro/features/auth/presentation/tenant_context_screen.dart';
@@ -260,6 +263,18 @@ GoRouter createAppRouter({
           apiClient: dashboardDataSource.apiClient,
           loadSession: dashboardDataSource.loadSession,
           guard: sessionNavigationGuard,
+        )
+      : null;
+  // RAD01-F1 uses a separate staged writer and immutable session binding.
+  final Rad01F1Source? rad01F1Source =
+      rad01F1Staged && dashboardDataSource != null &&
+          sessionNavigationGuard != null &&
+          identical(dashboardDataSource.sessionNavigationGuard, sessionNavigationGuard)
+      ? Rad01F1Source(
+          api: dashboardDataSource.apiClient,
+          guard: sessionNavigationGuard,
+          loadSession: dashboardDataSource.loadSession,
+          connectivity: ConnectivityPlusDeviceConnectivitySource(),
         )
       : null;
   // One staged writer for the router lifetime; no replay on route revisits.
@@ -672,6 +687,13 @@ GoRouter createAppRouter({
           sessionNavigationGuard?.canAccessProtectedRoutes != true) {
         return '/login';
       }
+      if (state.uri.path.startsWith('/rad01-f3/') && sessionNavigationGuard?.canAccessProtectedRoutes != true) {
+        return '/login';
+      }
+      if ((state.uri.path == '/rad01-f1' || state.uri.path.startsWith('/rad01-f1/')) &&
+          sessionNavigationGuard?.canAccessProtectedRoutes != true) {
+        return '/login';
+      }
       // RAD7 direct links are protected under the default /patients-only
       // navigation guard. The backend still rechecks role and clinic.
       if ((state.uri.path == '/radiology' || state.uri.path == '/printing') &&
@@ -958,6 +980,61 @@ GoRouter createAppRouter({
                 source: source,
                 loadSession: loader,
                 sessionNavigationGuard: guard,
+              );
+            },
+          ),
+          for (final path in const ['/rad01-f3/copies','/rad01-f3/patient/:patientId',
+              '/rad01-f3/patient/:patientId/order/:orderId','/rad01-f3/meeting/:meetingId'])
+            GoRoute(path:path, builder:(context,state) {
+              final source = rad01F1Source;
+              final args = state.pathParameters;
+              int? key(String name) {
+                final raw = args[name];
+                if (raw == null || !RegExp(r'^[1-9][0-9]{0,9}$').hasMatch(raw)) { return null; }
+                final value = int.parse(raw);
+                return value <= 2147483647 ? value : null;
+              }
+              if (!rad01F3Staged || source == null || !source.guard.canAccessProtectedRoutes ||
+                  state.uri.hasQuery || state.uri.hasFragment || (path.contains('meeting') && !chatFStaged) ||
+                  ['patientId','orderId','meetingId'].any((n) => path.contains(':$n') && key(n) == null)) {
+                return const Scaffold(body:Center(child:Text('Staged imaging unavailable.')));
+              }
+              return Rad01F3Workspace(key:ValueKey(state.uri.path), source:source,
+                patientId:key('patientId'), orderId:key('orderId'), meetingId:key('meetingId'));
+            }),
+          GoRoute(
+            path: '/rad01-f1',
+            name: 'rad01-f1-planning',
+            builder: (context, state) {
+              final source = rad01F1Source;
+              if (source == null || !source.guard.canAccessProtectedRoutes) {
+                return const Scaffold(body: Center(child: Text('Staged radiology unavailable.')));
+              }
+              return Rad01F1Workspace(source: source);
+            },
+          ),
+          GoRoute(
+            path: '/rad01-f1/consultation/:patientId/:consultationId',
+            name: 'rad01-f1-outpatient-planning',
+            builder: (context, state) {
+              final source = rad01F1Source;
+              final consultations = consultationDataSource;
+              final patientRaw = state.pathParameters['patientId'];
+              final consultationRaw = state.pathParameters['consultationId'];
+              final patient = int.tryParse(patientRaw ?? '');
+              final consultation = int.tryParse(consultationRaw ?? '');
+              if (source == null || consultations == null ||
+                  !source.guard.canAccessProtectedRoutes ||
+                  !identical(consultations.sessionNavigationGuard, source.guard) ||
+                  !identical(consultations.apiClient, source.api) ||
+                  patient == null || patient <= 0 || patient > 2147483647 || '$patient' != patientRaw ||
+                  consultation == null || consultation <= 0 || consultation > 2147483647 || '$consultation' != consultationRaw) {
+                return const Scaffold(body: Center(child: Text('Outpatient radiology unavailable.')));
+              }
+              return Rad01F1Workspace(
+                key: ValueKey('rad01-f1-outpatient-$patient-$consultation'),
+                source: source, consultations: consultations,
+                patientId: patient, consultationId: consultation,
               );
             },
           ),
@@ -2460,6 +2537,9 @@ GoRouter createAppRouter({
                 onClinicalActionsRequested: () => context.push<void>(
                   '/consultations/patient/$patientId/$consultationId/note',
                 ),
+                onRad01Planning: rad01F1Source == null
+                    ? null
+                    : () => context.push<void>('/rad01-f1/consultation/$patientId/$consultationId'),
               );
             },
           ), // Only the existing encrypted queue can submit an appointment-create

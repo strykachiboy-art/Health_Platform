@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:clinic_system_pro/features/radiology/data/rad01_f1_source.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_reception_policy.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_lab_policy.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_procurement_policy.dart';
@@ -88,13 +89,21 @@ List<HomeDestination> homeDestinationsFor({
   final normalizedRole = role.trim().toLowerCase();
   if (isRetiredSystemRole(normalizedRole)) return const <HomeDestination>[];
   if (normalizedRole == 'support_staff') {
-    return const [HomeDestination('support_profile', 'Support workspace', '/support-profile', Icons.shield_outlined)];
+    return [
+      const HomeDestination('support_profile', 'Support workspace', '/support-profile', Icons.shield_outlined),
+      if (rad01F1Staged && (clinicContextId ?? 0) > 0)
+        const HomeDestination('rad01_f1', 'Assigned radiology worklist', '/rad01-f1', Icons.medical_services_outlined),
+    ];
   }
   final destinations = <HomeDestination>[];
   // S14: Show the patient-owned portal after any verified Patient login.
   // This is a navigation suggestion, NOT a grant of enrollment or PHI access.
   // Flask resolves and authorizes the actual patient and clinic on every read.
   if (normalizedRole == 'patient') {
+    if (rad01F3Staged && (clinicContextId ?? 0) > 0) {
+      destinations.add(const HomeDestination('rad01_f3_copies', 'My staged imaging copies',
+         '/rad01-f3/copies', Icons.description_outlined));
+    }
     destinations.insert(0, const HomeDestination(
       'patient_portal', 'My care', '/patient-portal', Icons.favorite_outline,
     ));
@@ -519,6 +528,9 @@ List<HomeDestination> homeDestinationsFor({
   }
   if ((clinicContextId ?? 0) > 0 && staffDirectoryRoles.contains(normalizedRole)) {
     destinations.add(const HomeDestination('staff_directory', 'Staff directory', '/staff-directory', Icons.groups_outlined));
+  }
+  if (rad01F1Staged && (clinicContextId ?? 0) > 0 && normalizedRole == 'doctor') {
+    destinations.add(const HomeDestination('rad01_f1', 'Radiology planning and authority', '/rad01-f1', Icons.medical_services_outlined));
   }
   return List<HomeDestination>.unmodifiable(destinations);
 }

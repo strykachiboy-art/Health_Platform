@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/radiology/data/rad01_f1_source.dart' show rad01F3Staged;
 /// One server-owned clinical order shown in the read-only unified timeline.
 /// The response is never written to an offline database or operation queue.
 class ClinicalOrderSummary {
@@ -152,6 +153,12 @@ class ClinicalOrderSummary {
       throw const FormatException('Inconsistent clinical order lifecycle.');
     }
     final admissionId = _optionalPositive(json, 'admission_id');
+    final outpatient = rad01F3Staged && type == 'imaging' && json['source_entity_type'] == 'ImagingOrder' &&
+        json.containsKey('admission_id') && admissionId == null && json['rad01_lineage'] == 'managed_outpatient' &&
+        _optionalPositive(json,'consultation_id') != null;
+    if (json.containsKey('rad01_lineage') && !outpatient) {
+      throw const FormatException('Invalid outpatient imaging lineage.');
+    }
     if (const <String>{
           'imaging',
           'procedure',
@@ -159,7 +166,7 @@ class ClinicalOrderSummary {
           'diet',
           'nursing',
         }.contains(type) &&
-        admissionId == null) {
+        admissionId == null && !outpatient) {
       throw const FormatException(
         'Admission-scoped clinical order has no admission.',
       );

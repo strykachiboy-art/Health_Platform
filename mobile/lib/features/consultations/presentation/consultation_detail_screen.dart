@@ -1,6 +1,9 @@
+import 'package:go_router/go_router.dart';
+import 'package:clinic_system_pro/features/radiology/data/rad01_f1_source.dart' show rad01F3Staged;
 import 'package:clinic_system_pro/features/patients/presentation/prescription_entry_screen.dart';
 import 'package:clinic_system_pro/features/patients/data/patient_prescription_remote_data_source.dart';
 import 'dart:async';
+import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/features/problems/data/problem_source.dart';
@@ -18,6 +21,7 @@ class ConsultationDetailScreen extends StatefulWidget {
     required this.patientId,
     required this.consultationId,
     this.onClinicalActionsRequested,
+    this.onRad01Planning,
     this.prescriptionReader,
     this.problemSource,
   });
@@ -26,6 +30,7 @@ class ConsultationDetailScreen extends StatefulWidget {
   final int patientId;
   final int consultationId;
   final VoidCallback? onClinicalActionsRequested;
+  final VoidCallback? onRad01Planning;
   final PatientPrescriptionRemoteDataSource? prescriptionReader;
   final ProblemSource? problemSource;
 
@@ -37,6 +42,7 @@ class ConsultationDetailScreen extends StatefulWidget {
 class _ConsultationDetailScreenState extends State<ConsultationDetailScreen> {
   PatientConsultation? _record;
   bool _loading = true;
+  bool _rad01CanOpen = false;
   String? _message;
   int _generation = 0;
   SessionNavigationGuard get _guard => widget.dataSource.sessionNavigationGuard;
@@ -58,6 +64,7 @@ class _ConsultationDetailScreenState extends State<ConsultationDetailScreen> {
   void _onSessionChanged() {
     _generation++;
     _record = null;
+    _rad01CanOpen = false;
     _message = null;
     _loading = false;
     if (!mounted) {
@@ -78,6 +85,7 @@ class _ConsultationDetailScreenState extends State<ConsultationDetailScreen> {
     setState(() {
       _loading = true;
       _record = null;
+      _rad01CanOpen = false;
       _message = null;
     });
     try {
@@ -85,6 +93,18 @@ class _ConsultationDetailScreenState extends State<ConsultationDetailScreen> {
         patientId: widget.patientId,
         consultationId: widget.consultationId,
       );
+      var canOpen = false;
+      if (widget.onRad01Planning != null) {
+        try {
+          final session = await widget.dataSource.loadSession();
+          canOpen = session.disposition == AuthSessionDisposition.ready &&
+              session.session?.role == 'doctor' &&
+              session.session?.clinicContextId == record.clinicId;
+        } on Object {
+          // A failed optional navigation probe never changes the existing record.
+          canOpen = false;
+        }
+      }
       if (!mounted ||
           generation != _generation ||
           _guard.revision != revision ||
@@ -93,6 +113,7 @@ class _ConsultationDetailScreenState extends State<ConsultationDetailScreen> {
       }
       setState(() {
         _record = record;
+        _rad01CanOpen = canOpen;
         _loading = false;
       });
     } on Object {
@@ -131,6 +152,15 @@ class _ConsultationDetailScreenState extends State<ConsultationDetailScreen> {
                     key: const ValueKey('p23c-open-clinical-note'),
                     onPressed: widget.onClinicalActionsRequested,
                     child: const Text('Open clinical note workflow'),
+                  ),
+                if (rad01F3Staged && _rad01CanOpen && widget.onRad01Planning != null)
+                  OutlinedButton(onPressed:() => context.push<void>('/rad01-f3/patient/${record.patientId}'),
+                    child:const Text('Review patient imaging history')),
+                if (_rad01CanOpen && widget.onRad01Planning != null)
+                  OutlinedButton(
+                    key: const ValueKey('rad01-f1-consultation-entry'),
+                    onPressed: widget.onRad01Planning,
+                    child: const Text('Staged outpatient radiology'),
                   ),
                 if (widget.prescriptionReader != null && identical(widget.prescriptionReader!.sessionNavigationGuard, _guard))
                   PrescriptionShortcut(reader: widget.prescriptionReader!, patientId: record.patientId, consultationId: record.id),

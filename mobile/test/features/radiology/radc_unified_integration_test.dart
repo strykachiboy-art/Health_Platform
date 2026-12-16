@@ -500,12 +500,23 @@ void main() {
             expect(lab.length, 1);
             expect(lab.single.path,
                 role == 'patient' ? '/patient-lab-results' : '/lab-release');
-            final bloodId = role == 'patient' ? 'my_transfusions' : 'blood_bank';
-            final blood = all.where((d) => d.id == bloodId);
-            expect(blood.length, 1);
-            expect(blood.single.path, '/blood-bank');
-            expect(all.map((d) => d.id).toList().sublist(all.length - 3),
-                ['radc_staged', 'lab_release', bloodId]);
+            // Patient transfusion history is exposed only after a verified
+            // released-history read in My care, not by role-only destinations.
+            final blood = all.where((d) => d.id == 'blood_bank');
+            expect(all.where((d) => d.id == 'my_transfusions'), isEmpty);
+            if (role == 'doctor') {
+              expect(blood.length, 1);
+              expect(blood.single.path, '/blood-bank');
+            } else {
+              expect(blood, isEmpty);
+              expect(all.where((d) => d.path == '/blood-bank'), isEmpty);
+            }
+            // Preserve relative order without treating other cards as errors.
+            expect(
+              all.where((d) => {'radc_staged', 'lab_release', 'blood_bank'}.contains(d.id))
+                  .map((d) => d.id).toList(),
+              ['radc_staged', 'lab_release', if (role == 'doctor') 'blood_bank'],
+            );
           }
         }
       }

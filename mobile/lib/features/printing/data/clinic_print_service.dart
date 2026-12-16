@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/radiology/data/rad01_f1_source.dart' show rad01F3Staged;
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -178,11 +179,18 @@ class ClinicPrintService {
       a.refreshToken == b.refreshToken;
 
   Future<bool> printCurrent({
+    int? integratedVersion,
     required ClinicPrintSource source,
     required int id,
     required bool Function() active,
   }) async {
-    final path = source.path(id);
+    final original = source.path(id);
+    if (integratedVersion != null &&
+        (!rad01F3Staged || source != ClinicPrintSource.stagedRadiology ||
+         integratedVersion < 1 || integratedVersion > 2147483647)) {
+      throw const ClinicPrintUnavailable();
+    }
+    final path = integratedVersion == null ? original : 'api/v1/radiology/integration/me/copies/$id/pdf';
     if (_busy[guard] == true) throw const ClinicPrintUnavailable();
     _busy[guard] = true;
     final revision = guard.revision;
@@ -211,6 +219,11 @@ class ClinicPrintService {
         final response = await client.send(request).timeout(timeout);
         if (response.statusCode == 401) api.onAuthenticationRejected?.call();
         final headers = response.headers;
+        if (integratedVersion != null && (headers['x-rad01-exam'] != '$id' ||
+            headers['x-rad01-version'] != '$integratedVersion')) {
+          await response.stream.listen(null).cancel();
+          throw const ClinicPrintUnavailable();
+        }
         final length = response.contentLength;
         if (response.statusCode != 200 ||
             headers['content-type']?.split(';').first.trim().toLowerCase() !=

@@ -1,3 +1,5 @@
+import 'package:go_router/go_router.dart';
+import 'package:clinic_system_pro/features/radiology/data/rad01_f1_source.dart' show rad01F3Staged;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -917,6 +919,12 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
             row['creator_id'] == _user &&
             ['scheduled', 'open'].contains(row['status'])) ...[
           const Divider(),
+          if (rad01F3Staged && chatFStaged && _role == 'doctor' && row['status'] == 'open' && row['id'] is int)
+            OutlinedButton(onPressed:!_canAct ? null : () async {
+              final g = _generation;
+              await context.push<void>('/rad01-f3/meeting/${row['id']}');
+              if (mounted && _current && g == _generation) { await _load(); }
+            }, child:const Text('Attach imaging reference')),
           const Text('Meeting-only specialist invitation'),
           _field(_ids, 'Specialist user ID'),
           _field(_when, 'Expiry ISO timestamp with offset'),
