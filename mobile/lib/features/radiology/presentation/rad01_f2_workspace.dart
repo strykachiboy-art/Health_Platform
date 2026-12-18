@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'rad01_f3_workspace.dart';
+import 'rad01_acquisition_shell.dart';
+import 'rad01_reporting_shell.dart';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -91,6 +93,58 @@ class _Rad01F2WorkspaceState extends State<Rad01F2Workspace> {
   Widget build(BuildContext context){
     final o=_op,r=_report,p=_preview,s=_study,image=_image;
     const labels={'worklist-intent':'Publish local worklist intent','dispatch':'Dispatch to staged archive','reconcile':'Reconcile recorded pending delivery','withdraw-worklist':'Withdraw staged worklist','device-evidence':'Record configured synthetic device evidence','validate-sc':'Validate staged SC acquisition','validate-ct':'Validate staged CT acquisition'};
+    if (rad01AcquisitionUiStaged) {
+      final verified = _session.source.guard.canAccessProtectedRoutes ? o : null;
+      final allowed = verified != null && verified.viewable &&
+          const {'ct','xray'}.contains(verified.exam.modality);
+      return Rad01AcquisitionShell(
+        operation: verified, busy: _busy, writesHeld: _session.writesHeld,
+        notice: _notice, onRefresh: _ready ? () {
+          setState(_clear);
+          unawaited(_refresh());
+        } : null,
+        operations: [
+          if (o != null && verified != null) ...[
+        for(final entry in labels.entries)if(o.permits(entry.key))_button(entry.value,_ready&&_session.permitsOperation(o,entry.key)?()=>unawaited(_act(o,entry.key)):null),
+          ],
+        ],
+        reporting: [
+          if (o != null && verified != null) ...[
+      if (rad01F3Staged && _session.role == 'doctor' && widget.exam.capability != Rad01Capability.acquire &&
+          {'ct','xray'}.contains(widget.exam.modality)) ...[
+        _button('Review frozen result', _ready ? () => unawaited(_results(false)) : null),
+        if (widget.exam.capability == Rad01Capability.owner)
+          _button('Safety withdrawal', _ready ? () => unawaited(_results(true)) : null),
+      ],
+        if(o.exam.capability==Rad01Capability.interpret&&!o.reportingSupported)const Text('Staged reporting is unavailable for this modality. No modality substitution.'),
+        if(o.viewable&&o.reportingSupported)_button('Read specialist report state',_ready?()=>unawaited(_loadReport(o)):null),
+        if (rad01ReportingUiStaged) ...[
+          if (r != null && identical(r.operation, o) && o.viewable && o.reportingSupported)
+            Rad01SpecialistReportPanel(
+              report: r, preview: p, text: _text, reason: _reason, writable: _write,
+              onSave: () => unawaited(_draft(r)), onReview: () => unawaited(_review(r)),
+              onFreeze: p == null ? null : () => unawaited(_freeze(p)),
+              onDiscard: () => setState(() => _preview = null),
+              onAmend: () => unawaited(_amend(r)),
+            ),
+        ] else ...[
+        if(r!=null)...[const Divider(),Text('Report (${r.operation.exam.modality=="xray"?"SC/X-ray":"CT"}): ${r.state} · draft ${r.draftRevision}${r.recordVersion==null?"":" · record ${r.recordVersion}"}'),if(r.text!=null)Text(r.text!),if(r.copyReleased)const Text('A staged patient copy is active. The ordering doctor must withdraw it before amendment.'),if(!r.copyReleased)...[TextField(controller:_text,enabled:_write,maxLength:12000,maxLines:5,decoration:const InputDecoration(labelText:'SYNTHETIC report text')),if(r.state=='frozen')... [TextField(controller:_reason,enabled:_write,maxLength:1000,decoration:const InputDecoration(labelText:'Amendment reason')),_button('Append amendment',_write?()=>unawaited(_amend(r)):null)]else...[_button('Save private draft',_write?()=>unawaited(_draft(r)):null),if(r.state=='private_draft')_button('Review exact draft preview',_write?()=>unawaited(_review(r)):null)]]],
+        if(p!=null)...[const Text('Review exact frozen preview (unsigned)'),Text(p.text),_button('Freeze reviewed version once',_write?()=>unawaited(_freeze(p)):null)],
+        ],
+          ],
+        ],
+        image: allowed ? image : null,
+        study: allowed ? s : null, slice: _slice,
+        onOpen: verified != null && verified.viewable &&
+            const {'ct','xray'}.contains(verified.exam.modality) && _ready
+            ? () => unawaited(_openStudy(verified)) : null,
+        onPrevious: allowed && _ready && s != null && _slice > 0
+            ? () => unawaited(_moveSlice(s, _slice-1)) : null,
+        onNext: allowed && _ready && s != null && _slice+1 < s.slices.length
+            ? () => unawaited(_moveSlice(s, _slice+1)) : null,
+        onClose: allowed && _ready && image != null ? () => setState(_dropImage) : null,
+      );
+    }
     return Scaffold(appBar:AppBar(title:const Text('Staged radiology operations')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(16),children:[
       const Text('SYNTHETIC ONLY — NOT FOR DIAGNOSIS, CLINICAL SIGNATURE OR CHART RELEASE',key:ValueKey('rad01-f2-boundary')),
       if(_session.source.guard.canAccessProtectedRoutes)Text('${widget.exam.label} · ${widget.exam.modality} · ${widget.exam.capability.name}'),

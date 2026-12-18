@@ -7,6 +7,7 @@ import '../data/rad01_authority_contract.dart';
 import '../data/rad01_integration_contract.dart';
 import '../data/rad01_planning_contract.dart';
 import 'rad01_f2_workspace.dart';
+import 'rad01_workstation_shell.dart';
 
 /// Staged planning and authority. Never presents a synthetic grant as a
 /// professional credential or opens a diagnostic viewer in F1.
@@ -130,7 +131,7 @@ class _Rad01F1WorkspaceState extends State<Rad01F1Workspace> {
   Widget _button(String label,VoidCallback? callback)=>OutlinedButton(onPressed:callback,child:Text(label));
   Widget _field(TextEditingController controller,String label,{int lines=1,int max=255})=>TextField(controller:controller,enabled:_ready,maxLines:lines,maxLength:max,decoration:InputDecoration(labelText:label));
   Widget _choice<T>(String label,T value,List<T> items,String Function(T) text,ValueChanged<T> changed)=>Row(children:[Flexible(child:Text(label)),const SizedBox(width:12),Expanded(child:DropdownButton<T>(isExpanded:true,value:value,items:[for(final item in items)DropdownMenuItem(value:item,child:Text(text(item)))],onChanged:_ready?(v){if(v!=null){changed(v);}}:null))]);
-  Widget _stationPicker(){final options=_stations;return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[if(options==null)const Text('Load the server station registry for the selected modality.'),if(options!=null&&options.codes.isEmpty)const Text('No configured stations.'),if(options!=null&&options.codes.isNotEmpty)DropdownButton<String>(isExpanded:true,hint:const Text('Choose synthetic station'),value:_station,items:[for(final code in options.codes)DropdownMenuItem(value:code,child:Text(code))],onChanged:_ready?(v)=>setState((){_station=v;_pre=const [];_managed=const [];_next=false;_page=1;}):null)]);}
+  Widget _stationPicker({bool clearAssignedSelection = false}){final options=_stations;return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[if(options==null)const Text('Load the server station registry for the selected modality.'),if(options!=null&&options.codes.isEmpty)const Text('No configured stations.'),if(options!=null&&options.codes.isNotEmpty)DropdownButton<String>(isExpanded:true,hint:const Text('Choose synthetic station'),value:_station,items:[for(final code in options.codes)DropdownMenuItem(value:code,child:Text(code))],onChanged:_ready?(v)=>setState((){_station=v;_pre=const [];_managed=const [];_next=false;_page=1;if(clearAssignedSelection){_selected=null;_time.clear();_reason.clear();}}):null)]);}
   Widget _schedulePanel(String modality)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[_button('Load $modality stations',_ready?()=>unawaited(_stationOptions(modality)):null),_stationPicker(),_field(_time,'Future time with offset (YYYY-MM-DDTHH:mm+01:00)',max:40),const Text('The server returns the clinic timezone and clinic-local schedule. Enter an explicit offset, not a naive time.'),_button('Save scheduling intent',_write&&_station!=null?()=>unawaited(_scheduleSelected()):null)]);
   Widget _cancelPanel()=>Column(children:[_field(_reason,'Cancellation reason',lines:2,max:1000),_button('Cancel with current version',_write?()=>unawaited(_cancelSelected()):null)]);
   Future<void> _openOperations(Rad01ExamRow e) async {
@@ -144,6 +145,84 @@ class _Rad01F1WorkspaceState extends State<Rad01F1Workspace> {
   Widget _managedPanel(Rad01ExamRow e)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Divider(),Text('${e.label} · ${e.modality} · ${e.status}',style:Theme.of(context).textTheme.titleMedium),Text('Exam v${e.examVersion} · Order v${e.orderVersion} · ${e.admissionId==null?'Outpatient consultation':'Inpatient admission'}'),if(e.scheduledAtClinic!=null)Text('${e.scheduledAtClinic} · ${e.clinicTimezone}'),Text('Server scope: ${e.capability.name}. Diagnostic use is held.'),if(rad01F2Staged&&e.status=='scheduled')_button('Open staged operations',_ready?()=>unawaited(_openOperations(e)):null),if(e.capability==Rad01Capability.owner&&e.status=='scheduled')...[_schedulePanel(e.modality),_cancelPanel()]]);
   List<Widget> _outpatientBody(){final o=_out,e=_exam;return [Text('Consultation ${widget.consultationId} · Patient ${widget.patientId}',style:Theme.of(context).textTheme.titleMedium),const Text('Outpatient requests use the verified consultation. No admission is created.'),_field(_study,'Study name'),_choice('Modality',_modality,rad01Modalities,(v)=>v,(v)=>setState(()=>_modality=v)),_field(_bodySite,'Body site'),_field(_indication,'Indication (synthetic test only)',lines:3,max:1000),_choice('Priority',_priority,const ['routine','urgent','stat'],(v)=>v,(v)=>setState(()=>_priority=v)),_button('Create outpatient request',_write&&(_session?.canCreateOutpatient(widget.patientId!,widget.consultationId!)??false)?()=>unawaited(_createOutpatient()):null),const Divider(),_button('Read current outpatient requests',_ready?()=>unawaited(_loadPage(1)):null),for(final row in _outOrders)ListTile(title:Text(row.study),subtitle:Text('${row.modality} · ${row.status} · v${row.version}'),selected:identical(o,row),onTap:_ready?()=>setState((){_clearSelection();_out=row;}):null),if(o!=null)...[Text('Selected ${o.study} · ${o.status}'),if(o.risEstablished)_button('Read established examination',_ready?()=>unawaited(_outRead(false)):null)else if(o.active&&e==null)...[_button('Establish examination',_write?()=>unawaited(_confirm('Establish examination',()=>_outRead(true))):null),_button('Read examination',_ready?()=>unawaited(_outRead(false)):null),_cancelPanel()],if(e!=null)...[Text('Exam ${e.id} · ${e.status} · v${e.version}'),if(e.scheduledClinic!=null)Text('${e.scheduledClinic} · ${e.timezone}'),if(e.status!='cancelled')...[_schedulePanel(e.modality),_cancelPanel(),if(e.status=='scheduled')_button('Enroll for independent authority',_write?()=>unawaited(_enrollOut()):null)]]],if(_selected!=null)_managedPanel(_selected!)];}
   List<Widget> _globalBody(){final selected=_selected,authority=_authority;return [if(_doctor)_choice('Workflow',_mode,const ['assigned','review','inpatient','enroll'],(v)=>switch(v){'review'=>'Independent review','inpatient'=>'Inpatient planning','enroll'=>'Enroll inpatient plans',_=>'Managed worklist'},(v)=>setState((){_clearRows();_mode=v;_inpatientPatient=null;})),if(_mode=='review')...[_button('Read independent review worklist',_ready?()=>unawaited(_loadPage(1)):null),for(final e in _review)ListTile(title:Text(e.label),subtitle:Text('${e.modality} · ${e.status} · v${e.examVersion}'),onTap:_ready?()=>unawaited(_loadAuthority(e)):null),if(authority!=null)...[const Divider(),Text('Authority options: ${authority.exam.label}'),const Text('Only independently eligible server-returned targets are shown. Approval lasts one hour; no automatic renewal.'),if(authority.items.isEmpty)const Text('No eligible approval or revocation options.'),for(final item in authority.items)ListTile(title:Text(item.label),subtitle:Text('${item.capability} · ${item.operation.name}${item.expiresAt==null?'':' · expires ${item.expiresAt!.toUtc()}'}'),trailing:_button(item.operation==Rad01AuthorityOperation.approve?'Approve':'Revoke',_write?()=>unawaited(_authorityAction(authority,item)):null))]]else if(_mode=='inpatient')...[_button('Select inpatient patient',_ready?()=>unawaited(_selectPatient()):null),for(final o in _inOrders)ListTile(title:Text(o.label),subtitle:Text('${o.modality} · Admission ${o.admissionId}'),selected:identical(o,_in),onTap:_ready?()=>setState((){_clearSelection();_in=o;}):null),if(_in!=null)...[_button('Read existing examination',_ready?()=>unawaited(_inRead(false)):null),_button('Establish examination',_write&&_inPlan==null?()=>unawaited(_confirm('Establish inpatient examination',()=>_inRead(true))):null),if(_inPlan!=null)...[Text('Exam ${_inPlan!.exam.examId} · ${_inPlan!.exam.status} · v${_inPlan!.exam.version}'),if(_inPlan!.exam.status!='cancelled')_schedulePanel(_inPlan!.order.modality),if(_inPlan!.exam.status=='scheduled')_button('Cancel scheduling intent',_write?()=>unawaited(_cancelInpatientIntent()):null)]]]else...[if(_doctor)...[_choice('Modality',_modality,rad01Modalities,(v)=>v,(v)=>setState((){_modality=v;_clearRows();})),_button('Load station registry',_ready?()=>unawaited(_stationOptions(_modality)):null),_stationPicker()]else...[_field(_stationInput,'Configured synthetic station code',max:16),const Text('Use the station supplied by the clinic. Assignment is verified by the server; support staff cannot access the doctor-only station catalogue.')],if(_mode=='assigned'&&_doctor)_choice('Server scope',_capability,Rad01Capability.values,(v)=>v.name,(v)=>setState((){_capability=v;_managed=const [];_selected=null;_next=false;_page=1;})),_button(_mode=='enroll'?'Read scheduled inpatient plans':'Read assigned examinations',_ready?()=>unawaited(_loadPage(1)):null),for(final e in _pre)ListTile(title:Text(e.label),subtitle:Text('${e.modality} · ${e.station} · v${e.examVersion}'),trailing:_button('Enroll',_write?()=>unawaited(_enrollIn(e)):null)),for(final e in _managed)ListTile(title:Text(e.label),subtitle:Text('${e.modality} · ${e.scheduledAtClinic??"No schedule"}'),selected:identical(e,selected),onTap:_ready?()=>setState((){_selected=e;}):null),if(selected!=null)_managedPanel(selected)]];}
+  Widget _assignedChoice<T>(String label, T value, List<T> items,
+      String Function(T) text, ValueChanged<T> changed) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(label),
+      DropdownButton<T>(
+        isExpanded: true, value: value,
+        items: [for (final item in items) DropdownMenuItem(
+          value: item, child: Text(text(item), maxLines: 1, overflow: TextOverflow.ellipsis))],
+        onChanged: _ready ? (v) {
+          if (v != null) {
+            changed(v);
+          }
+        } : null,
+      ),
+    ],
+  );
+
+  Widget _assignedWorkstation() {
+    final connected = _session != null && widget.source.guard.canAccessProtectedRoutes;
+    final selected = connected ? _selected : null;
+    final controls = <Widget>[
+      if (connected && _doctor) ...[
+        _assignedChoice('Workflow', _mode, const ['assigned', 'review', 'inpatient', 'enroll'],
+          (v) => switch (v) {
+            'review' => 'Independent review', 'inpatient' => 'Inpatient planning',
+            'enroll' => 'Enroll inpatient plans', _ => 'Managed worklist',
+          }, (v) => setState(() { _clearRows(); _mode = v; _inpatientPatient = null; })),
+        _assignedChoice('Modality', _modality, rad01Modalities, (v) => v,
+          (v) => setState(() { _modality = v; _clearRows(); })),
+        _button('Load station registry', _ready ? () {
+          setState(() { _managed = const []; _selected = null; _next = false; _page = 1; _time.clear(); _reason.clear(); });
+          unawaited(_stationOptions(_modality));
+        } : null),
+        _stationPicker(clearAssignedSelection: true),
+        _assignedChoice('Server scope', _capability, Rad01Capability.values, (v) => v.name,
+          (v) => setState(() { _capability = v; _managed = const []; _selected = null; _next = false; _page = 1; })),
+      ] else if (connected) ...[
+        TextField(controller: _stationInput, enabled: _ready, maxLength: 16,
+          decoration: const InputDecoration(labelText: 'Configured synthetic station code'),
+          onChanged: (_) => setState(() { _managed = const []; _selected = null; _next = false; _page = 1; _time.clear(); _reason.clear(); })),
+        const Text('Use the station supplied by the clinic. Assignment is verified by the server; support staff cannot access the doctor-only station catalogue.'),
+      ],
+      if (connected)
+        _button('Read assigned examinations', _ready ? () => unawaited(_loadPage(1)) : null),
+    ];
+    final actions = <Widget>[
+      if (selected != null && rad01F2Staged && selected.status == 'scheduled')
+        _button('Open staged operations', _ready ? () => unawaited(_openOperations(selected)) : null),
+      if (selected != null && selected.capability == Rad01Capability.owner && selected.status == 'scheduled') ...[
+        _schedulePanel(selected.modality), _cancelPanel(),
+      ],
+    ];
+    return Rad01WorkstationShell(
+      connected: connected, busy: _busy, writesHeld: widget.source.writesHeld,
+      clinicId: connected ? _session?.clinicId : null,
+      rows: connected ? _managed : const [], selected: selected,
+      controls: controls,
+      actions: actions.isEmpty ? null : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: actions),
+      page: _page, hasNext: _next, notice: _notice,
+      onRefresh: _busy ? null : () => unawaited(_refreshSession()),
+      onPrevious: _ready && _page > 1 ? () => unawaited(_loadPage(_page - 1)) : null,
+      onNext: _ready && _next ? () => unawaited(_loadPage(_page + 1)) : null,
+      onSelect: _ready ? (exam) {
+        if (_ready && _managed.any((row) => identical(row, exam))) {
+          setState(() {
+            if (!identical(_selected, exam)) {
+              _time.clear();
+              _reason.clear();
+            }
+            _selected = exam;
+          });
+        }
+      } : null,
+    );
+  }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(_outpatient?'Outpatient radiology planning':'Radiology planning and authority')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(16),children:[const Text('SYNTHETIC TEST ONLY — NOT FOR DIAGNOSIS, CLINICAL SIGNATURE OR CHART RELEASE',key:ValueKey('rad01-f1-boundary')),_button('Refresh authenticated session',_busy?null:()=>unawaited(_refreshSession())),if(_busy)const LinearProgressIndicator(),if(_notice!=null)Text(_notice!,key:const ValueKey('rad01-f1-notice')),if(widget.source.writesHeld)const Text('Writes held. No automatic replay.'),if(_session!=null)...[...(_outpatient?_outpatientBody():_globalBody()),Row(children:[_button('Previous page',_ready&&_page>1?()=>unawaited(_loadPage(_page-1)):null),const SizedBox(width:12),Text('Page $_page'),const SizedBox(width:12),_button('Next page',_ready&&_next?()=>unawaited(_loadPage(_page+1)):null)])]])));
+  Widget build(BuildContext context) => rad01WorkstationUiStaged && !_outpatient && _mode == 'assigned'
+      ? _assignedWorkstation()
+      : Scaffold(appBar:AppBar(title:Text(_outpatient?'Outpatient radiology planning':'Radiology planning and authority')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(16),children:[const Text('SYNTHETIC TEST ONLY — NOT FOR DIAGNOSIS, CLINICAL SIGNATURE OR CHART RELEASE',key:ValueKey('rad01-f1-boundary')),_button('Refresh authenticated session',_busy?null:()=>unawaited(_refreshSession())),if(_busy)const LinearProgressIndicator(),if(_notice!=null)Text(_notice!,key:const ValueKey('rad01-f1-notice')),if(widget.source.writesHeld)const Text('Writes held. No automatic replay.'),if(_session!=null)...[...(_outpatient?_outpatientBody():_globalBody()),Row(children:[_button('Previous page',_ready&&_page>1?()=>unawaited(_loadPage(_page-1)):null),const SizedBox(width:12),Text('Page $_page'),const SizedBox(width:12),_button('Next page',_ready&&_next?()=>unawaited(_loadPage(_page+1)):null)])]])));
 }

@@ -5,6 +5,7 @@ import '../../printing/data/clinic_print_service.dart';
 import '../../printing/presentation/clinic_print_action.dart';
 import '../data/rad01_f1_source.dart';
 import '../data/rad01_integration_contract.dart';
+import 'rad01_reporting_shell.dart';
 
 /// One scoped task at a time. Session changes permanently retire this screen.
 class Rad01F3Workspace extends StatefulWidget {
@@ -305,8 +306,69 @@ class _WorkspaceState extends State<Rad01F3Workspace> with WidgetsBindingObserve
     ]);
   }
 
+  List<Widget> _cActions(Rad01Result r) {
+    if (_pending != null) { return const []; }
+    final a = r.actions;
+    final p = _preview;
+    if (p != null) {
+      return [
+        if (identical(p.result, r) && !r.safety && a.contains('copy-preview')) _request('copy'),
+        TextButton(onPressed:_ready ? () => setState(() => _preview = null) : null,
+          child:const Text('Discard preview')),
+      ];
+    }
+    return [
+      if (!r.safety && a.contains('result-classify')) ...[_request('normal'),_request('critical')],
+      for (final k in ['acknowledge','escalate','chart-decision'])
+        if (!r.safety && a.contains(k)) _request(k),
+      if (!r.safety && a.contains('copy-preview'))
+        FilledButton(onPressed:!_write ? null : () => unawaited(_run(() async {
+          final preview = await _staff!.previewCopy(r);
+          return () { _preview = preview; };
+        })),child:const Text('Preview patient copy')),
+      for (final k in ['withdraw-copy','withdraw-chart']) if (a.contains(k)) _request(k),
+    ];
+  }
+
+  List<Widget> _cConfirmation(String action, Rad01Result r) => [
+    Text(_labels[action]!, style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),
+    const SizedBox(height:8),
+    Text('${r.exam.label} · Report #${r.report} · Version ${r.version} · ${r.exam.modality.toUpperCase()}'),
+    if (action == 'copy') const Text('Only the current patient account can receive this version.'),
+    if (action == 'withdraw-chart') const Text('This also removes access to any active copy of this version.'),
+    if (action == 'escalate') const Text('This records a synthetic alert. Delivery remains unconfirmed.'),
+    const SizedBox(height:12),
+    Wrap(spacing:12,runSpacing:8,children:[
+      FilledButton(key:const ValueKey('rad01-ui02c-confirm'),
+        onPressed:_write ? () => _confirm(action) : null,child:const Text('Confirm')),
+      TextButton(onPressed:_ready ? () => setState(() { _pending = null; _selection = null; }) : null,
+        child:const Text('Cancel')),
+    ]),
+  ];
+
   @override
   Widget build(BuildContext context) {
+    if (rad01ReportingUiStaged && !_patient && widget.meetingId == null) {
+      final available = _valid && !_masked;
+      final r = available && !_busy ? _result : null;
+      final records = available && !_busy ? _records : null;
+      final pending = _pending;
+      return Rad01ResultWorkspaceShell(
+        title:_title, available:available, busy:_busy, writesHeld:widget.source.writesHeld,
+        notice:available ? _notice : null, result:r, records:records,
+        previewActive:r != null && identical(_preview?.result,r) && !r.safety,
+        actions:r == null ? const [] : _cActions(r),
+        confirmation:r != null && pending != null ? _cConfirmation(pending,r) : const [],
+        scroll:_scroll,
+        onRefresh:_ready ? () => unawaited(_load(page:_records?.page ?? 1)) : null,
+        onReview:_ready ? (e) => unawaited(_open(e)) : null,
+        onSafety:_ready ? (e) => unawaited(_open(e,safety:true)) : null,
+        onPrevious:_ready && records != null && records.page > 1
+          ? () => unawaited(_load(page:records.page-1)) : null,
+        onNext:_ready && records != null && records.hasNext
+          ? () => unawaited(_load(page:records.page+1)) : null,
+      );
+    }
     final t = Theme.of(context);
     final m = _meeting;
     return Scaffold(appBar:AppBar(title:Text(_title),actions:[
