@@ -1,5 +1,6 @@
 import 'package:clinic_system_pro/features/patients/presentation/prescription_entry_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/features/doctor_workspace/presentation/doctor_workspace_screen.dart';
 import 'package:clinic_system_pro/features/blood_bank/data/blood_bank_source.dart';
 import 'package:clinic_system_pro/core/sync/run2_blood_bank_fence.dart';
 import 'package:clinic_system_pro/features/blood_bank/presentation/blood_bank_workspace.dart';
@@ -602,6 +603,10 @@ GoRouter createAppRouter({
     refreshListenable: sessionNavigationGuard,
     redirect: (context, state) async {
       final path = state.uri.path;
+      if (path == '/doctor-workspace' &&
+          (sessionNavigationGuard?.canAccessProtectedRoutes != true || loadHomeSession == null)) {
+        return '/login';
+      }
       final supportPath = path == '/support-profile' || path == '/support-administration';
       final guard = sessionNavigationGuard;
       final loader = loadHomeSession;
@@ -617,6 +622,10 @@ GoRouter createAppRouter({
           final actor = current.session;
           if (!guard.canAccessProtectedRoutes || guard.revision != revision || current.disposition != AuthSessionDisposition.ready || actor == null) return '/login';
           final role = actor.role.trim().toLowerCase();
+          if (path == '/doctor-workspace' &&
+              (!doctorWorkspaceStaged || role != 'doctor' || (actor.clinicContextId ?? 0) <= 0)) {
+            return '/home';
+          }
           if (isRetiredSystemRole(role)) return '/login?session=1';
           if (role == supportRole && path != '/support-profile') return '/support-profile';
           if (path == '/support-profile' && role != supportRole) return '/home';
@@ -1883,6 +1892,43 @@ GoRouter createAppRouter({
                     defaultValue: true,
                   ),
                 ),
+              );
+            },
+          ),
+          GoRoute(
+            path: '/doctor-workspace',
+            name: 'doctor-clinical-workspace',
+            builder: (context, state) {
+              final source = appointmentDataSource;
+              final guard = sessionNavigationGuard;
+              final loader = loadHomeSession;
+              if (!doctorWorkspaceStaged || source == null || guard == null ||
+                  loader == null || !guard.canAccessProtectedRoutes ||
+                  !identical(source.sessionNavigationGuard, guard)) {
+                return const Scaffold(body: Center(child: Text('Doctor workspace unavailable.')));
+              }
+              final patientReader = identical(patientDataSource?.sessionNavigationGuard, guard)
+                  ? patientDataSource : null;
+              final vitalsReader = identical(patientVitalsDataSource?.sessionNavigationGuard, guard)
+                  ? patientVitalsDataSource : null;
+              return DoctorWorkspaceScreen(
+                api: source.apiClient, loadSession: loader, guard: guard,
+                patientSource: patientReader, vitalsSource: vitalsReader,
+                onVisit: (id) async {
+                  if (context.mounted && guard.canAccessProtectedRoutes) {
+                    await context.push<void>('/appointments?appointment_id=$id');
+                  }
+                },
+                onChart: patientReader == null ? null : (id) async {
+                  if (context.mounted && guard.canAccessProtectedRoutes) {
+                    await context.push<void>('/patients/$id');
+                  }
+                },
+                onAlerts: clinicalSafetyDataSource == null ? null : () async {
+                  if (context.mounted && guard.canAccessProtectedRoutes) {
+                    await context.push<void>('/clinical-safety');
+                  }
+                },
               );
             },
           ),

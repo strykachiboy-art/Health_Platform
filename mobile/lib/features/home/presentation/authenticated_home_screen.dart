@@ -16,6 +16,7 @@ import 'package:clinic_system_pro/core/session/rel01_role_policy.dart';
 import 'package:clinic_system_pro/features/chat/data/chat_f_scoped_client.dart';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/features/doctor_workspace/presentation/doctor_workspace_screen.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
@@ -531,6 +532,10 @@ List<HomeDestination> homeDestinationsFor({
   }
   if (rad01F1Staged && (clinicContextId ?? 0) > 0 && normalizedRole == 'doctor') {
     destinations.add(const HomeDestination('rad01_f1', 'Radiology planning and authority', '/rad01-f1', Icons.medical_services_outlined));
+  }
+  if (doctorWorkspaceStaged && normalizedRole == 'doctor' && (clinicContextId ?? 0) > 0) {
+    destinations.insert(0, const HomeDestination('doctor_clinical_workspace', 'Doctor workspace',
+        '/doctor-workspace', Icons.space_dashboard_outlined));
   }
   return List<HomeDestination>.unmodifiable(destinations);
 }
