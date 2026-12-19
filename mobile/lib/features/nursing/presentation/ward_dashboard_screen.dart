@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/administration/data/sa_workspace_contract.dart';
 import 'package:clinic_system_pro/features/administration/data/sa_workspace_remote.dart';
 import 'package:clinic_system_pro/features/administration/presentation/sa_workspace_screen.dart';
@@ -16,6 +18,12 @@ import 'package:clinic_system_pro/features/nursing/data/nursing_note_workflow_re
 import 'package:clinic_system_pro/features/nursing/presentation/nursing_notes_screen.dart';
 import 'package:clinic_system_pro/features/nursing/data/nursing_handoff_care_team_remote_data_source.dart';
 import 'package:clinic_system_pro/features/nursing/presentation/nursing_handoffs_care_team_screen.dart';
+
+part 'nursing_workspace_layout.dart';
+
+const nursingWorkspaceUiStaged =
+    bool.fromEnvironment('CLINIC_INTEGRATION_PROFILE') &&
+    bool.fromEnvironment('CSP_NURSING_WORKSPACE_UI_STAGED');
 
 /// P23E.B: online, read-only ward and bed status from the authoritative API.
 /// No automatic retries, PHI cache, offline writes, or local bed decisions.
@@ -38,6 +46,14 @@ class WardDashboardScreen extends StatefulWidget {
 class _WardDashboardScreenState extends State<WardDashboardScreen> {
   late WardAdmissionWorkflowRemoteDataSource _clinicalSource;
   SaSession? _adminSession;
+  bool _nursingView = false;
+  int? _nursingClinicId;
+  int? _nursingUserId;
+  WardBedRecord? _selectedBed;
+  GlobalKey _dockKey = GlobalKey(debugLabel: 'ui05-admission-dock-state');
+  bool _dockBusy = false;
+  bool _boardStale = false;
+  String _wardFilter = '';
   WardPage<WardRecord>? _wards;
   WardRecord? _selected;
   WardOccupancy? _occupancy;
@@ -92,6 +108,13 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
     _wardsGeneration++;
     _detailsGeneration++;
     _adminSession = null;
+    _nursingView = false;
+    _nursingClinicId = null;
+    _nursingUserId = null;
+    _selectedBed = null;
+    _dockBusy = false;
+    _boardStale = false;
+    _wardFilter = '';
     _wards = null;
     _selected = null;
     _occupancy = null;
@@ -119,6 +142,7 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
           : _detailsGeneration == generation);
 
   Future<void> _openWorkflow(Route<void> route) async {
+    if (_dockBusy) return;
     final source = widget.dataSource;
     final guard = source.sessionNavigationGuard;
     final revision = guard.revision;
@@ -132,6 +156,7 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
   }
 
   Future<void> _loadWards({int page = 1, int? selectedId}) async {
+    if (_dockBusy) return;
     final guard = widget.dataSource.sessionNavigationGuard;
     final revision = guard.revision;
     final generation = ++_wardsGeneration;
@@ -139,6 +164,8 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
     if (!mounted) return;
     setState(() {
       _adminSession = null;
+      _selectedBed = null;
+      _wardFilter = '';
       _wards = null;
       _selected = null;
       _occupancy = null;
@@ -155,6 +182,24 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
       return;
     }
     try {
+      // UI selection is not an authorization grant. Existing adapters still
+      // authorize every request and compare the session before/after it.
+      if (nursingWorkspaceUiStaged) {
+        final state = await widget.dataSource.loadSession();
+        if (!_valid(generation, revision, ward: true)) return;
+        final session = state.session;
+        final clinicId = session?.clinicContextId;
+        final userId = session?.userId;
+        final nurse = state.disposition == AuthSessionDisposition.ready &&
+            session != null && session.userId > 0 &&
+            (session.clinicContextId ?? 0) > 0 &&
+            session.role.trim().toLowerCase() == 'nurse';
+        setState(() {
+          _nursingView = nurse;
+          _nursingClinicId = nurse ? clinicId : null;
+          _nursingUserId = nurse ? userId : null;
+        });
+      }
       final result = await widget.dataSource.fetchWards(page: page);
       if (!_valid(generation, revision, ward: true)) return;
       final admin = widget.adminSource;
@@ -173,12 +218,25 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
         }
       }
       if (!_valid(generation, revision, ward: true)) return;
+      if (nursingWorkspaceUiStaged && _nursingView) {
+        final state = await widget.dataSource.loadSession();
+        if (!_valid(generation, revision, ward: true)) return;
+        final session = state.session;
+        if (state.disposition != AuthSessionDisposition.ready ||
+            session == null || session.role.trim().toLowerCase() != 'nurse' ||
+            session.clinicContextId != _nursingClinicId ||
+            session.userId != _nursingUserId ||
+            result.items.any((row) => row.clinicId != _nursingClinicId)) {
+          throw const FormatException('Nursing session changed.');
+        }
+      }
       setState(() {
         _adminSession = adminSession;
         _wards = result;
         _loadingWards = false;
       });
-      if (result.items.isNotEmpty) {
+      if (result.items.isNotEmpty &&
+          (!_nursingView || result.items.any((row) => row.id == selectedId))) {
         final selected = result.items.firstWhere(
           (row) => row.id == selectedId,
           orElse: () => result.items.first,
@@ -195,18 +253,24 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
   }
 
   Future<void> _selectWard(WardRecord ward, {int bedPage = 1}) async {
+    if (_dockBusy) return;
     final guard = widget.dataSource.sessionNavigationGuard;
     final revision = guard.revision;
     final generation = ++_detailsGeneration;
     if (!mounted || !guard.canAccessProtectedRoutes) return;
     setState(() {
       _selected = ward;
+      _selectedBed = null;
       _occupancy = null;
       _beds = null;
       _detailError = null;
       _loadingDetail = true;
     });
     try {
+      if (_nursingView && !await _sameNurse()) {
+        throw const FormatException('Nursing session changed.');
+      }
+      if (!_valid(generation, revision, ward: false)) return;
       final occupancy = await widget.dataSource.fetchOccupancy(wardId: ward.id);
       if (!_valid(generation, revision, ward: false)) return;
       if (occupancy.wardName != ward.name ||
@@ -218,9 +282,14 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
         page: bedPage,
       );
       if (!_valid(generation, revision, ward: false)) return;
+      if (_nursingView && !await _sameNurse()) {
+        throw const FormatException('Nursing session changed.');
+      }
+      if (!_valid(generation, revision, ward: false)) return;
       setState(() {
         _occupancy = occupancy;
         _beds = beds;
+        _boardStale = false;
         _loadingDetail = false;
       });
     } on Object {
@@ -230,6 +299,50 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
         _detailError = 'Bed status unavailable. Refresh to try again.';
       });
     }
+  }
+
+  Future<bool> _sameNurse() async {
+    final state = await widget.dataSource.loadSession();
+    final session = state.session;
+    return state.disposition == AuthSessionDisposition.ready &&
+        session != null && session.role.trim().toLowerCase() == 'nurse' &&
+        session.userId == _nursingUserId &&
+        session.clinicContextId == _nursingClinicId;
+  }
+
+  void _changeWardFilter(String value) {
+    if (!_dockBusy) {
+      setState(() => _wardFilter = value);
+    }
+  }
+
+  void _chooseBoardBed(WardBedRecord bed) {
+    if (_dockBusy || _boardStale ||
+        !widget.dataSource.sessionNavigationGuard.canAccessProtectedRoutes ||
+        _selected?.id != bed.wardId ||
+        !(_beds?.items.any((row) => identical(row, bed)) ?? false)) {
+      return;
+    }
+    if (_selectedBed?.id == bed.id) {
+      return;
+    }
+    setState(() {
+      _dockKey = GlobalKey(debugLabel: 'ui05-admission-dock-state');
+      _selectedBed = bed;
+    });
+  }
+
+  void _boardInteraction(bool busy) {
+    if (!mounted ||
+        !widget.dataSource.sessionNavigationGuard.canAccessProtectedRoutes) {
+      return;
+    }
+    setState(() {
+      _dockBusy = busy;
+      if (!busy && _clinicalSource.writeAttempted) {
+        _boardStale = true;
+      }
+    });
   }
 
   bool _canManage(SaOperation operation) {
@@ -277,6 +390,13 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
     final wards = _wards;
     final occupancy = _occupancy;
     final beds = _beds;
+    if (nursingWorkspaceUiStaged && active && _nursingView) {
+      return _nursingLayout(context);
+    }
+    if (nursingWorkspaceUiStaged && active && _loadingWards &&
+        wards == null && _wardError == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     return Scaffold(
       appBar: AppBar(
         title: const Text('Ward dashboard'),
