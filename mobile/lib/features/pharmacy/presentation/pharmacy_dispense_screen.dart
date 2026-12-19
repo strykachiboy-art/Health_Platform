@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/pharmacy/presentation/pharmacy_dispensing_desk.dart';
 import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 import 'dart:async';
 
@@ -280,7 +281,9 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
   }
 
   Future<void> _pick(bool batch) async {
-    if (!_authorized || _busy || _attempted || widget.source.writeAttempted) return;
+    if (!_authorized || _busy || _attempted || widget.source.writeAttempted) {
+      return;
+    }
     final item = int.tryParse(_itemId.text.trim());
     final quantity = int.tryParse(_quantity.text.trim());
     if (batch && (item == null || item <= 0 || quantity == null || quantity <= 0)) {
@@ -293,7 +296,9 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
       path: batch ? 'api/v1/pharmacy/selection/prescriptions/${widget.prescriptionId}/items/$item/batches' : 'api/v1/pharmacy/selection/prescriptions/${widget.prescriptionId}/items',
       roles: const {'pharmacist'}, inheritedClinic: !batch,
       parents: batch ? const {} : {'prescription_id': widget.prescriptionId}, extra: batch ? {'minimum_quantity': '$quantity'} : const {});
-    if (!mounted || !_authorized || _busy || _attempted || generation != _generation || choice == null || (batch && (int.tryParse(_itemId.text.trim()) != item || int.tryParse(_quantity.text.trim()) != quantity))) return;
+    if (!mounted || !_authorized || _busy || _attempted || generation != _generation || choice == null || (batch && (int.tryParse(_itemId.text.trim()) != item || int.tryParse(_quantity.text.trim()) != quantity))) {
+      return;
+    }
     if (batch) { _batchId.text = '${choice.id}'; } else { _itemId.text = '${choice.id}'; _batchId.clear(); }
     _invalidateReview();
   }
@@ -307,7 +312,7 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
     key: ValueKey(key),
     controller: controller,
     keyboardType: numeric ? TextInputType.number : TextInputType.text,
-    onChanged: (_) { if (identical(controller, _itemId)) _batchId.clear(); _invalidateReview(); },
+    onChanged: (_) { if (identical(controller, _itemId)) { _batchId.clear(); } _invalidateReview(); },
     decoration: InputDecoration(labelText: label),
   );
 
@@ -316,6 +321,13 @@ class _PharmacyDispenseScreenState extends State<PharmacyDispenseScreen> {
     if (!_authorized) {
       return const Scaffold(
         body: Center(child: Text('Pharmacy session unavailable.')),
+      );
+    }
+    if (pharmacyDeskStaged) {
+      return PharmacyDispensingDesk(
+        source: widget.source,
+        patientId: widget.patientId,
+        prescriptionId: widget.prescriptionId,
       );
     }
     final canSubmit =

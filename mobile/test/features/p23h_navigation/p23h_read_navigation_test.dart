@@ -40,7 +40,7 @@ ApiClient _api(MockClient client) => ApiClient(
 );
 
 void main() {
-  test('home pharmacy stock entry requires admin/pharmacist and clinic', () {
+  test('home pharmacy stock entry requires pharmacist and clinic', () {
     bool hasStock(String role, int? clinicId) =>
         homeDestinationsFor(role: role, clinicContextId: clinicId).any(
           (entry) =>
@@ -48,7 +48,7 @@ void main() {
               entry.path == '/pharmacy/stock',
         );
 
-    expect(hasStock('ADMIN', 3), isTrue);
+    expect(hasStock('ADMIN', 3), isFalse);
     expect(hasStock('pharmacist', 3), isTrue);
     expect(hasStock('PHARMACIST', null), isFalse);
     expect(hasStock('doctor', 3), isFalse);
