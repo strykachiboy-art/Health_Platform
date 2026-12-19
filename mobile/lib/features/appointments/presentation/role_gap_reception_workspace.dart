@@ -1,11 +1,19 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:clinic_system_pro/core/sync/appointment_create_queue_producer.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_reception_policy.dart';
 import '../../chat/data/chat_f_scoped_client.dart';
 import '../../chat/data/clinic_chat_read_remote_data_source.dart';
 import '../../chat/presentation/chat_f_screen_protection.dart';
 import '../../profile/data/staff_directory_remote.dart';
 import '../data/role_gap_reception_source.dart';
+
+part 'reception_workspace_layout.dart';
+
+const receptionWorkspaceUiStaged = roleGapReceptionStaged &&
+    bool.fromEnvironment('CLINIC_INTEGRATION_PROFILE') &&
+    bool.fromEnvironment('CSP_RECEPTION_WORKSPACE_UI_STAGED');
 
 class RoleGapReceptionWorkspace extends StatefulWidget {
   const RoleGapReceptionWorkspace({super.key, required this.read});
@@ -20,6 +28,15 @@ class _RoleGapReceptionWorkspaceState extends State<RoleGapReceptionWorkspace> w
   bool _busy = false, _closed = false, _confirmed = false, _issueConfirmed = false;
   String _message = 'Checking clinic authority';
   int _page = 1, _hostPage = 1;
+  int? _clinicId;
+  final _pageSearch = TextEditingController();
+  final _outerScroll = ScrollController();
+  _AttendanceFilter _pageFilter = _AttendanceFilter.all;
+  bool get _receptionView => receptionWorkspaceUiStaged && _role == 'receptionist';
+  void _resetPageFilter() {
+    _pageSearch.clear();
+    _pageFilter = _AttendanceFilter.all;
+  }
   bool _next = false, _hostNext = false;
   List<AttendanceRecord> _attendance = [];
   List<VisitorRecord> _visitors = [];
@@ -46,7 +63,7 @@ class _RoleGapReceptionWorkspaceState extends State<RoleGapReceptionWorkspace> w
     for (final c in [_value,_name,_location,_duration,_search,_code]) { c.clear(); }
   }
   void _invalidate() {
-    _closed = true; _client.dispose(); _clear(); _attendance = []; _visitors = []; _role = null; _busy = false;
+    _closed = true; _client.dispose(); _clear(); _resetPageFilter(); _attendance = []; _visitors = []; _role = null; _clinicId = null; _busy = false;
     if (mounted) { setState(() => _message = 'Session or foreground access ended. Records cleared. Reopen workspace.'); }
   }
   @override
@@ -57,7 +74,8 @@ class _RoleGapReceptionWorkspaceState extends State<RoleGapReceptionWorkspace> w
   void dispose() {
     widget.read.sessionNavigationGuard.removeListener(_invalidate);
     WidgetsBinding.instance.removeObserver(this); _closed = true; _client.dispose();
-    for (final c in [_value,_name,_location,_duration,_search,_code]) { c.dispose(); }
+    for (final c in [_value,_name,_location,_duration,_search,_code,_pageSearch]) { c.dispose(); }
+    _outerScroll.dispose();
     super.dispose();
   }
   Future<void> _guard() async {
@@ -72,7 +90,7 @@ class _RoleGapReceptionWorkspaceState extends State<RoleGapReceptionWorkspace> w
       final a = await _client.check();
       if (!_current) return;
       final role = a.role.trim().toLowerCase();
-      setState(() { _role = role; _mode = receptionRoles.contains(role) ? 'queue' : 'visitors'; });
+      setState(() { _role = role; _clinicId = a.clinicContextId; _mode = receptionRoles.contains(role) ? 'queue' : 'visitors'; });
       await _load(1);
     } on Object { _invalidate(); }
   }
@@ -81,7 +99,7 @@ class _RoleGapReceptionWorkspaceState extends State<RoleGapReceptionWorkspace> w
     setState(() { _busy = true; _badge = null; _verified = null; _message = 'Checking fresh server evidence…'; });
     try { await _guard(); if (!_current) return; await work(); }
     on Object {
-      if (_current) { setState(() { _attendance = []; _visitors = []; _clear(); _next = false; _message = _source.blocked ? 'Write outcome unconfirmed. Do not resubmit; refresh authorized records.' : 'Request rejected or evidence changed. Refresh before continuing.'; }); }
+      if (_current) { setState(() { _attendance = []; _visitors = []; _clear(); _resetPageFilter(); _next = false; _message = _source.blocked ? 'Write outcome unconfirmed. Do not resubmit; refresh authorized records.' : 'Request rejected or evidence changed. Refresh before continuing.'; }); }
     } finally { if (_current) { setState(() => _busy = false); } }
   }
   Future<void> _pageData(int page) async {
@@ -94,13 +112,34 @@ class _RoleGapReceptionWorkspaceState extends State<RoleGapReceptionWorkspace> w
     }
   }
   Future<void> _load(int page) => _run(() async {
-    setState(() { _clear(); _attendance = []; _visitors = []; _next = false; });
+    setState(() { _clear(); _resetPageFilter(); _attendance = []; _visitors = []; _next = false; });
     await _pageData(page);
   });
   Future<void> _pickVisit(AttendanceRecord row) => _run(() async {
+    if (_receptionView) {
+      setState(_clear);
+    }
     final fresh = await _source.detail(row.id); await _guard();
     if (fresh.patient != row.patient) { throw const FormatException('Patient changed'); }
-    if (_current) { setState(() { _clear(); _visit = fresh; _message = 'Fresh attendance record selected. Review verified patient identity.'; }); }
+    if (_current) {
+      setState(() {
+        _clear();
+        _visit = fresh;
+        // A sole documented action can be presented, but never submitted
+        // without the existing explicit identity and action confirmation.
+        if (_receptionView && fresh.actions.length == 1) {
+          _action = fresh.actions.single;
+        }
+        _message = 'Fresh attendance record selected. Review verified patient identity.';
+      });
+      if (_receptionView) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _current && _outerScroll.hasClients) {
+            _outerScroll.jumpTo(0);
+          }
+        });
+      }
+    }
   });
   Future<void> _attendanceWrite() async {
     final visit = _visit, action = _action;
@@ -143,6 +182,42 @@ class _RoleGapReceptionWorkspaceState extends State<RoleGapReceptionWorkspace> w
       setState(_clear); await _pageData(_page);
     });
   }
+  void _filter(_AttendanceFilter filter) {
+    if (!_ready || _pageFilter == filter) return;
+    setState(() {
+      _pageFilter = filter;
+      // Never leave a previous patient/action selected after changing scope.
+      _clear();
+    });
+  }
+
+  void _queryChanged(String _) {
+    if (!_ready) return;
+    setState(_clear);
+  }
+
+  void _visitorsTab() {
+    if (!_ready || !visitorRoles.contains(_role)) return;
+    setState(() => _mode = 'visitors');
+    unawaited(_load(1));
+  }
+
+  // These are the existing authorized GoRouter destinations, never a grant
+  // to dispense, order, report, or open the laboratory workspace.
+  Future<void> _openExisting(String path) async {
+    if (!_ready || !_receptionView) return;
+    final router = GoRouter.maybeOf(context);
+    if (router == null) return;
+    await _run(() async {
+      if (!mounted || !_current || !_receptionView) return;
+      final nav = Navigator.of(context);
+      if (nav.canPop()) {
+        nav.pop(); // Close the protected attendance surface before navigation.
+      }
+      await router.push<void>(path);
+    });
+  }
+
   Widget _field(TextEditingController c,String label,int max) => TextField(controller:c,enabled:_ready,maxLength:max,decoration:InputDecoration(labelText:label),onChanged:(_) => setState(() { _confirmed = false; _issueConfirmed = false; }));
   Widget _button(String label,Future<void> Function() work,bool enabled) => OutlinedButton(onPressed:enabled?()=>unawaited(work()):null,child:Text(label));
   Widget _confirm(String label) => CheckboxListTile(value:_confirmed,onChanged:_writable?(v)=>setState(()=>_confirmed=v==true):null,title:Text(label));
@@ -150,6 +225,15 @@ class _RoleGapReceptionWorkspaceState extends State<RoleGapReceptionWorkspace> w
   String _time(DateTime? d) => d == null ? 'Not recorded' : d.toLocal().toString();
   @override
   Widget build(BuildContext context) {
+    if (_receptionView) {
+      return Theme(
+        data: _receptionTheme(),
+        child: _mode == 'queue' ? _attendanceWorkspace() : _legacyWorkspace(),
+      );
+    }
+    return _legacyWorkspace();
+  }
+  Widget _legacyWorkspace() {
     final visit=_visit,visitor=_visitor,badge=_badge,verified=_verified;
     return Scaffold(appBar:AppBar(title:const Text('Reception and visitor operations')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(16),children:[
       Text(_message), if(_busy) const LinearProgressIndicator(),

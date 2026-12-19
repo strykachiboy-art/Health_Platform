@@ -295,7 +295,11 @@ void main() {
     'accountant',
   ]) {
     testWidgets('role $role cannot operate the create form', (tester) async {
-      final client = MockClient((_) async => http.Response('{}', 500));
+      var calls = 0;
+      final client = MockClient((_) async {
+        calls++;
+        return http.Response('{}', 500);
+      });
       addTearDown(client.close);
       final queue = _QueueHarness();
       addTearDown(queue.close);
@@ -312,14 +316,19 @@ void main() {
       );
       router.go('/appointments/create');
       await tester.pumpAndSettle();
+      // REL01 denies this deep link before the create screen can mount.
+      expect(router.routerDelegate.currentConfiguration.uri.path, '/home');
+      expect(find.byKey(const ValueKey('p22-home-shell')), findsOneWidget);
+      expect(find.byType(AppointmentCreateScreen), findsNothing);
       expect(
-        find.byKey(const ValueKey('appointment-create-denied')),
-        findsOneWidget,
+        find.byKey(const ValueKey('appointment-create-ready')),
+        findsNothing,
       );
       expect(
         find.byKey(const ValueKey('appointment-create-submit')),
         findsNothing,
       );
+      expect(calls, 0);
     });
   }
 
