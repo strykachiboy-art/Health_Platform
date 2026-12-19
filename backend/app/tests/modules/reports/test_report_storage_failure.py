@@ -146,6 +146,8 @@ def test_report_db_commit_failure_does_not_leave_persisted_artifact(
     tmp_path,
     monkeypatch,
 ):
+    from app.core.enums.role_enums import Role
+
     monkeypatch.chdir(tmp_path)
 
     clinic_id = user.clinic_id
@@ -162,6 +164,7 @@ def test_report_db_commit_failure_does_not_leave_persisted_artifact(
             id=user.id,
             clinic_id=clinic_id,
             is_active=True,
+            role=Role.ADMIN,
         ),
     )
 
@@ -192,7 +195,7 @@ def test_report_db_commit_failure_does_not_leave_persisted_artifact(
 
     monkeypatch.setitem(
         service._GATHERERS,
-        ReportType.PATIENTS,
+        ReportType.STAFF,
         lambda requested_clinic_id, filters: [
             {
                 "id": 1,
@@ -248,7 +251,7 @@ def test_report_db_commit_failure_does_not_leave_persisted_artifact(
         service.generate_report(
             requester_user_id=user.id,
             clinic_id=clinic_id,
-            report_type=ReportType.PATIENTS,
+            report_type=ReportType.STAFF,
             report_format=ReportFormat.CSV,
             filters=None,
         )

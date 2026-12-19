@@ -417,10 +417,22 @@ def test_get_consultation_success(
     app,
     clinic,
     auth_headers_for,
-    user,
+    make_staff,
+    make_patient,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.ADMIN)
+    from app.extensions import db
+    from app.modules.consultation.models.consultation_model import Consultation
+
+    doctor = make_staff(clinic, role=Role.DOCTOR)
+    record_patient = make_patient(clinic, id=1)
+    db.session.add(Consultation(
+        clinic_id=clinic.id, patient_id=record_patient.id,
+        staff_id=doctor.id, status=ConsultationStatus.IN_PROGRESS,
+        chief_complaint='Synthetic authorized route fixture',
+    ))
+    db.session.flush()
+    headers = _r02b_role_headers(app, doctor.user, role=Role.DOCTOR)
 
     consultation = make_consultation(
         clinic_id=clinic.id,
@@ -704,7 +716,7 @@ def test_cancel_consultation_success(
     user,
     monkeypatch,
 ):
-    headers = _r02b_role_headers(app, user, role=Role.NURSE)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     consultation = make_consultation(
         clinic_id=clinic.id,
@@ -812,10 +824,22 @@ def test_patient_consultations_success(
     app,
     clinic,
     auth_headers_for,
-    user,
+    make_staff,
+    make_patient,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.ADMIN)
+    from app.extensions import db
+    from app.modules.consultation.models.consultation_model import Consultation
+
+    doctor = make_staff(clinic, role=Role.DOCTOR)
+    record_patient = make_patient(clinic, id=55)
+    db.session.add(Consultation(
+        clinic_id=clinic.id, patient_id=record_patient.id,
+        staff_id=doctor.id, status=ConsultationStatus.IN_PROGRESS,
+        chief_complaint='Synthetic authorized route fixture',
+    ))
+    db.session.flush()
+    headers = _r02b_role_headers(app, doctor.user, role=Role.DOCTOR)
 
     consultations = [
         make_consultation(
@@ -1464,10 +1488,11 @@ def test_staff_consultations_success(
     app,
     clinic,
     auth_headers_for,
-    user,
+    make_staff,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.ADMIN)
+    doctor = make_staff(clinic, role=Role.DOCTOR, id=77)
+    headers = _r02b_role_headers(app, doctor.user, role=Role.DOCTOR)
 
     consultations = [
         make_consultation(
@@ -1706,10 +1731,7 @@ def test_pagination_rejects_invalid_page(
     user,
     path,
 ):
-    headers = auth_headers_for(
-        user,
-        role=Role.ADMIN,
-    )
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     response = app.test_client().get(
         path,
@@ -1738,10 +1760,7 @@ def test_pagination_rejects_non_integer_page(
     user,
     path,
 ):
-    headers = auth_headers_for(
-        user,
-        role=Role.ADMIN,
-    )
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     response = app.test_client().get(
         path,
@@ -1773,10 +1792,7 @@ def test_pagination_rejects_invalid_per_page(
     user,
     path,
 ):
-    headers = auth_headers_for(
-        user,
-        role=Role.ADMIN,
-    )
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     response = app.test_client().get(
         path,
@@ -1805,10 +1821,7 @@ def test_pagination_rejects_per_page_above_maximum(
     user,
     path,
 ):
-    headers = auth_headers_for(
-        user,
-        role=Role.ADMIN,
-    )
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     response = app.test_client().get(
         path,
@@ -1958,7 +1971,7 @@ def test_active_templates_admin_without_clinic_filter(
     user,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.ADMIN)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
     called = {}
 
     def fake_get_active_templates(**kwargs):
@@ -1988,7 +2001,7 @@ def test_active_templates_admin_with_clinic_filter(
     user,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.ADMIN)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
     called = {}
 
     def fake_get_active_templates(**kwargs):
@@ -2016,7 +2029,7 @@ def test_active_templates_admin_cannot_select_another_clinic(
     user,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.ADMIN)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
     called = {"value": False}
 
     def fake_get_active_templates(**kwargs):
@@ -2110,7 +2123,7 @@ def test_active_templates_rejects_non_integer_clinic_id(
     auth_headers_for,
     user,
 ):
-    headers = auth_headers_for(user, role=Role.ADMIN)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     response = app.test_client().get(
         "/api/v1/consultations/templates?clinic_id=abc",
@@ -2130,7 +2143,7 @@ def test_active_templates_rejects_non_positive_clinic_id(
     auth_headers_for,
     user,
 ):
-    headers = auth_headers_for(user, role=Role.ADMIN)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     response = app.test_client().get(
         "/api/v1/consultations/templates?clinic_id=0",
@@ -2151,7 +2164,7 @@ def test_active_templates_forwards_pagination(
     user,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.ADMIN)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     pagination = make_pagination(
         page=2,
@@ -2443,7 +2456,7 @@ def test_route_returns_domain_error_status(
     user,
     monkeypatch,
 ):
-    headers = auth_headers_for(user, role=Role.ADMIN)
+    headers = _r02b_role_headers(app, user, role=Role.DOCTOR)
 
     def fake_get_consultation(**kwargs):
         raise ValidationError("Consultation not found")

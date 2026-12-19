@@ -370,6 +370,7 @@ def test_cross_clinic_emar_is_denied(
     )
 
     other_clinic = Clinic(
+        organization_id=clinic.organization_id,
         name=(
             f"Other Clinic {clinic.id}"
         )

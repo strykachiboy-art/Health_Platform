@@ -1127,6 +1127,7 @@ def discharge_summary_amendments_route(admission_id: int):
 
 @ward_bp.get('/admissions/<int:admission_id>/problem-context')
 @role_required(Role.DOCTOR, Role.NURSE)
+@active_staff_required
 def admission_problem_context_route(admission_id):
     """Current confirmed problem review for nursing and discharge planning."""
     from app.modules.patient.problems.routes import _respond

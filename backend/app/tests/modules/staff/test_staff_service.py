@@ -843,7 +843,7 @@ def test_change_staff_status_revokes_user_tokens_for_suspended_or_terminated_sta
     )
 
     assert result.status == new_status
-    revoke_tokens.assert_called_once_with(staff.user_id)
+    revoke_tokens.assert_called_once_with(staff.user_id, reason="staff_access_revoked")
 
 
 def test_change_staff_status_does_not_revoke_user_tokens_for_on_leave(

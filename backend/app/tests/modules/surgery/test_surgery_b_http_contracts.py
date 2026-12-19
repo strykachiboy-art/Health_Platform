@@ -75,7 +75,8 @@ def test_registered_contracts_are_documentation_only(app):
         (r.rule, method) for r in app.url_map.iter_rules()
         for method in r.methods if method not in ("HEAD", "OPTIONS")
     }
-    assert len(routes) == 25, routes
+    assert routes == _R15_SURGERY_HTTP
+    assert_r15_documentation_routes(app)
     forbidden_words = ("execute", "induction", "complete", "transfer", "emar", "sign_out", "discharge", "bill", "pacu")
     assert all(not any(word in path.lower() for word in forbidden_words)
                for path, _ in routes)
@@ -144,13 +145,24 @@ def test_inactive_or_foreign_clinic_actor_rejected(client, clinic, make_clinic, 
     actor = actors["doctor"][0]
     response = client.post("/api/v1/surgery/bookings", json=_book(),
         headers=auth_headers_for(actor.user, clinic_context_id=foreign.id))
-    assert response.status_code in (403, 404, 422)
+    assert response.status_code == 401
     assert calls == []
+    from app.core.auth.user.services.user_service import issue_auth_tokens
+    from app.modules.clinic.models.organization_model import ClinicMembership, TenantMembership
+    from app.extensions import db
+    db.session.add(TenantMembership(organization_id=clinic.organization_id, user_id=actor.user_id,
+                                   role="member", status="active", is_active=True))
+    db.session.flush()
+    db.session.add(ClinicMembership(organization_id=clinic.organization_id, clinic_id=clinic.id,
+                                   user_id=actor.user_id, role=Role.DOCTOR.value, is_active=True))
+    db.session.flush()
+    with client.application.test_request_context():
+        access = issue_auth_tokens(actor.user, clinic_context_id=clinic.id)["access_token"]
     actor.status = StaffStatus.SUSPENDED
     from app.extensions import db
     db.session.flush()
     suspended = client.post("/api/v1/surgery/bookings", json=_book(),
-                            headers=_headers(actors))
+                            headers={"Authorization": "Bearer " + access})
     assert suspended.status_code == 403
     assert calls == []
 
@@ -337,3 +349,49 @@ def test_report_signatures_reconciles_after_scope_check(client, clinic, actors, 
     assert "attestation_note" not in str(resp.get_json())
     assert "procedure_narrative" not in str(resp.get_json())
     assert len(calls) == 1
+
+_R15_SURGERY_HTTP = frozenset({
+    ('/api/v1/surgery/anesthesia/<int:assessment_id>/attest', 'POST'),
+    ('/api/v1/surgery/anesthesia/<int:assessment_id>/baselines', 'POST'),
+    ('/api/v1/surgery/bookings', 'POST'),
+    ('/api/v1/surgery/bookings/<int:booking_id>', 'GET'),
+    ('/api/v1/surgery/bookings/<int:booking_id>', 'PATCH'),
+    ('/api/v1/surgery/bookings/<int:booking_id>/cancel', 'POST'),
+    ('/api/v1/surgery/cases', 'POST'),
+    ('/api/v1/surgery/cases/<int:case_id>/bookings', 'GET'),
+    ('/api/v1/surgery/cases/<int:case_id>/checklists/<phase>', 'GET'),
+    ('/api/v1/surgery/cases/<int:case_id>/checklists/<phase>', 'POST'),
+    ('/api/v1/surgery/cases/<int:case_id>/consents', 'GET'),
+    ('/api/v1/surgery/cases/<int:case_id>/consents', 'POST'),
+    ('/api/v1/surgery/cases/<int:case_id>/preanesthesia', 'GET'),
+    ('/api/v1/surgery/cases/<int:case_id>/preanesthesia', 'POST'),
+    ('/api/v1/surgery/cases/<int:case_id>/reports', 'GET'),
+    ('/api/v1/surgery/consents/<int:consent_id>/verify', 'POST'),
+    ('/api/v1/surgery/consents/<int:consent_id>/withdraw', 'POST'),
+    ('/api/v1/surgery/privileges', 'POST'),
+    ('/api/v1/surgery/privileges/<int:privilege_id>/revoke', 'POST'),
+    ('/api/v1/surgery/reports', 'POST'),
+    ('/api/v1/surgery/reports/<int:report_id>', 'GET'),
+    ('/api/v1/surgery/reports/<int:report_id>', 'PATCH'),
+    ('/api/v1/surgery/reports/<int:report_id>/sign', 'POST'),
+    ('/api/v1/surgery/reports/<int:report_id>/signatures', 'GET'),
+    ('/api/v1/surgery/selection/patients/<int:patient_id>/cases', 'GET'),
+    ('/api/v1/surgery/selection/theatres', 'GET'),
+    ('/api/v1/surgery/theatres', 'POST'),
+})
+
+def assert_r15_documentation_routes(app):
+    """Review the exact staged documentation surface without authorizing operative actions."""
+    expanded = {
+        (rule.rule, method)
+        for rule in app.url_map.iter_rules() if "/surgery" in rule.rule
+        for method in rule.methods if method not in ("HEAD", "OPTIONS")
+    }
+    expected = _R15_SURGERY_HTTP | {
+        ("/api/v1/dashboard/surgery", "GET"),
+        ("/api/v1/dashboard/surgery/cases/<int:surgical_case_id>", "GET"),
+    }
+    assert expanded == expected, (expanded - expected, expected - expanded)
+    for rule in app.url_map.iter_rules():
+        if rule.rule.startswith("/api/v1/surgery/"):
+            assert rule.endpoint.startswith("surgery_http.")

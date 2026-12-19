@@ -1409,18 +1409,20 @@ def test_build_ai_aggregates_returns_zeroes_when_empty(
 )
 def test_build_ai_aggregates_rejects_invalid_clinic_id(
     clinic_id,
+    app,
 ):
-    with pytest.raises(
-        ValueError,
-        match="must be a positive integer",
-    ):
-        dashboard_widget_service.build_ai_aggregates(
-            period=DashboardPeriodSchema(
-                date_from=_utcnow().date(),
-                date_to=_utcnow().date(),
-            ),
-            clinic_id=clinic_id,
-        )
+    with app.app_context():
+        with pytest.raises(
+            ValueError,
+            match="must be a positive integer",
+        ):
+            dashboard_widget_service.build_ai_aggregates(
+                period=DashboardPeriodSchema(
+                    date_from=_utcnow().date(),
+                    date_to=_utcnow().date(),
+                ),
+                clinic_id=clinic_id,
+            )
 
 
 @pytest.mark.parametrize(

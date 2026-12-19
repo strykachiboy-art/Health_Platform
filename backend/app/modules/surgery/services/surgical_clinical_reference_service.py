@@ -167,10 +167,16 @@ def _source(kind: str, source_id: int, report):
             items=[(i.id,i.test_id,i.result_value,_value(i.flag)) for i in items])
 
     if kind == 'billing':
-        row = db.session.execute(select(Invoice).where(
+        # Fingerprint database-typed values, not unrefreshed ORM attributes.
+        # Invoice amounts can enter the ORM with two decimals and reload with
+        # the column's three decimals without any financial change.
+        row = db.session.execute(select(
+            Invoice.id, Invoice.invoice_number, Invoice.status,
+            Invoice.total_amount, Invoice.amount_paid, Invoice.currency,
+        ).where(
             Invoice.id == source_id, Invoice.clinic_id == clinic_id,
             Invoice.patient_id == patient_id,
-        )).scalar_one_or_none()
+        )).one_or_none()
         if row is None:
             raise NotFoundError('Same-clinic same-patient invoice not found')
         if _value(row.status) in (InvoiceStatus.DRAFT.value, InvoiceStatus.CANCELLED.value):

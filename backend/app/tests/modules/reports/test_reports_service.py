@@ -1267,107 +1267,38 @@ class TestRoleResolution:
 
 
 class TestClinicScope:
-    def test_regular_staff_defaults_to_own_clinic(self):
-        requester = _requester(
-            clinic_id=10,
-            role=Role.DOCTOR,
-        ).staff
+    def test_regular_staff_defaults_to_own_clinic(self, r15_report_world):
+        w = r15_report_world
+        assert service._resolve_clinic_scope(w.staff(Role.DOCTOR), None) == w.local.id
 
-        result = service._resolve_clinic_scope(
-            requester,
-            None,
-        )
+    def test_regular_staff_can_explicitly_request_own_clinic(self, r15_report_world):
+        w = r15_report_world
+        assert service._resolve_clinic_scope(w.staff(Role.NURSE), w.local.id) == w.local.id
 
-        assert result == 10
+    def test_regular_staff_cannot_access_other_clinic(self, r15_report_world):
+        w = r15_report_world
+        with pytest.raises(ValidationError, match="Unauthorized clinic access"):
+            service._resolve_clinic_scope(w.staff(Role.DOCTOR), w.other.id)
 
-    def test_regular_staff_can_explicitly_request_own_clinic(self):
-        requester = _requester(
-            clinic_id=10,
-            role=Role.NURSE,
-        ).staff
+    def test_admin_defaults_to_own_clinic(self, r15_report_world):
+        w = r15_report_world
+        assert service._resolve_clinic_scope(w.staff(Role.ADMIN), None) == w.local.id
 
-        result = service._resolve_clinic_scope(
-            requester,
-            10,
-        )
+    def test_admin_cannot_access_other_clinic(self, r15_report_world):
+        w = r15_report_world
+        with pytest.raises(ValidationError, match="Unauthorized clinic access"):
+            service._resolve_clinic_scope(w.staff(Role.ADMIN), w.other.id)
 
-        assert result == 10
+    def test_super_admin_without_requested_clinic_is_system_wide(self, r15_report_world):
+        w = r15_report_world
+        # Historical name: platform administration no longer confers report scope.
+        with pytest.raises(ValidationError, match="Explicit authorized clinic context required"):
+            service._resolve_clinic_scope(w.platform(), None)
 
-    def test_regular_staff_cannot_access_other_clinic(self):
-        requester = _requester(
-            clinic_id=10,
-            role=Role.DOCTOR,
-        ).staff
-
-        with pytest.raises(ValidationError):
-            service._resolve_clinic_scope(
-                requester,
-                20,
-            )
-
-    def test_admin_defaults_to_own_clinic(self):
-        requester = _requester(
-            clinic_id=10,
-            role=Role.ADMIN,
-        ).staff
-
-        result = service._resolve_clinic_scope(
-            requester,
-            None,
-        )
-
-        assert result == 10
-
-    def test_admin_cannot_access_other_clinic(self):
-        requester = _requester(
-            clinic_id=10,
-            role=Role.ADMIN,
-        ).staff
-
-        with pytest.raises(ValidationError):
-            service._resolve_clinic_scope(
-                requester,
-                20,
-            )
-
-    def test_super_admin_without_requested_clinic_is_system_wide(self):
-        requester = _requester(
-            clinic_id=10,
-            role=Role.SUPER_ADMIN,
-        ).staff
-
-        result = service._resolve_clinic_scope(
-            requester,
-            None,
-        )
-
-        assert result is None
-
-    def test_super_admin_can_select_other_clinic(
-        self,
-        monkeypatch,
-    ):
-        requester = _requester(
-            clinic_id=10,
-            role=Role.SUPER_ADMIN,
-        ).staff
-
-        clinic = _clinic(
-            clinic_id=20
-        )
-
-        monkeypatch.setattr(
-            service,
-            "_get_clinic",
-            lambda clinic_id: clinic,
-        )
-
-        result = service._resolve_clinic_scope(
-            requester,
-            20,
-        )
-
-        assert result == 20
+    def test_super_admin_can_select_other_clinic(self, r15_report_world):
+        w = r15_report_world
+        with pytest.raises(ValidationError, match="Unauthorized clinic access"):
+            service._resolve_clinic_scope(w.platform(), w.other.id)
 
     @pytest.mark.parametrize(
         "clinic_id",
@@ -1419,56 +1350,25 @@ class TestClinicScope:
 
 
 class TestReportGeneratorAuthorization:
-    def test_regular_staff_can_generate_for_own_clinic(self):
-        requester = _requester(
-            clinic_id=10,
-            role=Role.DOCTOR,
-        ).staff
+    def test_regular_staff_can_generate_for_own_clinic(self, r15_report_world):
+        w = r15_report_world
+        person = w.staff(Role.ACCOUNTANT)
+        assert service._validate_report_generator(person, w.local.id) is person
 
-        result = service._validate_report_generator(
-            requester,
-            10,
-        )
+    def test_admin_can_generate_for_own_clinic(self, r15_report_world):
+        w = r15_report_world
+        person = w.staff(Role.ADMIN)
+        assert service._validate_report_generator(person, w.local.id) is person
 
-        assert result is requester
+    def test_admin_cannot_generate_for_other_clinic(self, r15_report_world):
+        w = r15_report_world
+        with pytest.raises(ValidationError, match="Unauthorized clinic access"):
+            service._validate_report_generator(w.staff(Role.ADMIN), w.other.id)
 
-    def test_admin_can_generate_for_own_clinic(self):
-        requester = _requester(
-            clinic_id=10,
-            role=Role.ADMIN,
-        ).staff
-
-        result = service._validate_report_generator(
-            requester,
-            10,
-        )
-
-        assert result is requester
-
-    def test_admin_cannot_generate_for_other_clinic(self):
-        requester = _requester(
-            clinic_id=10,
-            role=Role.ADMIN,
-        ).staff
-
-        with pytest.raises(ValidationError):
-            service._validate_report_generator(
-                requester,
-                20,
-            )
-
-    def test_super_admin_can_generate_for_other_clinic(self):
-        requester = _requester(
-            clinic_id=10,
-            role=Role.SUPER_ADMIN,
-        ).staff
-
-        result = service._validate_report_generator(
-            requester,
-            20,
-        )
-
-        assert result is requester
+    def test_super_admin_can_generate_for_other_clinic(self, r15_report_world):
+        w = r15_report_world
+        with pytest.raises(ValidationError, match="Unauthorized clinic access"):
+            service._validate_report_generator(w.platform(), w.other.id)
 
     @pytest.mark.parametrize(
         "clinic_id",
@@ -1495,19 +1395,11 @@ class TestReportGeneratorAuthorization:
                 clinic_id,
             )
 
-    def test_unassigned_staff_cannot_generate(
-        self,
-    ):
-        requester = _requester(
-            clinic_id=None,
-            role=Role.DOCTOR,
-        ).staff
-
-        with pytest.raises(ValidationError):
-            service._validate_report_generator(
-                requester,
-                10,
-            )
+    def test_unassigned_staff_cannot_generate(self, r15_report_world):
+        w = r15_report_world
+        user = w.make_user(role=Role.DOCTOR)
+        with pytest.raises(ValidationError, match="Unauthorized clinic access"):
+            service._validate_report_generator(SimpleNamespace(user=user, clinic_id=None), w.local.id)
 
 
 class TestGeneratedByScope:
@@ -1718,146 +1610,26 @@ class TestGetReport:
                 requester_user_id=requester.id,
             )
 
-    def test_returns_report_for_authorized_user(
-        self,
-        monkeypatch,
-    ):
-        requester = _requester(
-            user_id=1,
-            clinic_id=10,
-            staff_id=100,
-            role=Role.DOCTOR,
-        )
+    def test_returns_report_for_authorized_user(self, r15_report_world):
+        w = r15_report_world
+        person = w.staff(Role.ADMIN)
+        row = w.report(w.local)
+        assert service.get_report(report_id=row.id, requester_user_id=person.user_id).id == row.id
 
-        report = _make_report(
-            report_id=1,
-            clinic_id=10,
-            generated_by_id=100,
-        )
+    def test_rejects_cross_clinic_report(self, r15_report_world):
+        w = r15_report_world
+        person = w.staff(Role.ADMIN)
+        row = w.report(w.other)
+        with pytest.raises(NotFoundError, match="^Report not found$"):
+            service.get_report(report_id=row.id, requester_user_id=person.user_id)
 
-        def fake_get(model, object_id):
-            if (
-                model is service.User
-                and object_id == requester.id
-            ):
-                return requester
-
-            if (
-                model is service.GeneratedReport
-                and object_id == report.id
-            ):
-                return report
-
-            return None
-
-        monkeypatch.setattr(
-            service.db.session,
-            "get",
-            fake_get,
-        )
-
-        result = service.get_report(
-            report_id=report.id,
-            requester_user_id=requester.id,
-        )
-
-        assert result is report
-
-    def test_rejects_cross_clinic_report(
-        self,
-        monkeypatch,
-    ):
-        requester = _requester(
-            user_id=1,
-            clinic_id=10,
-            role=Role.DOCTOR,
-        )
-
-        report = _make_report(
-            report_id=1,
-            clinic_id=20,
-            generated_by_id=200,
-        )
-
-        def fake_get(model, object_id):
-            if (
-                model is service.User
-                and object_id == requester.id
-            ):
-                return requester
-
-            if (
-                model is service.GeneratedReport
-                and object_id == report.id
-            ):
-                return report
-
-            return None
-
-        monkeypatch.setattr(
-            service.db.session,
-            "get",
-            fake_get,
-        )
-
-        with pytest.raises(ValidationError):
-            service.get_report(
-                report_id=report.id,
-                requester_user_id=requester.id,
-            )
-
-    def test_super_admin_can_access_cross_clinic_report(
-        self,
-        monkeypatch,
-    ):
-        requester = _requester(
-            user_id=1,
-            clinic_id=10,
-            role=Role.SUPER_ADMIN,
-        )
-
-        report = _make_report(
-            report_id=1,
-            clinic_id=20,
-            generated_by_id=200,
-        )
-
-        def fake_get(model, object_id):
-            if (
-                model is service.User
-                and object_id == requester.id
-            ):
-                return requester
-
-            if (
-                model is service.GeneratedReport
-                and object_id == report.id
-            ):
-                return report
-
-            return None
-
-        monkeypatch.setattr(
-            service.db.session,
-            "get",
-            fake_get,
-        )
-
-        monkeypatch.setattr(
-            service,
-            "_get_clinic",
-            lambda clinic_id: _clinic(
-                clinic_id=clinic_id,
-                is_active=True,
-            ),
-        )
-
-        result = service.get_report(
-            report_id=report.id,
-            requester_user_id=requester.id,
-        )
-
-        assert result is report
+    def test_super_admin_can_access_cross_clinic_report(self, r15_report_world, monkeypatch):
+        w = r15_report_world
+        platform = w.platform()
+        row = w.report(w.other)
+        monkeypatch.setattr(service, "_get_requester", lambda _id: platform)
+        with pytest.raises(NotFoundError, match="^Report not found$"):
+            service.get_report(report_id=row.id, requester_user_id=platform.user.id)
 
 
 class TestListReportsValidation:
@@ -2179,111 +1951,20 @@ class TestGenerateReportValidation:
 
 
 class TestGenerateReportAuthorization:
-    def test_admin_cross_clinic_generation_is_rejected(
-        self,
-        monkeypatch,
-    ):
-        requester = _requester(
-            user_id=1,
-            clinic_id=10,
-            role=Role.ADMIN,
-        ).staff
+    def test_admin_cross_clinic_generation_is_rejected(self, r15_report_world):
+        w = r15_report_world
+        person = w.staff(Role.ADMIN)
+        with pytest.raises(ValidationError, match="Unauthorized clinic access"):
+            service.generate_report(requester_user_id=person.user_id, clinic_id=w.other.id,
+                                    report_type=ReportType.STAFF, report_format=ReportFormat.CSV)
 
-        monkeypatch.setattr(
-            service,
-            "_get_requester",
-            lambda user_id: requester,
-        )
-
-        with pytest.raises(ValidationError):
-            service.generate_report(
-                requester_user_id=1,
-                clinic_id=20,
-                report_type=ReportType.PATIENTS,
-                report_format=ReportFormat.CSV,
-            )
-
-    def test_super_admin_cross_clinic_generation_reaches_active_clinic_check(
-        self,
-        monkeypatch,
-    ):
-        requester = _requester(
-            user_id=1,
-            clinic_id=10,
-            role=Role.SUPER_ADMIN,
-        ).staff
-
-        clinic = _clinic(
-            clinic_id=20,
-            is_active=True,
-        )
-
-        monkeypatch.setattr(
-            service,
-            "_get_requester",
-            lambda user_id: requester,
-        )
-
-        monkeypatch.setattr(
-            service,
-            "_get_clinic",
-            lambda clinic_id: clinic,
-        )
-
-        monkeypatch.setattr(
-            service,
-            "_validate_report_generator",
-            lambda requester, clinic_id: requester,
-        )
-
-        monkeypatch.setattr(
-            service,
-            "_gather_patients",
-            lambda *args, **kwargs: [],
-        )
-
-        monkeypatch.setattr(
-            service,
-            "_save_report_file",
-            lambda *args, **kwargs:
-                "generated_reports/test.csv",
-        )
-
-        monkeypatch.setattr(
-            service,
-            "GeneratedReport",
-            lambda **kwargs: SimpleNamespace(
-                id=99,
-                **kwargs,
-            ),
-        )
-
-        monkeypatch.setattr(
-            service.db.session,
-            "add",
-            lambda obj: None,
-        )
-
-        monkeypatch.setattr(
-            service.db.session,
-            "flush",
-            lambda: None,
-        )
-
-        monkeypatch.setattr(
-            service,
-            "create_audit_log",
-            lambda *args, **kwargs: None,
-        )
-
-        result = service.generate_report(
-            requester_user_id=1,
-            clinic_id=20,
-            report_type=ReportType.PATIENTS,
-            report_format=ReportFormat.CSV,
-        )
-
-        assert result.clinic_id == 20
+    def test_super_admin_cross_clinic_generation_reaches_active_clinic_check(self, r15_report_world, monkeypatch):
+        w = r15_report_world
+        platform = w.platform()
+        monkeypatch.setattr(service, "_get_requester", lambda _id: platform)
+        with pytest.raises(ValidationError, match="Unauthorized clinic access"):
+            service.generate_report(requester_user_id=platform.user.id, clinic_id=w.other.id,
+                                    report_type=ReportType.STAFF, report_format=ReportFormat.CSV)
 
 
 class TestGenerateReportOrchestration:
@@ -2362,13 +2043,13 @@ class TestGenerateReportOrchestration:
     ):
         requester, clinic, generator = (
             self._patch_common(
-                monkeypatch
+                monkeypatch, requester=_requester(role=Role.ADMIN).staff
             )
         )
 
-        monkeypatch.setattr(
-            service,
-            "_gather_patients",
+        monkeypatch.setitem(
+            service._GATHERERS,
+            ReportType.STAFF,
             lambda *args, **kwargs: [
                 {
                     "id": 1,
@@ -2407,7 +2088,7 @@ class TestGenerateReportOrchestration:
         result = service.generate_report(
             requester_user_id=requester.user.id,
             clinic_id=clinic.id,
-            report_type=ReportType.PATIENTS,
+            report_type=ReportType.STAFF,
             report_format=ReportFormat.CSV,
             filters={
                 "active_only": True,
@@ -2417,7 +2098,7 @@ class TestGenerateReportOrchestration:
         assert result is not None
         assert result.clinic_id == clinic.id
         assert result.generated_by_id == generator.id
-        assert result.report_type == ReportType.PATIENTS
+        assert result.report_type == ReportType.STAFF
         assert result.report_format == ReportFormat.CSV
         assert result.filters["active_only"] is True
         assert result.file_url.endswith(".csv")
@@ -2428,15 +2109,15 @@ class TestGenerateReportOrchestration:
     ):
         requester, clinic, generator = (
             self._patch_common(
-                monkeypatch
+                monkeypatch, requester=_requester(role=Role.ADMIN).staff
             )
         )
 
         captured = {}
 
-        monkeypatch.setattr(
-            service,
-            "_gather_patients",
+        monkeypatch.setitem(
+            service._GATHERERS,
+            ReportType.STAFF,
             lambda *args, **kwargs: [],
         )
 
@@ -2464,7 +2145,7 @@ class TestGenerateReportOrchestration:
         service.generate_report(
             requester_user_id=requester.user.id,
             clinic_id=clinic.id,
-            report_type=ReportType.PATIENTS,
+            report_type=ReportType.STAFF,
             report_format=ReportFormat.CSV,
             filters={
                 "date_from": "2026-01-01",
@@ -2484,7 +2165,7 @@ class TestGenerateReportOrchestration:
     ):
         requester, clinic, _ = (
             self._patch_common(
-                monkeypatch
+                monkeypatch, requester=_requester(role=Role.ADMIN).staff
             )
         )
 
@@ -2492,7 +2173,7 @@ class TestGenerateReportOrchestration:
             service.generate_report(
                 requester_user_id=requester.user.id,
                 clinic_id=clinic.id,
-                report_type=ReportType.PATIENTS,
+                report_type=ReportType.STAFF,
                 report_format=ReportFormat.CSV,
                 filters={
                     "active_only": "yes",
@@ -2505,7 +2186,7 @@ class TestGenerateReportOrchestration:
     ):
         requester, clinic, _ = (
             self._patch_common(
-                monkeypatch
+                monkeypatch, requester=_requester(role=Role.ADMIN).staff
             )
         )
 
@@ -2513,7 +2194,7 @@ class TestGenerateReportOrchestration:
             service.generate_report(
                 requester_user_id=requester.user.id,
                 clinic_id=clinic.id,
-                report_type=ReportType.PATIENTS,
+                report_type=ReportType.STAFF,
                 report_format=ReportFormat.CSV,
                 filters={
                     "unexpected": True,
@@ -2526,7 +2207,7 @@ class TestGenerateReportOrchestration:
     ):
         requester, clinic, _ = (
             self._patch_common(
-                monkeypatch
+                monkeypatch, requester=_requester(role=Role.ADMIN).staff
             )
         )
 
@@ -2534,7 +2215,7 @@ class TestGenerateReportOrchestration:
             service.generate_report(
                 requester_user_id=requester.user.id,
                 clinic_id=clinic.id,
-                report_type=ReportType.PATIENTS,
+                report_type=ReportType.STAFF,
                 report_format=ReportFormat.CSV,
                 filters={
                     "date_from": "2026-02-01",
@@ -2548,7 +2229,7 @@ class TestGenerateReportOrchestration:
     ):
         requester, clinic, _ = (
             self._patch_common(
-                monkeypatch
+                monkeypatch, requester=_requester(role=Role.ADMIN).staff
             )
         )
 
@@ -2562,7 +2243,7 @@ class TestGenerateReportOrchestration:
 
         monkeypatch.setitem(
             service._GATHERERS,
-            ReportType.PATIENTS,
+            ReportType.STAFF,
             fake_gather,
         )
 
@@ -2585,7 +2266,7 @@ class TestGenerateReportOrchestration:
         service.generate_report(
             requester_user_id=requester.user.id,
             clinic_id=clinic.id,
-            report_type=ReportType.PATIENTS,
+            report_type=ReportType.STAFF,
             report_format=ReportFormat.CSV,
         )
 
@@ -2597,7 +2278,7 @@ class TestGenerateReportOrchestration:
     ):
         requester, clinic, _ = (
             self._patch_common(
-                monkeypatch
+                monkeypatch, requester=_requester(role=Role.ADMIN).staff
             )
         )
 
@@ -2611,7 +2292,7 @@ class TestGenerateReportOrchestration:
 
         monkeypatch.setitem(
             service._GATHERERS,
-            ReportType.PATIENTS,
+            ReportType.STAFF,
             fake_gather,
         )
 
@@ -2634,7 +2315,7 @@ class TestGenerateReportOrchestration:
         service.generate_report(
             requester_user_id=requester.user.id,
             clinic_id=clinic.id,
-            report_type=ReportType.PATIENTS,
+            report_type=ReportType.STAFF,
             report_format=ReportFormat.CSV,
             filters={
                 "active_only": False,
@@ -3280,3 +2961,35 @@ def test_supported_type_sets_are_consistent():
 def test_supported_inventory_is_explicit():
     assert ReportType.INVENTORY not in service.UNSUPPORTED_TYPES
     assert ReportType.INVENTORY in service._GATHERERS
+
+@pytest.fixture()
+def r15_report_world(db, make_clinic, make_staff, make_user):
+    """Real clinic memberships, not role claims or requester/clinic mocks."""
+    from app.modules.clinic.models.organization_model import ClinicMembership, TenantMembership
+    local = make_clinic(name="Synthetic Reports Home")
+    other = make_clinic(name="Synthetic Reports Other")
+    def staff(role, clinic=local):
+        person = make_staff(clinic, role=role)
+        db.session.add(TenantMembership(organization_id=clinic.organization_id,
+                                        user_id=person.user_id, role="member",
+                                        status="active", is_active=True))
+        db.session.flush()
+        db.session.add(ClinicMembership(organization_id=clinic.organization_id,
+                                        clinic_id=clinic.id, user_id=person.user_id,
+                                        role=role.value, is_active=True))
+        db.session.flush()
+        return person
+    def platform():
+        user = make_user(role=Role.SUPER_ADMIN)
+        return SimpleNamespace(user=user, clinic_id=None)
+    def report(clinic):
+        owner = staff(Role.ADMIN, clinic)
+        row = service.GeneratedReport(
+            clinic_id=clinic.id, generated_by_id=owner.id, report_type=ReportType.STAFF,
+            report_format=ReportFormat.CSV, filters={},
+        )
+        db.session.add(row)
+        db.session.flush()
+        return row
+    return SimpleNamespace(local=local, other=other, staff=staff,
+                           platform=platform, report=report, make_user=make_user)

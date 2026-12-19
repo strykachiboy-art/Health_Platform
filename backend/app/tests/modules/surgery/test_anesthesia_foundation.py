@@ -315,17 +315,8 @@ def test_tenant_isolation_and_no_public_operative_route(anesthesia_ready, make_c
         svc.get_preanesthesia_assessment(assessment_id=row.id, clinic_id=other.id)
     with pytest.raises(NotFoundError):
         _baseline(ctx, row, clinic_id=other.id)
-    # S11 permits exactly two authorized GET-only documentation endpoints.
-    # No Surgery mutation or operative-execution routes may be registered.
-    surgery_routes = {
-        (rule.rule, frozenset(rule.methods - {"HEAD", "OPTIONS"}))
-        for rule in app.url_map.iter_rules()
-        if "/surgery" in rule.rule
-    }
-    assert surgery_routes == {
-        ("/api/v1/dashboard/surgery", frozenset({"GET"})),
-        ("/api/v1/dashboard/surgery/cases/<int:surgical_case_id>", frozenset({"GET"})),
-    }
+    from app.tests.modules.surgery.test_surgery_b_http_contracts import assert_r15_documentation_routes
+    assert_r15_documentation_routes(app)
     assert ctx["case"].status == "planned"
 
 

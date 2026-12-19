@@ -32,10 +32,10 @@ def _executable() -> Path:
     return path
 
 
-def render_pdf(doc: PrintDocument, *, branding=None) -> bytes:
+def _base_payload(doc: PrintDocument) -> dict:
     if not isinstance(doc, PrintDocument) or doc.is_signed or doc.released_to_chart:
         raise PrintDenied("Unsigned print policy required")
-    payload = {
+    return {
         "protocol": 1,
         "kind": doc.kind,
         "clinic_id": doc.clinic_id,
@@ -48,15 +48,26 @@ def render_pdf(doc: PrintDocument, *, branding=None) -> bytes:
         "released_to_chart": doc.released_to_chart,
         "fields": [list(field) for field in doc.fields],
     }
-    if branding is not None:
-        from .branding_payload import PrintBranding
-        if not isinstance(branding, PrintBranding) or branding.clinic_id != doc.clinic_id:
-            raise PrintDenied("Branding ownership mismatch")
-        from .professional_layout import make_plan
-        plan, _ = make_plan(doc, branding)
-        payload["protocol"] = 3
-        payload["branding"] = branding.wire()
-        payload["professional"] = plan
+
+
+def professional_payload(doc: PrintDocument, branding) -> dict:
+    payload = _base_payload(doc)
+    from .branding_payload import PrintBranding
+    from .professional_layout import _make_plan
+
+    if not isinstance(branding, PrintBranding) or branding.clinic_id != doc.clinic_id:
+        raise PrintDenied("Branding ownership mismatch")
+    # The plan verifies the unmodified canonical document, then fills its own
+    # server-derived display text into the wire object. Rust independently
+    # matches the rendered text to that wire; the source digest stays canonical.
+    plan, _ = _make_plan(doc, branding, wire=payload)
+    payload["protocol"] = 3
+    payload["professional"] = plan
+    return payload
+
+
+def render_pdf(doc: PrintDocument, *, branding=None) -> bytes:
+    payload = _base_payload(doc) if branding is None else professional_payload(doc, branding)
     try:
         encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         if len(encoded) > (_MAX_INPUT if branding is None else 1024 * 1024):

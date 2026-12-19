@@ -33,8 +33,9 @@ class Rad6PrintContract(unittest.TestCase):
     def test_four_shared_source_types(self):
         self.assertEqual(set(policy.supported_kinds()),set(DATA))
 
-    def test_allow_invoice_admin(self):
-        policy.authorize(kind='invoice',actor_clinic_id=1,record_clinic_id=1,actor_role='ADMIN')
+    def test_deny_invoice_admin(self):
+        with self.assertRaises(policy.PrintDenied):
+            policy.authorize(kind='invoice',actor_clinic_id=1,record_clinic_id=1,actor_role='ADMIN')
 
     def test_allow_invoice_accountant(self):
         policy.authorize(kind='invoice',actor_clinic_id=1,record_clinic_id=1,actor_role='ACCOUNTANT')

@@ -48,7 +48,7 @@ class FakePage:
         self.has_prev = has_prev
 
 
-def _admin_headers(
+def _accountant_headers(
     app,
     make_user,
     auth_headers_for,
@@ -56,7 +56,7 @@ def _admin_headers(
 ):
     user = make_user(
         clinic=clinic,
-        role=Role.ADMIN,
+        role=Role.ACCOUNTANT,
     )
 
     return auth_headers_for(user)
@@ -254,7 +254,7 @@ def test_authenticated_user_without_clinic_is_rejected(
     auth_headers_for,
 ):
     user = make_user(
-        role=Role.ADMIN,
+        role=Role.ACCOUNTANT,
     )
 
     headers = auth_headers_for(user)
@@ -285,7 +285,7 @@ def test_create_invoice_success(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -373,7 +373,7 @@ def test_create_invoice_uses_authenticated_clinic(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -423,7 +423,7 @@ def test_create_invoice_rejects_invalid_payload(
     auth_headers_for,
     clinic,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -455,7 +455,7 @@ def test_create_invoice_rejects_missing_items(
     auth_headers_for,
     clinic,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -485,7 +485,7 @@ def test_create_invoice_rejects_invalid_item_quantity(
     auth_headers_for,
     clinic,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -518,7 +518,7 @@ def test_create_invoice_rejects_negative_unit_price(
     auth_headers_for,
     clinic,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -551,7 +551,7 @@ def test_create_invoice_rejects_unknown_field(
     auth_headers_for,
     clinic,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -585,7 +585,7 @@ def test_create_invoice_rejects_non_object_json(
     auth_headers_for,
     clinic,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -614,7 +614,7 @@ def test_create_invoice_returns_domain_error(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -670,7 +670,7 @@ def test_get_outstanding_invoices_success(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -751,7 +751,7 @@ def test_get_outstanding_invoices_passes_pagination(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -820,7 +820,7 @@ def test_get_outstanding_invoices_rejects_invalid_query(
     clinic,
     query_string,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -848,7 +848,7 @@ def test_get_outstanding_invoices_returns_empty_page(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -895,7 +895,7 @@ def test_get_outstanding_invoices_returns_last_page(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -949,7 +949,7 @@ def test_get_outstanding_invoices_returns_domain_error(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -992,7 +992,7 @@ def test_record_payment_success(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -1053,7 +1053,7 @@ def test_record_payment_with_gateway_success(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -1117,7 +1117,7 @@ def test_record_payment_uses_authenticated_clinic(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -1160,7 +1160,7 @@ def test_record_payment_rejects_invalid_payload(
     auth_headers_for,
     clinic,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -1191,7 +1191,7 @@ def test_record_payment_rejects_negative_amount(
     auth_headers_for,
     clinic,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -1218,7 +1218,7 @@ def test_record_payment_rejects_missing_required_fields(
     auth_headers_for,
     clinic,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -1246,7 +1246,7 @@ def test_record_payment_rejects_unknown_field(
     auth_headers_for,
     clinic,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -1274,7 +1274,7 @@ def test_record_payment_rejects_non_object_json(
     auth_headers_for,
     clinic,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -1303,7 +1303,7 @@ def test_record_payment_returns_domain_error(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -1348,7 +1348,7 @@ def test_record_payment_returns_not_found_error(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -1396,7 +1396,7 @@ def test_mark_overdue_invoices_success(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -1436,7 +1436,7 @@ def test_mark_overdue_invoices_returns_zero(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -1469,7 +1469,7 @@ def test_mark_overdue_invoices_returns_domain_error(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -1512,7 +1512,7 @@ def test_create_invoice_forwards_idempotency_key_and_authenticated_user(
 ):
     user = make_user(
         clinic=clinic,
-        role=Role.ADMIN,
+        role=Role.ACCOUNTANT,
     )
 
     headers = auth_headers_for(user)
@@ -1570,7 +1570,7 @@ def test_create_invoice_rejects_blank_idempotency_key(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -1626,7 +1626,7 @@ def test_record_payment_forwards_idempotency_key_and_authenticated_user(
 ):
     user = make_user(
         clinic=clinic,
-        role=Role.ADMIN,
+        role=Role.ACCOUNTANT,
     )
 
     headers = auth_headers_for(user)
@@ -1676,7 +1676,7 @@ def test_record_payment_rejects_blank_idempotency_key(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,

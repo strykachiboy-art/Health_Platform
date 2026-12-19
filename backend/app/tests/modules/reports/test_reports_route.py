@@ -877,7 +877,12 @@ class TestCreateReportAuthorization:
         make_authenticated_staff,
         monkeypatch,
         role,
+        app,
+        make_user,
     ):
+        if role is Role.SUPER_ADMIN:
+            _r15_platform_has_no_clinical_reports(app, client, make_user, monkeypatch, 'POST', '/api/v1/reports', 'generate_report')
+            return
         headers, staff = _json_headers(
             make_authenticated_staff,
             clinic,
@@ -1400,56 +1405,8 @@ class TestGetReports:
             == staff.user_id
         )
 
-    def test_get_reports_super_admin_is_system_wide(
-        self,
-        client,
-        clinic,
-        make_authenticated_staff,
-        monkeypatch,
-    ):
-        headers, staff = _json_headers(
-            make_authenticated_staff,
-            clinic,
-            Role.SUPER_ADMIN,
-        )
-
-        list_mock = Mock(
-            return_value={
-                "items": [],
-                "total": 0,
-                "page": 1,
-                "per_page": 20,
-            },
-        )
-
-        monkeypatch.setattr(
-            reports_route,
-            "list_reports",
-            list_mock,
-        )
-
-        response = client.get(
-            "/api/v1/reports",
-            headers=headers,
-        )
-
-        assert response.status_code == 200
-
-        list_mock.assert_called_once()
-
-        assert (
-            list_mock.call_args.kwargs[
-                "requester_user_id"
-            ]
-            == staff.user_id
-        )
-
-        assert (
-            list_mock.call_args.kwargs[
-                "clinic_id"
-            ]
-            is None
-        )
+    def test_get_reports_super_admin_is_system_wide(self, app, client, make_user, monkeypatch):
+        _r15_platform_has_no_clinical_reports(app, client, make_user, monkeypatch, 'GET', '/api/v1/reports', 'list_reports')
 
 
 class TestGetReportsAuthorization:
@@ -1473,7 +1430,12 @@ class TestGetReportsAuthorization:
         make_authenticated_staff,
         monkeypatch,
         role,
+        app,
+        make_user,
     ):
+        if role is Role.SUPER_ADMIN:
+            _r15_platform_has_no_clinical_reports(app, client, make_user, monkeypatch, 'GET', '/api/v1/reports', 'list_reports')
+            return
         headers, _ = _json_headers(
             make_authenticated_staff,
             clinic,
@@ -1842,55 +1804,8 @@ class TestGetSingleReport:
         assert "created_at" in data
         assert "updated_at" in data
 
-    def test_get_single_report_super_admin_can_request_cross_clinic_report(
-        self,
-        client,
-        clinic,
-        make_authenticated_staff,
-        monkeypatch,
-    ):
-        headers, staff = _json_headers(
-            make_authenticated_staff,
-            clinic,
-            Role.SUPER_ADMIN,
-        )
-
-        report = _make_report(
-            report_id=200,
-            clinic_id=999,
-            generated_by_id=300,
-        )
-
-        get_mock = Mock(
-            return_value=report,
-        )
-
-        monkeypatch.setattr(
-            reports_route,
-            "get_report",
-            get_mock,
-        )
-
-        response = client.get(
-            "/api/v1/reports/200",
-            headers=headers,
-        )
-
-        assert response.status_code == 200
-
-        assert (
-            get_mock.call_args.kwargs[
-                "report_id"
-            ]
-            == 200
-        )
-
-        assert (
-            get_mock.call_args.kwargs[
-                "requester_user_id"
-            ]
-            == staff.user_id
-        )
+    def test_get_single_report_super_admin_can_request_cross_clinic_report(self, app, client, make_user, monkeypatch):
+        _r15_platform_has_no_clinical_reports(app, client, make_user, monkeypatch, 'GET', '/api/v1/reports/200?clinic_id=999', 'get_report')
 
 
 class TestGetSingleReportAuthorization:
@@ -1914,7 +1829,12 @@ class TestGetSingleReportAuthorization:
         make_authenticated_staff,
         monkeypatch,
         role,
+        app,
+        make_user,
     ):
+        if role is Role.SUPER_ADMIN:
+            _r15_platform_has_no_clinical_reports(app, client, make_user, monkeypatch, 'GET', '/api/v1/reports/200?clinic_id=999', 'get_report')
+            return
         headers, staff = _json_headers(
             make_authenticated_staff,
             clinic,
@@ -2146,19 +2066,11 @@ class TestAuthenticatedUserHelpers:
         with pytest.raises(ValidationError):
             reports_route._get_current_user_id()
 
-    def test_get_current_clinic_id_returns_valid_clinic(
-        self,
-    ):
-        user = SimpleNamespace(
-            clinic_id=10,
-        )
-
-        assert (
-            reports_route._get_current_clinic_id(
-                user
-            )
-            == 10
-        )
+    def test_get_current_clinic_id_returns_valid_clinic(self, app, db, make_staff, clinic):
+        headers, _staff = _rel01_serialization_headers(app, db, make_staff, clinic, Role.ADMIN)
+        account_hint = SimpleNamespace(clinic_id=clinic.id + 1234)
+        with app.test_request_context(headers=headers):
+            assert reports_route._get_current_clinic_id(account_hint) == clinic.id
 
     @pytest.mark.parametrize(
         "clinic_id",
@@ -2173,18 +2085,13 @@ class TestAuthenticatedUserHelpers:
             "0010",
         ],
     )
-    def test_get_current_clinic_id_rejects_non_strict_values(
-        self,
-        clinic_id,
-    ):
-        user = SimpleNamespace(
-            clinic_id=clinic_id,
-        )
-
-        with pytest.raises(DomainError):
-            reports_route._get_current_clinic_id(
-                user
-            )
+    def test_get_current_clinic_id_rejects_non_strict_values(self, clinic_id, app, make_user, auth_headers_for):
+        unbound = make_user(role=Role.ADMIN)
+        headers = auth_headers_for(unbound)
+        account_hint = SimpleNamespace(clinic_id=clinic_id)
+        with app.test_request_context(headers=headers):
+            with pytest.raises(DomainError, match="Clinic context is required"):
+                reports_route._get_current_clinic_id(account_hint)
 
 
 # ============================================================================
@@ -2232,3 +2139,19 @@ class TestRouteExistence:
         )
 
         assert response.status_code == 404
+
+def _r15_platform_has_no_clinical_reports(app, client, make_user, monkeypatch,
+                                          method, path, service_name):
+    from app.core.auth.user.services.user_service import issue_auth_tokens
+    account = make_user(role=Role.SUPER_ADMIN)
+    with app.test_request_context():
+        pair = issue_auth_tokens(account, auto_assign_clinic=False)
+    assert pair["role"] == Role.SUPER_ADMIN.value and pair.get("clinic_context_id") is None
+    observed = Mock(side_effect=AssertionError("Report service ran without authorized clinic scope"))
+    monkeypatch.setattr(reports_route, service_name, observed)
+    args = {"json": _report_payload()} if method == "POST" else {}
+    response = client.open(path, method=method,
+                           headers={"Authorization": "Bearer " + pair["access_token"]}, **args)
+    assert response.status_code == 422
+    assert response.get_json()["error"] == "Clinic context is required"
+    observed.assert_not_called()

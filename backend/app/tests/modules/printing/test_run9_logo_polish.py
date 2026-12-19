@@ -1,6 +1,6 @@
 """Final logo sizing/alpha proof. Synthetic fixtures only."""
 from copy import deepcopy
-from dataclasses import asdict, replace
+from dataclasses import replace
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -86,7 +86,7 @@ def test_large_wrapped_header_and_no_logo():
 
 def test_logo_geometry_and_alpha_tamper_denied():
     doc,b=create_case('invoice');b=replace(b,alpha=bytes([128])*(b.width*b.height),logo_size='large')
-    plan,_=make_plan(doc,b);wire={**asdict(doc),'protocol':3,'branding':b.wire(),'professional':plan}
+    wire=native.professional_payload(doc,b)
     def invoke(p):return subprocess.run([os.environ['CSP_RUST_PRINT_RENDERER']],input=json.dumps(p,separators=(',',':')).encode(),capture_output=True,timeout=30)
     assert invoke(wire).stdout.startswith(b'%PDF-')
     variants=[]

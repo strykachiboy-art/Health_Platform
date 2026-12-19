@@ -14,7 +14,7 @@ import json
 import pytest
 from app.core.enums.role_enums import Role
 from app.modules.printing.routes import printing_routes
-from app.modules.printing.services.print_policy import PrintDenied, build_document
+from app.modules.printing.services.print_policy import PrintDenied, authorize, build_document
 from app.modules.printing.services.rust_print_bridge import render_pdf
 
 
@@ -71,12 +71,44 @@ def test_rust_renderer_uses_multipage_layout():
     assert b"/Pages" in data or b"/Type/Pages" in data
 
 
+@pytest.fixture()
+def invoice_http_actor(app, clinic, db, make_staff):
+    """Bind genuine grants for this synthetic accountant, then use the real issuer."""
+    from app.core.auth.user.services.user_service import issue_auth_tokens
+    from app.modules.clinic.models.organization_model import ClinicMembership, TenantMembership
+
+    staff = make_staff(clinic, role=Role.ACCOUNTANT)
+    user = staff.user
+    db.session.add(TenantMembership(
+        user_id=user.id, organization_id=clinic.organization_id,
+        role="member", is_active=True, status="active",
+    ))
+    db.session.flush()
+    db.session.add(ClinicMembership(
+        user_id=user.id, organization_id=clinic.organization_id,
+        clinic_id=clinic.id, role=user.role.value, is_active=True,
+    ))
+    db.session.flush()
+    with app.test_request_context():
+        pair = issue_auth_tokens(user, clinic_context_id=clinic.id)
+    return staff, {"Authorization": "Bearer " + pair["access_token"]}
+
+
+def _invoice_http_snapshot(clinic):
+    def synthetic_snapshot(*, kind, record_id, clinic_id, actor_role, actor_staff_id):
+        assert kind == "invoice" and record_id == 41
+        authorize(kind=kind, actor_clinic_id=clinic_id, record_clinic_id=clinic.id,
+                  actor_role=actor_role, actor_staff_id=actor_staff_id)
+        return invoice(clinic.id)
+    return Mock(side_effect=synthetic_snapshot)
+
+
 def test_real_http_route_uses_rust_and_preserves_audit(
-    app,client,clinic,make_authenticated_staff,monkeypatch,
+    app,client,clinic,invoice_http_actor,monkeypatch,
 ):
-    app.config["RAD6_PRINTING_ENABLED"] = True  # test app only, production remains disabled
-    staff,headers=make_authenticated_staff(clinic,Role.ADMIN)
-    source=Mock(return_value=invoice(clinic.id))
+    monkeypatch.setitem(app.config, "RAD6_PRINTING_ENABLED", True)  # test app only
+    staff,headers=invoice_http_actor
+    source=_invoice_http_snapshot(clinic)
     audit=Mock()
     monkeypatch.setattr(printing_routes,"snapshot",source)
     monkeypatch.setattr(printing_routes,"create_audit_log",audit)
@@ -85,21 +117,29 @@ def test_real_http_route_uses_rust_and_preserves_audit(
     assert result.headers["X-Clinical-Release"]=="none"
     assert "no-store" in result.headers["Cache-Control"]
     audit.assert_called_once()
-    source.assert_called_once()
+    source.assert_called_once_with(kind="invoice", record_id=41, clinic_id=clinic.id,
+                                   actor_role="ACCOUNTANT", actor_staff_id=staff.id)
 
 
 def test_missing_rust_renderer_denies_pdf_even_when_authorized(
-    app,client,clinic,make_authenticated_staff,monkeypatch,
+    app,client,clinic,invoice_http_actor,monkeypatch,tmp_path,
 ):
-    app.config["RAD6_PRINTING_ENABLED"] = True
-    _,headers=make_authenticated_staff(clinic,Role.ADMIN)
-    source=Mock(return_value=invoice(clinic.id))
+    monkeypatch.setitem(app.config, "RAD6_PRINTING_ENABLED", True)
+    staff,headers=invoice_http_actor
+    source=_invoice_http_snapshot(clinic)
     audit=Mock()
-    monkeypatch.setenv("CSP_RUST_PRINT_RENDERER",str(Path("Z:/missing-rust-print-test/renderer.exe")))
+    missing = tmp_path / "missing-renderer.exe"
+    assert not missing.exists()
+    renderer = Mock(wraps=printing_routes.render_pdf)
+    monkeypatch.setenv("CSP_RUST_PRINT_RENDERER", str(missing))
+    monkeypatch.setattr(printing_routes, "render_pdf", renderer)
     monkeypatch.setattr(printing_routes,"snapshot",source)
     monkeypatch.setattr(printing_routes,"create_audit_log",audit)
     result=client.get("/api/v1/printing/invoice/41.pdf",headers=headers)
     assert result.status_code==404 and not result.data.startswith(b"%PDF-")
+    source.assert_called_once_with(kind="invoice", record_id=41, clinic_id=clinic.id,
+                                   actor_role="ACCOUNTANT", actor_staff_id=staff.id)
+    renderer.assert_called_once()
     audit.assert_not_called()
     assert "no-store" in result.headers["Cache-Control"]
 

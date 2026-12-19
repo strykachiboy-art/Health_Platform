@@ -439,6 +439,11 @@ def build_ai_aggregates(
     clinic_id: int | None = None,
     user_id: int | None = None,
 ) -> dict[str, Any]:
+    if clinic_id is not None:
+        _validate_positive_id(clinic_id, "Clinic ID")
+    if user_id is not None:
+        _validate_positive_id(user_id, "User ID")
+
     start, end = period_bounds(
         period, clinic_id=clinic_id,
     )
@@ -449,21 +454,11 @@ def build_ai_aggregates(
     ]
 
     if clinic_id is not None:
-        _validate_positive_id(
-            clinic_id,
-            "Clinic ID",
-        )
-
         filters.append(
             AILog.clinic_id == clinic_id,
         )
 
     if user_id is not None:
-        _validate_positive_id(
-            user_id,
-            "User ID",
-        )
-
         filters.append(
             AILog.user_id == user_id,
         )

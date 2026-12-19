@@ -342,7 +342,7 @@ def test_non_admin_with_admin_claim_cannot_mutate(
     headers = auth_headers_for(doctor.user, role=Role.ADMIN)
     assert _assign(
         client, admission, headers, doctor, "primary_doctor"
-    ).status_code == 422
+    ).status_code == 401
     assert db.session.query(AdmissionCareAssignment).count() == 0
 
 

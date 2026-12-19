@@ -168,6 +168,18 @@ def _prepare_target(
         actor = nurse
 
     elif kind == "handoff":
+        from app.modules.nursing.models.admission_care_assignment_model import AdmissionCareAssignment
+        from app.extensions import db
+
+        assigning_admin = make_staff(clinic=clinic, role=Role.ADMIN)
+        db.session.add(AdmissionCareAssignment(
+            clinic_id=clinic.id, patient_id=admission.patient_id, admission_id=admission.id,
+            staff_id=nurse.id, assignment_kind="primary_nurse",
+            assigned_by_user_id=assigning_admin.user_id,
+            assignment_reason="Synthetic initial allocation for terminal handoff contract",
+            assigned_at=_db_now(),
+        ))
+        db.session.flush()
         incoming = make_staff(
             clinic=clinic,
             role=Role.NURSE,

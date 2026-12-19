@@ -441,17 +441,8 @@ def test_no_surgery_public_route_and_no_operative_transition(app, ready_s06):
     ctx = ready_s06
     journal = _journal(ctx)
     _event(ctx, journal)
-    # S11 permits exactly two authorized GET-only documentation endpoints.
-    # No Surgery mutation or operative-execution routes may be registered.
-    surgery_routes = {
-        (rule.rule, frozenset(rule.methods - {"HEAD", "OPTIONS"}))
-        for rule in app.url_map.iter_rules()
-        if "/surgery" in rule.rule
-    }
-    assert surgery_routes == {
-        ("/api/v1/dashboard/surgery", frozenset({"GET"})),
-        ("/api/v1/dashboard/surgery/cases/<int:surgical_case_id>", frozenset({"GET"})),
-    }
+    from app.tests.modules.surgery.test_surgery_b_http_contracts import assert_r15_documentation_routes
+    assert_r15_documentation_routes(app)
     assert ctx["case"].status == "planned"
     assert ctx["order"].status == "active"
 

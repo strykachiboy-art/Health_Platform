@@ -9,7 +9,7 @@ from app.modules.billing.models.billing_model import Payment
 from app.modules.billing.services import payment_orchestration_service
 
 
-def _admin_headers(
+def _accountant_headers(
     app,
     make_user,
     auth_headers_for,
@@ -19,7 +19,7 @@ def _admin_headers(
 
     user = make_user(
         clinic=clinic,
-        role=Role.ADMIN,
+        role=Role.ACCOUNTANT,
     )
 
     return auth_headers_for(
@@ -71,7 +71,7 @@ def test_payment_orchestration_requires_idempotency_key(
     make_user,
     clinic,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -98,7 +98,7 @@ def test_payment_orchestration_pending_returns_202(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -143,7 +143,7 @@ def test_payment_orchestration_failed_returns_422(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,
@@ -188,7 +188,7 @@ def test_payment_orchestration_success_returns_201(
     clinic,
     monkeypatch,
 ):
-    headers = _admin_headers(
+    headers = _accountant_headers(
         app,
         make_user,
         auth_headers_for,

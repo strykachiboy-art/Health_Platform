@@ -120,19 +120,19 @@ def test_platform_service_requires_verified_selected_actor(app,db,world,kind,dec
 @pytest.mark.parametrize('role',['selected','admin_h'])
 def test_payroll_existing_flutter_receipt_contract(client,world,role):
     w=world; h=w[role]; path=PREFIX+'payroll'; clinic=w['own'].id
-    payload={'staff_id':w['subjects'][0].id,'pay_period_start':'2026-10-01','pay_period_end':'2026-10-31','base_salary':'500'}
+    payload={'staff_id':w['subjects'][0].id,'pay_period_start':'2026-10-01','pay_period_end':'2026-10-31','base_salary':'500','currency':'NGN'}
     assert client.post(path,headers=h,json={**payload,'clinic_id':w['foreign'].id}).status_code==422
     assert client.post(path,headers=h,json={**payload,'staff_id':w['subjects'][3].id}).status_code==404
     created_response=client.post(path,headers=h,json=payload)
     row=data(created_response,201)
-    assert row['clinic_id']==clinic and row['staff_id']==payload['staff_id'] and row['id']>0
+    assert row['clinic_id']==clinic and row['staff_id']==payload['staff_id'] and row['id']>0 and row['currency']=='NGN'
     read_response=client.get(f"{path}/{row['id']}",headers=h)
     assert data(read_response)['clinic_id']==clinic
     assert data(client.get(path,headers=h))['items'][0]['clinic_id']==clinic
     paid_response=client.post(f"{path}/{row['id']}/pay",headers=h,json={})
     paid=data(paid_response)
     assert paid['id']==row['id'] and paid['clinic_id']==clinic and paid['paid_at'] is not None
-    batch=data(client.post(path+'/generate',headers=h,json={'pay_period_start':'2026-11-01','pay_period_end':'2026-11-30','salary_lookup':{str(w['subjects'][1].id):'500',str(w['subjects'][3].id):'700'}}),201)
+    batch=data(client.post(path+'/generate',headers=h,json={'pay_period_start':'2026-11-01','pay_period_end':'2026-11-30','currency':'NGN','salary_lookup':{str(w['subjects'][1].id):'500',str(w['subjects'][3].id):'700'}}),201)
     assert len(batch)==1 and batch[0]['staff_id']==w['subjects'][1].id and batch[0]['clinic_id']==clinic
     if os.environ.get('SA_CONTRACT_RECEIPT_DIR'):
         Path(os.environ['SA_CONTRACT_RECEIPT_DIR'], 'payroll_'+role+'.json').write_text(json.dumps({'clinic_id':clinic,'request':payload,'create':created_response.get_json(),'read':read_response.get_json(),'paid':paid_response.get_json()},indent=2),encoding='utf-8')

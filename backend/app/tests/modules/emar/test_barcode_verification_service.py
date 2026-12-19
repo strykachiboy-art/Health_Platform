@@ -347,6 +347,7 @@ def test_cross_clinic_patient_barcode_fails_without_linking_other_patient(
     )
 
     other_clinic = Clinic(
+        organization_id=clinic.organization_id,
         name="Gate 7 Other Clinic",
     )
     db.session.add(

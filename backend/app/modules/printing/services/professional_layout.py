@@ -262,13 +262,29 @@ class Layout:
             if self.verification:
                 top=self.paragraph('Generated: '+self.b.issued_at,L,top,fw,7,False,self.gray,'footer',9)
                 top=self.paragraph('Verification: '+self.b.verification_url.rsplit('/',1)[1],L,top,fw,7,False,self.gray,'footer',9)
+                top=self.paragraph('Powered by Stryka-Max',L,top,fw,7,False,self.gray,'footer',9)
                 self.qr(self.b.verification_url)
             self.text(f'Page {index+1} of {len(self.pages)}',L,H-34,8,False,self.gray,'footer','right',WIDTH)
             if top>H-42:raise PrintDenied('Presentation footer overflow')
         return {'family':self.faces.family,'pages':self.pages}
 
 
+def _print_display(doc,branding):
+    """Project the server-owned values once for the plan and its renderer wire."""
+    from dataclasses import replace
+    from .display_time import field, readable, zone_for
+    zone=zone_for(doc.clinic_id)
+    visible=tuple((k,field(doc.kind,k,v,zone)) for k,v in doc.fields)
+    if branding.issued_at is not None:
+        branding=replace(branding,issued_at=readable(branding.issued_at,zone,known_utc=True))
+    return branding,visible,zone
+
+
 def make_plan(doc,branding):
+    return _make_plan(doc,branding)
+
+
+def _make_plan(doc,branding,*,wire=None):
     from .polished_patient import canonical_lab_text, display_lab_value
     if not isinstance(doc,PrintDocument) or doc.is_signed or doc.released_to_chart or branding.clinic_id!=doc.clinic_id:raise PrintDenied('Unauthorized presentation')
     rebuilt=build_document(kind=doc.kind,clinic_id=doc.clinic_id,record_id=doc.record_id,source_version=doc.source_version,source={k.lower().replace(' ','_'):v for k,v in doc.fields})
@@ -282,19 +298,19 @@ def make_plan(doc,branding):
         if len(matches)!=1 or any(c in line for c in ('\n','\t')):raise PrintDenied('Invalid branding line')
         positions+=matches
     if positions[:2]!=[0,1] or positions!=sorted(set(positions)):raise PrintDenied('Invalid branding identity order')
-    from dataclasses import replace
-    from .display_time import field, readable, zone_for
-    zone=zone_for(doc.clinic_id)
-    if branding.issued_at is not None:
-        branding=replace(branding,issued_at=readable(branding.issued_at,zone,known_utc=True))
+    from .display_time import readable
+    branding,visible,zone=_print_display(doc,branding)
+    if wire is not None:
+        wire['fields']=[list(pair) for pair in visible]
+        wire['branding']=branding.wire()
     vals=dict(doc.fields)
     if branding.lab_rows is not None:
         if doc.kind!='released_lab_result' or canonical_lab_text(branding.lab_rows,branding.correction)!=vals.get('Report Text'):raise PrintDenied('Structured laboratory source mismatch')
     if (branding.verification_url is None) != (branding.issued_at is None):raise PrintDenied('Incomplete verification metadata')
     if branding.verification_url is not None and (not re.fullmatch(r'https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?/api/v1/printing/verify/[0-9a-f]{32}',branding.verification_url) or not isinstance(branding.issued_at,str) or len(branding.issued_at)>100 or any(ord(c)<32 for c in branding.issued_at)):raise PrintDenied('Invalid verification metadata')
-    text='\n'.join([branding.issued_at or '', branding.verification_url or '', 'Generated: Verification:', *branding.lines,doc.title,doc.watermark,DISCLAIMER,doc.source_digest,branding.branding_sha256,*[s for pair in doc.fields for s in pair],*[display_lab_value(v) for row in (branding.lab_rows or ()) for v in row], 'Laboratory Results Clinic reference Record reference Source version CONTROLLED DOCUMENT COPY SOURCE SHA-256 BRANDING SHA-256 Description Quantity Unit price Subtotal Test LOINC Recorded at Result Unit Reference range Flag Page of 0123456789 No itemized charges recorded Ordered Tests Specimen Priority Balance Due , |'])
+    text='\n'.join([branding.issued_at or '', branding.verification_url or '', 'Generated: Verification: Powered by Stryka-Max', *branding.lines,doc.title,doc.watermark,DISCLAIMER,doc.source_digest,branding.branding_sha256,*[s for pair in visible for s in pair],*[display_lab_value(v) for row in (branding.lab_rows or ()) for v in row], 'Laboratory Results Clinic reference Record reference Source version CONTROLLED DOCUMENT COPY SOURCE SHA-256 BRANDING SHA-256 Description Quantity Unit price Subtotal Test LOINC Recorded at Result Unit Reference range Flag Page of 0123456789 No itemized charges recorded Ordered Tests Specimen Priority Balance Due , |'])
     faces=faces_for(text);p=Layout(doc,branding,faces)
-    pairs=[(k,field(doc.kind,k,v,zone)) for k,v in doc.fields if k not in ('Invoice Items','Outstanding Balance','Report Text','Ordered Tests')]
+    pairs=[(k,v) for k,v in visible if k not in ('Invoice Items','Outstanding Balance','Report Text','Ordered Tests')]
     if p.enriched:
         pairs.sort(key=lambda pair: 0 if pair[0]=='Patient Name' else 1 if pair[0]=='Patient Id' else 2)
     p.grid(pairs+[('Clinic reference',str(doc.clinic_id)),('Record reference',str(doc.record_id)),('Source version',str(doc.source_version))])

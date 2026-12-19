@@ -240,6 +240,17 @@ def test_consultation_mutations_remain_authorized(client,db,world,actor):
     created=client.post(p,headers=h,json={'patient_id':w['second_patient'].id,
                                          'staff_id':w[actor+'_staff'].id,
                                          'chief_complaint':'Synthetic symptom'})
+    if actor == 'nurse':
+        deny(created, 'POST', p)
+        detail = p + str(w['consultation'].id)
+        for method, suffix, payload in (
+            ('PATCH', '', {'notes': 'Denied synthetic update'}),
+            ('POST', '/complete', {'diagnosis': 'Denied synthetic completion'}),
+            ('POST', '/cancel', {'reason': 'Denied synthetic cancellation'}),
+        ):
+            denied = client.open(detail + suffix, method=method, headers=h, json=payload)
+            deny(denied, method, detail + suffix)
+        return
     assert created.status_code==201, created.get_json()
     row=created.get_json()['data']; detail=p+str(row['id'])
     assert row['clinic_id']==w['clinic'].id

@@ -333,9 +333,11 @@ def test_create_integration_rejects_empty_identifier(
 
 def test_create_integration_forbidden_for_doctor(
     app,
+    clinic,
     auth_headers_for,
-    user,
+    make_user,
 ):
+    user = make_user(clinic, role=Role.DOCTOR)
     headers = auth_headers_for(
         user,
         role=Role.DOCTOR,
@@ -408,9 +410,10 @@ def test_get_integration_uses_authenticated_clinic(
     app,
     clinic,
     auth_headers_for,
-    user,
+    make_user,
     monkeypatch,
 ):
+    user = make_user(clinic, role=Role.DOCTOR)
     headers = auth_headers_for(
         user,
         role=Role.DOCTOR,
@@ -515,9 +518,11 @@ def test_update_integration_success(
 
 def test_update_integration_forbidden_for_nurse(
     app,
+    clinic,
     auth_headers_for,
-    user,
+    make_user,
 ):
+    user = make_user(clinic, role=Role.NURSE)
     headers = auth_headers_for(
         user,
         role=Role.NURSE,
@@ -1016,9 +1021,10 @@ def test_get_submissions_passes_filters(
     app,
     clinic,
     auth_headers_for,
-    user,
+    make_user,
     monkeypatch,
 ):
+    user = make_user(clinic, role=Role.DOCTOR)
     headers = auth_headers_for(
         user,
         role=Role.DOCTOR,
@@ -1068,9 +1074,10 @@ def test_get_submissions_uses_authenticated_clinic(
     app,
     clinic,
     auth_headers_for,
-    user,
+    make_user,
     monkeypatch,
 ):
+    user = make_user(clinic, role=Role.PHARMACIST)
     headers = auth_headers_for(
         user,
         role=Role.PHARMACIST,

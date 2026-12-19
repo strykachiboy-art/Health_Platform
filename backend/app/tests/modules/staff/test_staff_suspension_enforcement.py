@@ -118,6 +118,15 @@ def test_active_staff_can_still_access_clinical_read_routes(
         status=StaffStatus.ACTIVE,
     )
     patient = make_patient(clinic)
+    if path_template.startswith(('/api/v1/consultations/patient/', '/api/v1/prescriptions/patients/')):
+        from app.core.enums.consultation_enums import ConsultationStatus
+        from app.extensions import db
+        from app.modules.consultation.models.consultation_model import Consultation
+        db.session.add(Consultation(
+            clinic_id=clinic.id, patient_id=patient.id, staff_id=_staff.id,
+            status=ConsultationStatus.IN_PROGRESS, chief_complaint='Synthetic assigned encounter',
+        ))
+        db.session.flush()
 
     response = client.get(
         path_template.format(patient_id=patient.id),
@@ -197,11 +206,11 @@ def _guard_contract_decorator_name(node):
 
 def test_clinical_route_domains_require_active_staff_guard():
     expected_counts = {
-        "ambulance": 13,
-        "lab": 14,
-        "pharmacy": 15,
-        "prescription": 7,
-        "ward": 25,
+        "ambulance": 47,
+        "lab": 35,
+        "pharmacy": 20,
+        "prescription": 8,
+        "ward": 26,
     }
     methods = {"get", "post", "put", "patch", "delete", "route"}
     role_guards = {
@@ -211,6 +220,10 @@ def test_clinical_route_domains_require_active_staff_guard():
         "login_required",
     }
     missing = []
+    patient_only_lab = {
+        "my_released_lab_results_route", "my_released_lab_result_route", "released_lab_pdf_route",
+    }
+    observed_patient_only = set()
 
     for module, expected_count in expected_counts.items():
         route_root = (
@@ -241,6 +254,14 @@ def test_clinical_route_domains_require_active_staff_guard():
 
                 if has_route and names.intersection(role_guards):
                     count += 1
+                    if module == "lab" and path.name == "lab_route.py" and node.name in patient_only_lab:
+                        decorators = [d for d in node.decorator_list
+                                      if isinstance(d, ast.Call) and _guard_contract_decorator_name(d) == "role_required"]
+                        assert len(decorators) == 1
+                        assert not decorators[0].keywords
+                        assert [ast.unparse(a) for a in decorators[0].args] == ["Role.PATIENT"]
+                        observed_patient_only.add(node.name)
+                        continue
                     if "active_staff_required" not in names:
                         missing.append(f"{path}:{node.lineno}:{node.name}")
 
@@ -249,6 +270,7 @@ def test_clinical_route_domains_require_active_staff_guard():
             f"observed {count}"
         )
 
+    assert observed_patient_only == patient_only_lab
     assert not missing, (
         "Role-protected clinical endpoints lack active_staff_required: "
         + ", ".join(missing)
