@@ -144,6 +144,7 @@ class AmbulanceTripInvoiceSchema(BaseModel):
         ...,
         gt=0,
     )
+    review_token: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     model_config = ConfigDict(
         extra="forbid",

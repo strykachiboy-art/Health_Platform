@@ -45,6 +45,7 @@ from app.modules.ambulance.services.ambulance_service import (
     link_patient,
     list_trips,
     request_trip,
+    review_invoice_link,
     update_trip_status,
 )
 
@@ -539,6 +540,23 @@ def complete_ambulance_trip(
         ), exc.status_code
 
 
+@trip_bp.get("/<int:trip_id>/invoice-review/<int:invoice_id>")
+@role_required(Role.ADMIN)
+@active_staff_required
+def get_ambulance_invoice_review(trip_id: int, invoice_id: int):
+    if request.query_string:
+        return jsonify({"success": False, "error": "Invoice review unavailable"}), 400
+    try:
+        data = review_invoice_link(trip_id, invoice_id, _current_user().id)
+        response = jsonify({"success": True, "data": data})
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+    except DomainError as exc:
+        response = jsonify({"success": False, "error": "Invoice review unavailable"})
+        response.headers["Cache-Control"] = "private, no-store"
+        return response, exc.status_code
+
+
 @trip_bp.post("/<int:trip_id>/invoice")
 @role_required(*TRIP_MANAGEMENT_ROLES)
 @active_staff_required
@@ -553,10 +571,16 @@ def link_ambulance_invoice(
         return payload
 
     try:
-        trip = link_invoice(
-            trip_id=trip_id,
-            invoice_id=payload.invoice_id,
-        )
+        if payload.review_token is None:
+            # Preserve existing authorized backend consumers.
+            trip = link_invoice(trip_id=trip_id, invoice_id=payload.invoice_id)
+        else:
+            trip = link_invoice(
+                trip_id=trip_id,
+                invoice_id=payload.invoice_id,
+                review_token=payload.review_token,
+                actor_user_id=_current_user().id,
+            )
 
         return jsonify(
             {

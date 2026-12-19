@@ -1,4 +1,9 @@
-from flask import g, has_request_context
+import hmac
+import json
+from datetime import timezone
+from decimal import Decimal
+
+from flask import current_app, g, has_request_context
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
@@ -23,6 +28,7 @@ from app.core.enums.ambulance_enums import (
     VehicleStatus,
 )
 
+from app.core.enums.billing_enums import InvoiceStatus
 from app.core.enums.role_enums import Role
 
 from app.core.enums.staff_enums import StaffStatus
@@ -1171,10 +1177,83 @@ def complete_trip(
     return trip
 
 
+def _scoped_invoice_for_review(trip, invoice_id, *, lock=False):
+    # Return the same generic error for nonexistent and out-of-scope invoices.
+    if (trip.status != TripStatus.COMPLETED or trip.completed_at is None
+            or trip.invoice_id is not None or trip.patient_id is None):
+        raise NotFoundError("Invoice review unavailable")
+    query = Invoice.query.filter(
+        Invoice.id == invoice_id, Invoice.clinic_id == trip.clinic_id,
+        Invoice.patient_id == trip.patient_id,
+        Invoice.status.in_((InvoiceStatus.ISSUED, InvoiceStatus.PARTIALLY_PAID,
+                            InvoiceStatus.OVERDUE)),
+        Invoice.amount_paid < Invoice.total_amount,
+    )
+    if lock:
+        query = query.populate_existing().with_for_update()
+    invoice = query.one_or_none()
+    if invoice is None or invoice.ambulance_trip is not None:
+        raise NotFoundError("Invoice review unavailable")
+    return invoice
+
+
+def _review_utc(value):
+    if value is None:
+        return None
+    # SQLite reloads UTC timestamps without tzinfo. PostgreSQL preserves it.
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat(timespec="microseconds")
+
+
+def _review_amount(value):
+    # A Numeric column may reload with a different decimal scale.
+    return format(Decimal(str(value)).normalize(), "f")
+
+
+def _invoice_review_token(trip, invoice, actor_user_id):
+    # Bind the review to a single actor, trip, invoice and current row state.
+    # Authorization is still independently checked at both endpoints.
+    key = current_app.secret_key
+    if not key:
+        raise ConflictError("Invoice review unavailable")
+    if isinstance(key, str):
+        key = key.encode("utf-8")
+    snapshot = json.dumps([
+        actor_user_id, trip.id, trip.clinic_id, trip.patient_id, trip.status.value,
+        _review_utc(trip.completed_at), trip.vehicle_id, trip.driver_id, trip.paramedic_id,
+        trip.admission_id, trip.trip_type.value, invoice.id, invoice.invoice_number,
+        invoice.status.value, _review_utc(invoice.updated_at), invoice.currency,
+        _review_amount(invoice.total_amount), _review_amount(invoice.amount_paid),
+    ], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hmac.digest(key, b"csp:ambulance:invoice-review:v1:" + snapshot, "sha256").hex()
+
+
+def review_invoice_link(trip_id: int, invoice_id: int, actor_user_id: int) -> dict:
+    _validate_positive_id(invoice_id, "Invoice ID")
+    _validate_positive_id(trip_id, "Trip ID")
+    _validate_positive_id(actor_user_id, "Actor ID")
+    clinic_id = get_current_clinic_id(required=True)
+    trip = AmbulanceTrip.query.filter_by(id=trip_id, clinic_id=clinic_id).one_or_none()
+    if trip is None:
+        raise NotFoundError("Invoice review unavailable")
+    ensure_clinic_active(clinic_id)
+    invoice = _scoped_invoice_for_review(trip, invoice_id)
+    return {
+        "trip_id": trip.id, "invoice_id": invoice.id,
+        "clinic_id": trip.clinic_id, "patient_id": trip.patient_id,
+        "invoice_number": invoice.invoice_number,
+        "review_token": _invoice_review_token(trip, invoice, actor_user_id),
+    }
+
+
 @transactional
 def link_invoice(
     trip_id: int,
     invoice_id: int,
+    *,
+    review_token: str | None = None,
+    actor_user_id: int | None = None,
 ) -> AmbulanceTrip:
     trip = _lock_trip(trip_id)
 
@@ -1203,10 +1282,14 @@ def link_invoice(
             "without a patient"
         )
 
-    invoice = db.session.get(
-        Invoice,
-        invoice_id,
-    )
+    if review_token is not None:
+        _validate_positive_id(actor_user_id, "Actor ID")
+        invoice = _scoped_invoice_for_review(trip, invoice_id, lock=True)
+        current = _invoice_review_token(trip, invoice, actor_user_id)
+        if not hmac.compare_digest(review_token, current):
+            raise ConflictError("Invoice review changed; inspect again")
+    else:
+        invoice = db.session.get(Invoice, invoice_id)
 
     if invoice is None:
         raise NotFoundError(
