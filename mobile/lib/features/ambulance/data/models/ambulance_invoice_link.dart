@@ -1,27 +1,58 @@
 // P23I.S08 — cross-domain, backend-authoritative ambulance invoice link.
-// Only admin can read the existing billing list; no invoice-detail GET exists.
+// The Admin receives only the server-scoped invoice reference and review token.
 import 'package:clinic_system_pro/features/ambulance/data/models/ambulance_read.dart';
-import 'package:clinic_system_pro/features/billing/data/models/outstanding_invoice.dart';
+
+class TripInvoiceReview {
+  const TripInvoiceReview._({
+    required this.tripId, required this.id, required this.clinicId,
+    required this.patientId, required this.invoiceNumber, required this.token,
+  });
+
+  final int tripId, id, clinicId, patientId;
+  final String invoiceNumber, token;
+
+  factory TripInvoiceReview.fromJson(Map<String, dynamic> json) {
+    const keys = {
+      'trip_id', 'invoice_id', 'clinic_id', 'patient_id',
+      'invoice_number', 'review_token',
+    };
+    int id(String key) {
+      final v = json[key];
+      if (v is! int || v <= 0 || v > 2147483647) {
+        throw const FormatException('Invalid invoice review reference.');
+      }
+      return v;
+    }
+    final number = json['invoice_number'];
+    final token = json['review_token'];
+    if (json.length != keys.length || !keys.every(json.containsKey) ||
+        number is! String || number.trim().isEmpty || number.length > 100 ||
+        token is! String || token.length != 64 ||
+        !RegExp(r'^[0-9a-f]{64}$').hasMatch(token)) {
+      throw const FormatException('Invalid invoice review.');
+    }
+    return TripInvoiceReview._(
+      tripId: id('trip_id'), id: id('invoice_id'), clinicId: id('clinic_id'),
+      patientId: id('patient_id'), invoiceNumber: number, token: token,
+    );
+  }
+}
 
 class AmbulanceInvoiceLinkCommand {
   const AmbulanceInvoiceLinkCommand({
     required this.tripId,
     required this.invoiceId,
-    this.invoicePage = 1,
   });
 
   final int tripId;
   final int invoiceId;
-  final int invoicePage;
 
   void validate() {
     if (tripId <= 0 ||
         tripId > 2147483647 ||
         invoiceId <= 0 ||
-        invoiceId > 2147483647 ||
-        invoicePage <= 0 ||
-        invoicePage > 2147483647) {
-      throw const FormatException('Invalid trip, invoice or invoice page.');
+        invoiceId > 2147483647) {
+      throw const FormatException('Invalid trip or invoice.');
     }
   }
 }
@@ -37,12 +68,11 @@ class AmbulanceInvoiceLinkInspection {
   final AmbulanceInvoiceLinkCommand command;
   final int revision;
   final AmbulanceTripRead trip;
-  final OutstandingInvoice invoice;
+  final TripInvoiceReview invoice;
 
   bool matches(AmbulanceInvoiceLinkInspection other) =>
       command.tripId == other.command.tripId &&
       command.invoiceId == other.command.invoiceId &&
-      command.invoicePage == other.command.invoicePage &&
       revision == other.revision &&
       trip.id == other.trip.id &&
       trip.clinicId == other.trip.clinicId &&
@@ -59,11 +89,7 @@ class AmbulanceInvoiceLinkInspection {
       invoice.clinicId == other.invoice.clinicId &&
       invoice.patientId == other.invoice.patientId &&
       invoice.invoiceNumber == other.invoice.invoiceNumber &&
-      invoice.currency == other.invoice.currency &&
-      invoice.totalAmount == other.invoice.totalAmount &&
-      invoice.amountPaid == other.invoice.amountPaid &&
-      invoice.status == other.invoice.status &&
-      invoice.updatedAt == other.invoice.updatedAt;
+      invoice.token == other.invoice.token;
 }
 
 class AmbulanceInvoiceLinkConfirmation {
@@ -72,5 +98,5 @@ class AmbulanceInvoiceLinkConfirmation {
     required this.invoice,
   });
   final AmbulanceTripRead trip;
-  final OutstandingInvoice invoice;
+  final TripInvoiceReview invoice;
 }

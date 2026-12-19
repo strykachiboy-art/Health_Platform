@@ -455,10 +455,7 @@ GoRouter createAppRouter({
       ) as AmbulanceLifecycleRemoteDataSource,
       invoiceLinkSource: () => p23iActionAdapters.putIfAbsent(
         'invoice-link/${guard.revision}',
-        () => AmbulanceInvoiceLinkRemoteDataSource(
-          ambulanceReader: ambulance,
-          billingReader: billing,
-        ),
+        () => AmbulanceInvoiceLinkRemoteDataSource(ambulanceReader: ambulance),
       ) as AmbulanceInvoiceLinkRemoteDataSource,
     );
   }

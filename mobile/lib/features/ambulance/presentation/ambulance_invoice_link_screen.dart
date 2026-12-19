@@ -1,4 +1,3 @@
-import 'package:clinic_system_pro/features/administration/presentation/operational_picker.dart';
 import 'package:clinic_system_pro/features/ambulance/data/ambulance_selection.dart';
 import 'package:clinic_system_pro/features/ambulance/presentation/ambulance_selection_picker.dart';
 // P23I.S08 — standalone admin review for a completed ambulance trip.
@@ -20,7 +19,6 @@ class _AmbulanceInvoiceLinkScreenState
     extends State<AmbulanceInvoiceLinkScreen> {
   final _tripId = TextEditingController();
   final _invoiceId = TextEditingController();
-  final _page = TextEditingController(text: '1');
   AmbulanceInvoiceLinkCommand? _command;
   AmbulanceInvoiceLinkInspection? _proof;
   AmbulanceInvoiceLinkConfirmation? _confirmed;
@@ -69,7 +67,6 @@ class _AmbulanceInvoiceLinkScreenState
     );
     _tripId.dispose();
     _invoiceId.dispose();
-    _page.dispose();
     super.dispose();
   }
 
@@ -120,13 +117,12 @@ class _AmbulanceInvoiceLinkScreenState
     final command = AmbulanceInvoiceLinkCommand(
       tripId: int.tryParse(_tripId.text.trim()) ?? 0,
       invoiceId: int.tryParse(_invoiceId.text.trim()) ?? 0,
-      invoicePage: int.tryParse(_page.text.trim()) ?? 0,
     );
     try {
       command.validate();
     } on Object {
       setState(
-        () => _message = 'Enter valid trip, invoice and invoice page IDs.',
+        () => _message = 'Enter a valid trip ID and the invoice ID provided for that trip.',
       );
       return;
     }
@@ -237,17 +233,6 @@ class _AmbulanceInvoiceLinkScreenState
     if (!mounted || !_current || _busy || source.writeAttempted || generation != _generation || !identical(source, widget.source) || choice == null) { return; }
     _tripId.text = '${choice.id}';
     _invoiceId.clear();
-    _page.text = '1';
-    _edited();
-  }
-
-  Future<void> _findInvoice() async {
-    final source = widget.source;
-    final generation = _generation;
-    final choice = await pickOutstandingInvoice(context, source.billingReader);
-    if (!mounted || !_current || _busy || source.writeAttempted || generation != _generation || !identical(source, widget.source) || choice == null || choice.sourcePage == null) { return; }
-    _invoiceId.text = '${choice.id}';
-    _page.text = '${choice.sourcePage}';
     _edited();
   }
 
@@ -272,14 +257,12 @@ class _AmbulanceInvoiceLinkScreenState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             const Text(
-              'Admin-only. Completed trips and outstanding invoices only. '
-              'Paid invoices are not discoverable through the available billing API.',
+              'Admin only. Enter the invoice ID for the completed trip. '
+              'Only an outstanding invoice for the same patient and clinic can be reviewed.',
             ),
             OutlinedButton.icon(onPressed: _current && !_busy && !widget.source.writeAttempted ? _findTrip : null, icon: const Icon(Icons.search), label: const Text('Find completed trip')),
             _field('Completed trip ID', 'p23i-s08-trip-id', _tripId),
-            OutlinedButton.icon(onPressed: _current && !_busy && !widget.source.writeAttempted ? _findInvoice : null, icon: const Icon(Icons.search), label: const Text('Find outstanding invoice')),
             _field('Outstanding invoice ID', 'p23i-s08-invoice-id', _invoiceId),
-            _field('Invoice list page', 'p23i-s08-page', _page),
             FilledButton(
               key: const ValueKey('p23i-s08-inspect'),
               onPressed: _current && !_busy && !widget.source.writeAttempted
@@ -293,9 +276,7 @@ class _AmbulanceInvoiceLinkScreenState
                 'patient #${proof.trip.patientId} — clinic #${proof.trip.clinicId}',
               ),
               Text(
-                'Invoice #${proof.invoice.id} (${proof.invoice.invoiceNumber}) — '
-                '${proof.invoice.currency ?? 'currency unavailable'} '
-                '${proof.invoice.totalAmount} — ${proof.invoice.status.name}',
+                'Invoice #${proof.invoice.id} (${proof.invoice.invoiceNumber})',
               ),
               CheckboxListTile(
                 key: const ValueKey('p23i-s08-reviewed'),

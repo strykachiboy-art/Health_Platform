@@ -12,7 +12,6 @@ import 'package:clinic_system_pro/features/ambulance/data/ambulance_read_remote_
 import 'package:clinic_system_pro/features/ambulance/presentation/ambulance_invoice_link_screen.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
-import 'package:clinic_system_pro/features/billing/data/billing_outstanding_remote_data_source.dart';
 
 AuthSessionState _ready() => AuthSessionState.ready(
   AuthTokenResponse(
@@ -50,31 +49,11 @@ Map<String, dynamic> _trip({int? invoice}) => <String, dynamic>{
   'invoice_id': invoice,
 };
 
-Map<String, dynamic> _page() => <String, dynamic>{
-  'items': <Map<String, dynamic>>[
-    <String, dynamic>{
-      'id': 11,
-      'clinic_id': 3,
-      'patient_id': 7,
-      'appointment_id': null,
-      'invoice_number': 'INV-11',
-      'currency': 'NGN',
-      'total_amount': '2500.00',
-      'amount_paid': '0.00',
-      'status': 'issued',
-      'due_date': null,
-      'is_insurance_claim': false,
-      'insurance_provider': null,
-      'created_at': '2026-11-10T08:00:00+00:00',
-      'updated_at': '2026-11-10T08:01:00+00:00',
-    },
-  ],
-  'total': 1,
-  'page': 1,
-  'per_page': 20,
-  'pages': 1,
-  'has_next': false,
-  'has_prev': false,
+final _reviewToken = List.filled(64, 'a').join();
+
+Map<String, dynamic> _review() => <String, dynamic>{
+  'trip_id': 9, 'invoice_id': 11, 'clinic_id': 3, 'patient_id': 7,
+  'invoice_number': 'INV-11', 'review_token': _reviewToken,
 };
 
 http.Response _ok(Map<String, dynamic> row) => http.Response(
@@ -100,11 +79,6 @@ AmbulanceInvoiceLinkRemoteDataSource _source(
       loadSession: load,
       sessionNavigationGuard: guard,
     ),
-    billingReader: BillingOutstandingRemoteDataSource(
-      apiClient: api,
-      loadSession: load,
-      sessionNavigationGuard: guard,
-    ),
   );
 }
 
@@ -120,12 +94,13 @@ void main() {
     var writes = 0;
     final client = MockClient((request) async {
       if (request.method == 'GET') {
-        return request.url.path.contains('billing')
-            ? _ok(_page())
+        return request.url.path == '/api/v1/ambulance/trips/9/invoice-review/11'
+            ? _ok(_review())
             : _ok(_trip());
       }
       writes++;
       expect(request.url.path, '/api/v1/ambulance/trips/9/invoice');
+      expect(jsonDecode(request.body), {'invoice_id': 11, 'review_token': _reviewToken});
       return _ok(_trip(invoice: 11));
     });
     addTearDown(client.close);
@@ -181,7 +156,7 @@ void main() {
     var writes = 0;
     final client = MockClient((request) async {
       if (request.method == 'POST') writes++;
-      return request.url.path.contains('billing') ? _ok(_page()) : _ok(_trip());
+      return request.url.path == '/api/v1/ambulance/trips/9/invoice-review/11' ? _ok(_review()) : _ok(_trip());
     });
     addTearDown(client.close);
     final guard = SessionNavigationGuard()..markSessionAvailable();

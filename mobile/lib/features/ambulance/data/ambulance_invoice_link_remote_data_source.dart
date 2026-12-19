@@ -1,12 +1,10 @@
 // P23I.S08 — admin-only completed-trip invoice linking. No auto replay.
-// Billing exposes an outstanding-invoice list, not arbitrary invoice detail.
+// Never call the Accountant-only outstanding list from this flow.
 import 'package:clinic_system_pro/features/ambulance/data/ambulance_read_remote_data_source.dart';
 import 'package:clinic_system_pro/features/ambulance/data/models/ambulance_invoice_link.dart';
 import 'package:clinic_system_pro/features/ambulance/data/models/ambulance_read.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
-import 'package:clinic_system_pro/features/billing/data/billing_outstanding_remote_data_source.dart';
-import 'package:clinic_system_pro/features/billing/data/models/outstanding_invoice.dart';
 
 class AmbulanceInvoiceLinkUnauthorized implements Exception {
   const AmbulanceInvoiceLinkUnauthorized();
@@ -25,23 +23,9 @@ class AmbulanceInvoiceLinkOutcomeUnconfirmed implements Exception {
 }
 
 class AmbulanceInvoiceLinkRemoteDataSource {
-  AmbulanceInvoiceLinkRemoteDataSource({
-    required this.ambulanceReader,
-    required this.billingReader,
-  }) {
-    if (!identical(
-          ambulanceReader.sessionNavigationGuard,
-          billingReader.sessionNavigationGuard,
-        ) ||
-        !identical(ambulanceReader.apiClient, billingReader.apiClient)) {
-      throw ArgumentError(
-        'Billing and ambulance readers must share an API client and guard.',
-      );
-    }
-  }
+  AmbulanceInvoiceLinkRemoteDataSource({required this.ambulanceReader});
 
   final AmbulanceReadRemoteDataSource ambulanceReader;
-  final BillingOutstandingRemoteDataSource billingReader;
   bool _writeReserved = false;
   bool _writeAttempted = false;
   AmbulanceInvoiceLinkInspection? _lastInspection;
@@ -64,20 +48,15 @@ class AmbulanceInvoiceLinkRemoteDataSource {
     }
     try {
       final a = await ambulanceReader.loadSession();
-      final b = await billingReader.loadSession();
       final sa = a.session;
-      final sb = b.session;
       if (a.disposition != AuthSessionDisposition.ready ||
-          b.disposition != AuthSessionDisposition.ready ||
           sa == null ||
-          sb == null ||
           sa.userId <= 0 ||
           sa.clinicContextId == null ||
           sa.clinicContextId! <= 0 ||
           sa.role.trim().toLowerCase() != 'admin' ||
           sa.accessToken.isEmpty ||
           sa.accessToken.trim() != sa.accessToken ||
-          !_same(sa, sb) ||
           !_active ||
           _revision != revision) {
         throw const AmbulanceInvoiceLinkUnauthorized();
@@ -90,7 +69,7 @@ class AmbulanceInvoiceLinkRemoteDataSource {
     }
   }
 
-  static void _eligible(AmbulanceTripRead trip, OutstandingInvoice invoice) {
+  static void _eligible(AmbulanceTripRead trip, TripInvoiceReview invoice) {
     if (trip.status != 'completed' ||
         trip.completedAt == null ||
         trip.invoiceId != null ||
@@ -108,25 +87,27 @@ class AmbulanceInvoiceLinkRemoteDataSource {
     command.validate();
     final before = await _admin(revision);
     final trip = await ambulanceReader.fetchTripDetail(command.tripId);
-    final invoices = await billingReader.fetchOutstanding(
-      page: command.invoicePage,
-      perPage: 20,
-    );
-    final after = await _admin(revision);
-    if (!_same(before, after) ||
-        !_active ||
-        _revision != revision ||
-        trip.clinicId != before.clinicContextId) {
+    if (trip.id != command.tripId || trip.clinicId != before.clinicContextId ||
+        trip.status != 'completed' || trip.completedAt == null ||
+        trip.invoiceId != null || trip.patientId == null) {
+      throw const AmbulanceInvoiceLinkEvidenceChanged();
+    }
+    if (!_same(before, await _admin(revision))) {
       throw const AmbulanceInvoiceLinkUnauthorized();
     }
-    OutstandingInvoice? invoice;
-    for (final item in invoices.items) {
-      if (item.id == command.invoiceId) {
-        invoice = item;
-        break;
-      }
+    final envelope = await ambulanceReader.apiClient.getJson(
+      'api/v1/ambulance/trips/${command.tripId}/invoice-review/${command.invoiceId}',
+      bearerToken: before.accessToken,
+    );
+    if (!_same(before, await _admin(revision))) {
+      throw const AmbulanceInvoiceLinkUnauthorized();
     }
-    if (invoice == null) {
+    final data = envelope['data'];
+    if (envelope['success'] != true || data is! Map<String, dynamic>) {
+      throw const FormatException('Missing scoped invoice review.');
+    }
+    final invoice = TripInvoiceReview.fromJson(data);
+    if (invoice.tripId != command.tripId || invoice.id != command.invoiceId) {
       throw const AmbulanceInvoiceLinkEvidenceChanged();
     }
     _eligible(trip, invoice);
@@ -160,7 +141,6 @@ class AmbulanceInvoiceLinkRemoteDataSource {
     if (!identical(inspection, _lastInspection) ||
         inspection.command.tripId != command.tripId ||
         inspection.command.invoiceId != command.invoiceId ||
-        inspection.command.invoicePage != command.invoicePage ||
         inspection.revision != _revision) {
       throw const AmbulanceInvoiceLinkEvidenceChanged();
     }
@@ -182,7 +162,10 @@ class AmbulanceInvoiceLinkRemoteDataSource {
       final envelope = await ambulanceReader.apiClient.postJson(
         'api/v1/ambulance/trips/${command.tripId}/invoice',
         bearerToken: before.accessToken,
-        body: <String, dynamic>{'invoice_id': command.invoiceId},
+        body: <String, dynamic>{
+          'invoice_id': command.invoiceId,
+          'review_token': inspection.invoice.token,
+        },
       );
       if (!_same(before, await _admin(inspection.revision))) {
         throw const AmbulanceInvoiceLinkOutcomeUnconfirmed();
