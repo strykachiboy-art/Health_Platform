@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'lab_workspace_theme.dart';
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:clinic_system_pro/features/lab/data/lab_technician_lifecycle_remote_data_source.dart';
 
@@ -217,6 +218,14 @@ class _LabTechnicianLifecycleScreenState
 
   @override
   Widget build(BuildContext context) {
+    if (laboratoryWorkspaceUiStaged) {
+      return Theme(data: laboratoryWorkspaceTheme(),
+        child: Builder(builder: _buildAction));
+    }
+    return _buildAction(context);
+  }
+
+  Widget _buildAction(BuildContext context) {
     final actionName = switch (widget.action) {
       LabTechnicianAction.collect => 'Collect sample',
       LabTechnicianAction.linkEquipment => 'Link equipment',
@@ -235,7 +244,15 @@ class _LabTechnicianLifecycleScreenState
                 color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.3),
                 child: Padding(
                   padding: const EdgeInsets.all(12),
-                  child: Row(
+                  child: laboratoryWorkspaceUiStaged
+                    ? Wrap(spacing: 10, runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Icon(Icons.badge_outlined),
+                          SelectableText('Patient ID: #${widget.patientId}'),
+                          SelectableText('Order ID: #${widget.orderId}'),
+                        ])
+                    : Row(
                     children: [
                       const Icon(Icons.badge_outlined),
                       const SizedBox(width: 8),

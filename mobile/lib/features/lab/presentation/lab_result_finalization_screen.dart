@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'lab_workspace_theme.dart';
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:clinic_system_pro/features/lab/data/lab_result_finalization_remote_data_source.dart';
 
@@ -260,6 +261,14 @@ class _LabResultFinalizationScreenState
 
   @override
   Widget build(BuildContext context) {
+    if (laboratoryWorkspaceUiStaged) {
+      return Theme(data: laboratoryWorkspaceTheme(),
+        child: Builder(builder: _buildAction));
+    }
+    return _buildAction(context);
+  }
+
+  Widget _buildAction(BuildContext context) {
     final actionTitle = switch (widget.action) {
       LabResultAction.enterResult => 'Enter result',
       LabResultAction.verify => 'Verify all results',
@@ -278,7 +287,15 @@ class _LabResultFinalizationScreenState
                 color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.3),
                 child: Padding(
                   padding: const EdgeInsets.all(12),
-                  child: Row(
+                  child: laboratoryWorkspaceUiStaged
+                    ? Wrap(spacing: 10, runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Icon(Icons.badge_outlined),
+                          SelectableText('Patient ID: #${widget.patientId}'),
+                          SelectableText('Order ID: #${widget.orderId}'),
+                        ])
+                    : Row(
                     children: [
                       const Icon(Icons.badge_outlined),
                       const SizedBox(width: 8),

@@ -9,6 +9,14 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 import 'package:clinic_system_pro/features/lab/data/lab_order_read_remote_data_source.dart';
 import 'package:clinic_system_pro/features/lab/data/models/lab_order_read.dart';
 
+import '../data/lab_result_finalization_remote_data_source.dart';
+import '../../p23h_navigation/p23h_clinical_action_hub.dart';
+
+import 'lab_workspace_theme.dart';
+export 'lab_workspace_theme.dart' show laboratoryWorkspaceUiStaged;
+
+part 'lab_workspace_layout.dart';
+
 // P23H.S04A: standalone read-only laboratory workspace; no router mutation.
 class LabPatientOrdersScreen extends StatefulWidget {
   const LabPatientOrdersScreen({
@@ -17,6 +25,7 @@ class LabPatientOrdersScreen extends StatefulWidget {
     required this.dataSource,
     this.pageSize = 20,
     this.onOpenRelease,
+    this.onClinicalAction,
   }) : assert(patientId > 0),
        assert(pageSize > 0 && pageSize <= 100);
 
@@ -24,6 +33,7 @@ class LabPatientOrdersScreen extends StatefulWidget {
   final LabOrderReadRemoteDataSource dataSource;
   final int pageSize;
   final Future<void> Function(int)? onOpenRelease;
+  final Future<void> Function(P23HClinicalActionIntent)? onClinicalAction;
 
   @override
   State<LabPatientOrdersScreen> createState() => _LabPatientOrdersScreenState();
@@ -41,6 +51,13 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
   LabPatientOrder? _detail;
   bool _canRelease = false;
   bool _canSpecimen = false;
+  LabResultOrderEvidence? _workspaceEvidence;
+  bool _technician = false;
+  bool _actionBusy = false;
+  int? _selectedItem;
+  String _query = '';
+  LabOrderStatus? _filter;
+  final _search = TextEditingController();
 
   @override
   void initState() {
@@ -77,6 +94,7 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
   @override
   void dispose() {
     _generation++;
+    _search.dispose();
     widget.dataSource.sessionNavigationGuard.removeListener(_sessionChanged);
     super.dispose();
   }
@@ -90,6 +108,13 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
     _detailError = null;
     _canRelease = false;
     _canSpecimen = false;
+    _workspaceEvidence = null;
+    _technician = false;
+    _actionBusy = false;
+    _selectedItem = null;
+    _query = '';
+    _filter = null;
+    _search.clear();
   }
 
   void _sessionChanged() {
@@ -123,7 +148,7 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
       source.sessionNavigationGuard.revision == revision;
 
   Future<void> _load({bool more = false}) async {
-    if (_loading || (more && (_total == null || _orders.length >= _total!))) {
+    if (_loading || (laboratoryWorkspaceUiStaged && (_detailLoading || _actionBusy)) || (more && (_total == null || _orders.length >= _total!))) {
       return;
     }
     final source = widget.dataSource;
@@ -183,7 +208,7 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
   }
 
   Future<void> _loadDetail(int orderId) async {
-    if (_loading || _detailLoading || _total == null) {
+    if (_loading || _detailLoading || _actionBusy || _total == null) {
       return;
     }
     final source = widget.dataSource;
@@ -196,9 +221,12 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
       _detailLoading = true;
       _canRelease = false;
       _canSpecimen = false;
+      _technician = false;
+      _workspaceEvidence = null;
+      _selectedItem = null;
     });
     try {
-      final value = await source.fetchOrder(
+      var value = await source.fetchOrder(
         patientId: patientId,
         orderId: orderId,
       );
@@ -222,8 +250,31 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
         final actor = state.session;
         canSpecimen = state.disposition == AuthSessionDisposition.ready && actor != null && actor.clinicContextId == value.clinicId && actor.role.trim().toLowerCase() == 'lab_technician';
       }
-      if (!_current(generation, revision, patientId, source)) return;
+      LabResultOrderEvidence? evidence;
+      var technician = false;
+      if (laboratoryWorkspaceUiStaged && !value.administrativeOnly) {
+        final state = await source.loadSession();
+        final actor = state.session;
+        technician = state.disposition == AuthSessionDisposition.ready &&
+            actor != null && actor.clinicContextId == value.clinicId &&
+            actor.role.trim().toLowerCase() == 'lab_technician';
+        if (!_current(generation, revision, patientId, source)) {
+          return;
+        }
+        if (technician && widget.onClinicalAction != null) {
+          evidence = await LabResultFinalizationRemoteDataSource(reader: source)
+              .readWorkspaceEvidence(patientId: patientId, orderId: orderId);
+          value = evidence.order;
+          canRelease = value.status == LabOrderStatus.completed &&
+              widget.onOpenRelease != null;
+        }
+      }
+      if (!_current(generation, revision, patientId, source)) {
+        return;
+      }
       setState(() {
+        _workspaceEvidence = evidence;
+        _technician = technician;
         _detailLoading = false;
         _detail = value;
         _canRelease = canRelease;
@@ -308,10 +359,122 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
     );
   }
 
+  bool get _idle => !_loading && !_detailLoading && !_actionBusy &&
+      widget.dataSource.sessionNavigationGuard.canAccessProtectedRoutes;
+
+  void _chooseItem(int? item) {
+    if (!_idle || (item != null &&
+        !(_detail?.items.any((row) => row.id == item) ?? false))) {
+      return;
+    }
+    setState(() => _selectedItem = item);
+  }
+
+  void _changeQuery(String value) => setState(() => _query = value);
+  void _changeFilter(LabOrderStatus? value) => setState(() => _filter = value);
+
+  // The existing clinical action route owns scoped, one-shot adapters. This
+  // screen only proposes a reviewed order/item, and never sends a POST.
+  bool _eligible(P23HClinicalActionKind kind) {
+    final e = _workspaceEvidence;
+    final d = _detail;
+    if (!_idle || !_technician || widget.onClinicalAction == null ||
+        e == null || d == null || d.administrativeOnly ||
+        e.order.id != d.id || e.order.patientId != widget.patientId) {
+      return false;
+    }
+    final collected = e.collectedById != null && e.collectedAt != null;
+    final processed = e.processedById != null && e.processedAt != null;
+    final verified = e.verifiedById != null && e.verifiedAt != null;
+    final inProgress = d.status == LabOrderStatus.inProgress;
+    final sampleCollected = d.status == LabOrderStatus.sampleCollected;
+    return switch (kind) {
+      P23HClinicalActionKind.collectSample =>
+        !roleGapLabStaged && d.status == LabOrderStatus.ordered && !collected,
+      P23HClinicalActionKind.linkEquipment =>
+        sampleCollected && collected && !processed,
+      P23HClinicalActionKind.processSample =>
+        (sampleCollected || inProgress) && collected && !processed,
+      P23HClinicalActionKind.enterResult =>
+        inProgress && collected && processed && !verified &&
+            _selectedItem != null && e.items.containsKey(_selectedItem),
+      P23HClinicalActionKind.verifyResults =>
+        inProgress && collected && processed && !verified && e.allResulted,
+      P23HClinicalActionKind.completeLabOrder =>
+        inProgress && collected && processed && verified && e.allResulted,
+      _ => false,
+    };
+  }
+
+  Future<void> _visit(Future<void> Function() open) async {
+    if (!_idle || _detail == null) {
+      return;
+    }
+    final source = widget.dataSource;
+    final patient = widget.patientId;
+    final order = _detail!.id;
+    final revision = source.sessionNavigationGuard.revision;
+    final generation = _generation;
+    setState(() => _actionBusy = true);
+    try {
+      await open();
+    } on Object {
+      // On return, re-read the exact order. Never retry a clinical action.
+    } finally {
+      if (_current(generation, revision, patient, source)) {
+        setState(() => _actionBusy = false);
+        await _loadDetail(order);
+      }
+    }
+  }
+
+  void _openClinical(P23HClinicalActionKind kind) {
+    if (!_eligible(kind)) {
+      return;
+    }
+    final intent = P23HClinicalActionIntent(
+      kind: kind,
+      patientId: widget.patientId,
+      orderId: _detail!.id,
+      orderItemId: kind == P23HClinicalActionKind.enterResult
+          ? _selectedItem : null,
+    );
+    if (intent.isValid) {
+      unawaited(_visit(() => widget.onClinicalAction!(intent)));
+    }
+  }
+
+  void _openSpecimen() {
+    if (!_canSpecimen || !roleGapLabStaged || !_idle || _detail == null) {
+      return;
+    }
+    final order = _detail!;
+    final source = widget.dataSource;
+    unawaited(_visit(() async {
+      await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (_) => RoleGapLabWorkspace(
+        read: ClinicChatReadRemoteDataSource(apiClient: source.apiClient,
+          loadSession: source.loadSession,
+          sessionNavigationGuard: source.sessionNavigationGuard),
+        order: order),
+      ));
+    }));
+  }
+
+  void _openRelease() {
+    if (_canRelease && _idle && widget.onOpenRelease != null && _detail != null) {
+      final order = _detail!.id;
+      unawaited(_visit(() => widget.onOpenRelease!(order)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final available =
         widget.dataSource.sessionNavigationGuard.canAccessProtectedRoutes;
+    if (laboratoryWorkspaceUiStaged) {
+      return _buildLabWorkspace(context, available);
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('Patient laboratory orders')),
       body: SingleChildScrollView(

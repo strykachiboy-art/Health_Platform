@@ -2912,6 +2912,48 @@ GoRouter createAppRouter({
                 key: ValueKey('p23h-route-lab-orders-$patientId'),
                 patientId: patientId,
                 dataSource: labReadSource,
+                onClinicalAction: laboratoryWorkspaceUiStaged
+                    ? (intent) async {
+                        if (!context.mounted ||
+                            !guard.canAccessProtectedRoutes ||
+                            !intent.isValid ||
+                            intent.patientId != patientId ||
+                            !const {
+                              P23HClinicalActionKind.collectSample,
+                              P23HClinicalActionKind.linkEquipment,
+                              P23HClinicalActionKind.processSample,
+                              P23HClinicalActionKind.enterResult,
+                              P23HClinicalActionKind.verifyResults,
+                              P23HClinicalActionKind.completeLabOrder,
+                            }.contains(intent.kind)) {
+                          return;
+                        }
+                        final revision = guard.revision;
+                        try {
+                          final laboratoryReader = labReadSource;
+                          if (laboratoryReader == null) {
+                            return;
+                          }
+                          final state = await laboratoryReader.loadSession();
+                          final actor = state.session;
+                          if (state.disposition != AuthSessionDisposition.ready ||
+                              actor == null ||
+                              actor.role.trim().toLowerCase() != 'lab_technician' ||
+                              actor.clinicContextId == null ||
+                              !context.mounted ||
+                              !guard.canAccessProtectedRoutes ||
+                              guard.revision != revision) {
+                            return;
+                          }
+                          await context.push<void>(
+                            '/patients/$patientId/clinical-action',
+                            extra: _P23HMutationNavigationGrant(intent, revision),
+                          );
+                        } on Object {
+                          // No grant on a changed or unavailable session.
+                        }
+                      }
+                    : null,
                 onOpenRelease: labReleaseSource == null
                     ? null
                     : (id) async {

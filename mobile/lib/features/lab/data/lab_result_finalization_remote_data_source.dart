@@ -279,6 +279,20 @@ class LabResultFinalizationRemoteDataSource {
     }
   }
 
+  /// Read-only evidence for the staged technician workstation. The same
+  /// session checks and parser as the clinical review apply. This neither
+  /// creates a review nor consumes the one-shot write adapter.
+  Future<LabResultOrderEvidence> readWorkspaceEvidence({
+    required int patientId,
+    required int orderId,
+  }) async {
+    _id(patientId);
+    _id(orderId);
+    final revision = reader.sessionNavigationGuard.revision;
+    final session = await _technician(revision);
+    return _get(session, revision, patientId, orderId);
+  }
+
   Future<LabResultReview> review({
     required int patientId,
     required int orderId,
