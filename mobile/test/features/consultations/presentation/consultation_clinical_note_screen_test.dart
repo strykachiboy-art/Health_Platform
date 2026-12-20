@@ -118,7 +118,7 @@ void main() {
     },
   );
 
-  testWidgets('nurse cannot finalize or amend', (tester) async {
+  testWidgets('nurse cannot save, finalize or amend', (tester) async {
     final client = MockClient((req) async => _res(_row(status: 'completed')));
     addTearDown(client.close);
     final guard = SessionNavigationGuard()..markSessionAvailable();
@@ -139,7 +139,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('p23c-note-finalize')), findsNothing);
     expect(find.byKey(const ValueKey('p23c-note-amend')), findsNothing);
-    expect(find.byKey(const ValueKey('p23c-note-save')), findsOneWidget);
+    expect(find.byKey(const ValueKey('p23c-note-save')), findsNothing);
+    expect(
+      tester.widget<TextField>(
+        find.byKey(const ValueKey('p23c-note-Notes')),
+      ).enabled,
+      isFalse,
+    );
   });
 
   testWidgets(

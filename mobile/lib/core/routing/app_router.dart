@@ -2602,6 +2602,25 @@ GoRouter createAppRouter({
                 consultationDataSource: source,
                 patientId: patientId,
                 consultationId: consultationId,
+                prescriptionReader: patientPrescriptionDataSource,
+                onReadRecord: () => context.push<void>(
+                  '/consultations/patient/$patientId/$consultationId',
+                ),
+                onPatientChart: patientDataSource == null
+                    ? null
+                    : () => context.push<void>('/patients/$patientId'),
+                onClinicalOrders: clinicalOrdersDataSource == null ||
+                        !identical(clinicalOrdersDataSource.sessionNavigationGuard, guard)
+                    ? null
+                    : () => context.push<void>(
+                        '/clinical-orders/patient/$patientId',
+                      ),
+                onPatientOrders: labReadSource == null
+                    ? null
+                    : () => context.push<void>(
+                        '/patients/$patientId/lab-orders',
+                      ),
+                onTemplates: () => context.push<void>('/consultations/templates'),
               );
             },
           ),

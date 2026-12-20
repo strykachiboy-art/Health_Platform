@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/features/patients/presentation/prescription_entry_screen.dart';
+import 'package:clinic_system_pro/features/patients/data/patient_prescription_remote_data_source.dart';
+import 'consultation_workspace_layout.dart';
 import 'package:clinic_system_pro/features/problems/data/problem_source.dart';
 import 'package:clinic_system_pro/features/problems/presentation/problem_workspace.dart';
 
@@ -19,12 +22,24 @@ class ConsultationClinicalNoteScreen extends StatefulWidget {
     required this.patientId,
     required this.consultationId,
     this.problemSource,
+    this.prescriptionReader,
+    this.onReadRecord,
+    this.onPatientChart,
+    this.onClinicalOrders,
+    this.onTemplates,
+    this.onPatientOrders,
   });
 
   final ConsultationRemoteDataSource consultationDataSource;
   final int patientId;
   final int consultationId;
   final ProblemSource? problemSource;
+  final PatientPrescriptionRemoteDataSource? prescriptionReader;
+  final VoidCallback? onReadRecord;
+  final VoidCallback? onPatientChart;
+  final VoidCallback? onClinicalOrders;
+  final VoidCallback? onTemplates;
+  final VoidCallback? onPatientOrders;
 
   @override
   State<ConsultationClinicalNoteScreen> createState() =>
@@ -39,6 +54,7 @@ class _ConsultationClinicalNoteScreenState
   final _plan = TextEditingController();
   final _notes = TextEditingController();
   final _reason = TextEditingController();
+  final _problemSection = GlobalKey();
 
   PatientConsultation? _record;
   List<ConsultationNoteAmendment>? _amendments;
@@ -405,35 +421,7 @@ class _ConsultationClinicalNoteScreenState
     final inProgress = record?.status == PatientConsultationStatus.inProgress;
     final completed = record?.status == PatientConsultationStatus.completed;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Clinical note workflow')),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : record == null
-          ? Center(
-              child: Text(
-                _message ?? 'Clinical note unavailable.',
-                key: const ValueKey('p23c-note-unavailable'),
-              ),
-            )
-          : ListView(
-              key: const ValueKey('p23c-note-loaded'),
-              padding: const EdgeInsets.all(16),
-              children: [
-                Text(
-                  'Consultation #${record.id} · Patient #${record.patientId}',
-                ),
-                Text(
-                  'Status: ${record.status.name}; Record: '
-                  '${record.recordStatus.name} v${record.recordVersion}',
-                ),
-                const Text(
-                  'Online-only. Writes are never queued or automatically retried.',
-                ),
-                if (widget.problemSource != null)
-                  ProblemWorkspaceEntry(key: ValueKey('problem-note-${record.id}'),
-                    source: widget.problemSource!, patientId: record.patientId,
-                    consultationId: record.id),
+    final fields = <Widget>[
                 for (final field
                     in <
                       ({String name, TextEditingController controller, int max})
@@ -451,12 +439,25 @@ class _ConsultationClinicalNoteScreenState
                   TextField(
                     key: ValueKey('p23c-note-${field.name}'),
                     controller: field.controller,
-                    decoration: InputDecoration(labelText: field.name),
-                    minLines: 1,
-                    maxLines: 3,
+                    decoration: InputDecoration(
+                      labelText: field.name,
+                      hintText: consultationWorkspaceUiStaged
+                        ? switch (field.name) {
+                            'Chief complaint' => 'Reason for this visit',
+                            'Symptoms' => 'Onset, duration and associated symptoms',
+                            'Diagnosis' => 'Clinician-assessed diagnosis',
+                            'Treatment plan' => 'Care plan and follow-up',
+                            _ => 'Additional encounter context',
+                          }
+                        : null,
+                    ),
+                    minLines: consultationWorkspaceUiStaged ? 3 : 1,
+                    maxLines: consultationWorkspaceUiStaged ? 6 : 3,
                     maxLength: field.max,
                     enabled: editable && _canAct,
                   ),
+    ];
+    final actions = <Widget>[
                 TextField(
                   key: const ValueKey('p23c-note-reason'),
                   controller: _reason,
@@ -523,6 +524,136 @@ class _ConsultationClinicalNoteScreenState
                       ),
                       subtitle: Text(amendment.reason),
                     ),
+    ];
+    if (consultationWorkspaceUiStaged && !_loading && record != null) {
+      final linked = _canAct && _role == 'doctor';
+      final problem = widget.problemSource;
+      final reader = widget.prescriptionReader;
+      return consultationScaffold(Scaffold(
+        appBar: AppBar(title: const Text('Clinical note workflow')),
+        body: ConsultationWorkspaceFrame(
+          key: const ValueKey('p23c-note-loaded'),
+          record: record,
+          mode: 'Clinical note',
+          navigation: [
+            if (linked && widget.onReadRecord != null)
+              TextButton.icon(
+                onPressed: widget.onReadRecord,
+                icon: const Icon(Icons.description_outlined),
+                label: const Text('Read consultation record'),
+              ),
+            if (problem != null)
+              TextButton.icon(
+                onPressed: () {
+                  final target = _problemSection.currentContext;
+                  if (target != null) {
+                    Scrollable.ensureVisible(target, duration: const Duration(milliseconds: 180));
+                  }
+                },
+                icon: const Icon(Icons.monitor_heart_outlined),
+                label: const Text('Problems'),
+              ),
+            if (linked && widget.onClinicalOrders != null)
+              TextButton.icon(
+                onPressed: widget.onClinicalOrders,
+                icon: const Icon(Icons.assignment_outlined),
+                label: const Text('Clinical orders'),
+              ),
+            if (linked && widget.onPatientChart != null)
+              TextButton.icon(
+                onPressed: widget.onPatientChart,
+                icon: const Icon(Icons.person_outline),
+                label: const Text('Patient chart'),
+              ),
+          ],
+          content: ConsultationWorkspacePanel(children: [
+            const ConsultationWorkspaceHeading('Consultation record',
+              subtitle: 'Online-only. Writes are never queued or automatically retried.'),
+            if (linked && widget.onTemplates != null) ...[
+              const SizedBox(height: 12),
+              Align(alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: widget.onTemplates,
+                  icon: const Icon(Icons.library_books_outlined),
+                  label: const Text('Consultation templates'),
+                )),
+            ],
+            const SizedBox(height: 20),
+            ConsultationFieldGrid(fields: fields.take(4).toList()),
+            const SizedBox(height: 12),
+            fields.last,
+            const SizedBox(height: 8),
+            const Divider(),
+            const SizedBox(height: 8),
+            actions.first,
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8,
+              children: actions.skip(1).where((child) =>
+                child is ElevatedButton || child is OutlinedButton).toList()),
+            for (final child in actions.skip(1))
+              if (child is! ElevatedButton && child is! OutlinedButton) child,
+            if (problem != null) ...[
+              const SizedBox(height: 20),
+              const Divider(),
+              const SizedBox(height: 12),
+              KeyedSubtree(
+                key: _problemSection,
+                child: ProblemWorkspaceEntry(
+                  key: ValueKey('problem-note-${record.id}'),
+                  source: problem,
+                  patientId: record.patientId,
+                  consultationId: record.id,
+                ),
+              ),
+            ],
+          ]),
+          workflows: [
+            if (linked && widget.onPatientOrders != null)
+              OutlinedButton.icon(
+                onPressed: widget.onPatientOrders,
+                icon: const Icon(Icons.science_outlined),
+                label: const Text('Patient laboratory orders'),
+              ),
+            if (linked && reader != null &&
+                identical(reader.sessionNavigationGuard, _guard))
+              PrescriptionShortcut(reader: reader, patientId: record.patientId,
+                consultationId: record.id),
+          ],
+        ),
+      ));
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Clinical note workflow')),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : record == null
+          ? Center(
+              child: Text(
+                _message ?? 'Clinical note unavailable.',
+                key: const ValueKey('p23c-note-unavailable'),
+              ),
+            )
+          : ListView(
+              key: const ValueKey('p23c-note-loaded'),
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  'Consultation #${record.id} · Patient #${record.patientId}',
+                ),
+                Text(
+                  'Status: ${record.status.name}; Record: '
+                  '${record.recordStatus.name} v${record.recordVersion}',
+                ),
+                const Text(
+                  'Online-only. Writes are never queued or automatically retried.',
+                ),
+                if (widget.problemSource != null)
+                  ProblemWorkspaceEntry(key: ValueKey('problem-note-${record.id}'),
+                    source: widget.problemSource!, patientId: record.patientId,
+                    consultationId: record.id),
+                ...fields,
+                ...actions,
               ],
             ),
     );

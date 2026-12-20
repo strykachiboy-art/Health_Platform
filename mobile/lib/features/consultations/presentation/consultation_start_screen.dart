@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'consultation_workspace_layout.dart';
 
 import 'package:clinic_system_pro/features/nursing/presentation/clinical_resource_picker.dart';
 
@@ -255,15 +256,7 @@ class _ConsultationStartScreenState extends State<ConsultationStartScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Start consultation')),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : !_authorized
-          ? const Center(child: Text('Consultation access unavailable.'))
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
+    final fields = <Widget>[
                 const Text(
                   'Start an online clinical encounter. Verify the patient and staff IDs before submission.',
                 ),
@@ -358,8 +351,34 @@ class _ConsultationStartScreenState extends State<ConsultationStartScreen> {
                 const Text(
                   'Clinical note editing, signing and amendments are separate verified workflows.',
                 ),
-              ],
-            ),
-    );
+    ];
+    return consultationScaffold(Scaffold(
+      appBar: AppBar(title: const Text('Start consultation')),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : !_authorized
+          ? const Center(child: Text('Consultation access unavailable.'))
+          : consultationWorkspaceUiStaged
+          ? SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 850),
+                  child: ConsultationWorkspacePanel(children: [
+                    const ConsultationWorkspaceHeading('New encounter'),
+                    const SizedBox(height: 12),
+                    fields.first,
+                    const SizedBox(height: 16),
+                    ConsultationFieldGrid(fields: fields.sublist(1, 4)),
+                    const SizedBox(height: 12),
+                    fields[4],
+                    ConsultationFieldGrid(fields: fields.sublist(5, 7)),
+                    ...fields.skip(7),
+                  ]),
+                ),
+              ),
+            )
+          : ListView(padding: const EdgeInsets.all(16), children: fields),
+    ));
   }
 }

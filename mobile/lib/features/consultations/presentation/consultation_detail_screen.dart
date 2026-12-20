@@ -6,6 +6,8 @@ import 'dart:async';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 
 import 'package:flutter/material.dart';
+import 'consultation_workspace_layout.dart';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 import 'package:clinic_system_pro/features/problems/data/problem_source.dart';
 import 'package:clinic_system_pro/features/problems/presentation/problem_workspace.dart';
 
@@ -132,6 +134,60 @@ class _ConsultationDetailScreenState extends State<ConsultationDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final record = _record;
+    if (consultationWorkspaceUiStaged && !_loading && record != null) {
+      return consultationScaffold(Scaffold(
+        appBar: AppBar(title: const Text('Consultation record')),
+        body: ConsultationWorkspaceFrame(
+          key: const ValueKey('p23c-detail-loaded'),
+          record: record,
+          mode: 'Read-only record',
+          navigation: [
+            if (widget.onClinicalActionsRequested != null)
+              ElevatedButton(
+                key: const ValueKey('p23c-open-clinical-note'),
+                onPressed: widget.onClinicalActionsRequested,
+                child: const Text('Open clinical note workflow'),
+              ),
+          ],
+          content: ConsultationWorkspacePanel(children: [
+            const ConsultationWorkspaceHeading('Consultation record',
+              subtitle: 'Read-only record. Clinical note mutations require a separate guarded workflow.'),
+            const SizedBox(height: 16),
+            ConsultationFieldGrid(fields: [
+              for (final field in <(String, String?)>[
+                ('Chief complaint', record.chiefComplaint),
+                ('Symptoms', record.symptoms),
+                ('Diagnosis', record.diagnosis),
+                ('Treatment plan', record.treatmentPlan),
+              ])
+                _readField(field.$1, field.$2),
+            ]),
+            const SizedBox(height: 12),
+            _readField('Notes', record.notes),
+            if (widget.problemSource != null) ...[
+              const SizedBox(height: 16),
+              const Divider(),
+              ProblemWorkspaceEntry(key: ValueKey('problem-consult-${record.id}'),
+                source: widget.problemSource!, patientId: record.patientId,
+                consultationId: record.id),
+            ],
+          ]),
+          workflows: [
+                if (rad01F3Staged && _rad01CanOpen && widget.onRad01Planning != null)
+                  OutlinedButton(onPressed:() => context.push<void>('/rad01-f3/patient/${record.patientId}'),
+                    child:const Text('Review patient imaging history')),
+                if (_rad01CanOpen && widget.onRad01Planning != null)
+                  OutlinedButton(
+                    key: const ValueKey('rad01-f1-consultation-entry'),
+                    onPressed: widget.onRad01Planning,
+                    child: const Text('Staged outpatient radiology'),
+                  ),
+                if (widget.prescriptionReader != null && identical(widget.prescriptionReader!.sessionNavigationGuard, _guard))
+                  PrescriptionShortcut(reader: widget.prescriptionReader!, patientId: record.patientId, consultationId: record.id),
+          ],
+        ),
+      ));
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('Consultation record')),
       body: _loading
@@ -191,4 +247,20 @@ class _ConsultationDetailScreenState extends State<ConsultationDetailScreen> {
             ),
     );
   }
+
+  Widget _readField(String label, String? value) =>
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: PremiumWorkspacePalette.input,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: const TextStyle(fontWeight: FontWeight.w600,
+            color: PremiumWorkspacePalette.ink)),
+          const SizedBox(height: 8),
+          Text(value == null || value.isEmpty ? 'Not recorded' : value,
+              style: const TextStyle(color: PremiumWorkspacePalette.secondaryInk)),
+        ]),
+      );
 }
