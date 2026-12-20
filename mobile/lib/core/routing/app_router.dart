@@ -144,6 +144,7 @@ import 'package:clinic_system_pro/features/lab/presentation/lab_result_finalizat
 import 'package:clinic_system_pro/features/patients/data/patient_clinical_alert_remote_data_source.dart';
 import 'package:clinic_system_pro/features/patients/presentation/patient_detail_screen.dart';
 import 'package:clinic_system_pro/features/patients/presentation/patient_directory_screen.dart';
+import 'package:clinic_system_pro/features/patients/presentation/patient_workspace_layout.dart';
 import 'package:clinic_system_pro/features/patients/presentation/patient_registration_screen.dart';
 import 'package:clinic_system_pro/features/surgery/data/surgery_read_remote_data_source.dart';
 import 'package:clinic_system_pro/features/surgery/presentation/surgery_read_screens.dart';
@@ -595,6 +596,63 @@ GoRouter createAppRouter({
       identical(dashboardDataSource.sessionNavigationGuard, sessionNavigationGuard)
       ? SupportProfileSource(dashboardDataSource.apiClient, dashboardDataSource.loadSession, sessionNavigationGuard)
       : null;
+  Widget buildPatientChart(BuildContext context, int patientId, {bool embedded = false}) {
+    final source = patientDataSource;
+    if (source == null) return const _PatientRouteUnavailableScreen();
+    return patientWorkspaceTheme(
+      PatientDetailScreen(
+        key: ValueKey('patient-detail-route-$patientId'),
+        problemSource: problemSource,
+        timelineSource: timelineSource,
+        hieSource: hieSource,
+        labSummarySource: labReadSource,
+        orderSummarySource: clinicalOrdersDataSource,
+        dataSource: source,
+        patientId: patientId,
+        allergyDataSource: patientAllergyDataSource,
+        doctorObservationSource: doctorObservationSource,
+        vitalsDataSource: patientVitalsDataSource,
+        admissionDataSource: patientAdmissionDataSource,
+        consultationDataSource: patientConsultationDataSource,
+        prescriptionDataSource: patientPrescriptionDataSource,
+        clinicalAlertDataSource: patientClinicalAlertDataSource,
+        onEmarRequested:
+            patientAdmissionDataSource == null ||
+                sessionNavigationGuard == null
+            ? null
+            : () => context.push<void>('/emar/patient/$patientId'),
+        onMedicationReconciliationRequested:
+            patientAdmissionDataSource == null ||
+                sessionNavigationGuard == null
+            ? null
+            : () => context.push<void>(
+                '/patients/$patientId/medication-reconciliation',
+              ),
+        onPrescriptionDetailRequested:
+            p23hSourceReady && patientPrescriptionDataSource != null
+            ? (id) => context.push<void>(
+                '/patients/$patientId/prescriptions/$id',
+              )
+            : null,
+        onLabOrdersRequested: labReadSource == null
+            ? null
+            : () =>
+                  context.push<void>('/patients/$patientId/lab-orders'),
+        onPharmacyStockRequested: pharmacyInventorySource == null
+            ? null
+            : () => context.push<void>('/pharmacy/stock'),
+        onClinicalActionsRequested:
+            p23hSourceReady && labReadSource != null
+            ? () => context.push<void>(
+                '/patients/$patientId/clinical-actions',
+              )
+            : null,
+        workspaceEmbedded: embedded,
+        emergencyAccessContext: embedded ? null : emergencyAccessContext,
+      ),
+    );
+  }
+
   return GoRouter(
     initialLocation: '/login',
     refreshListenable: sessionNavigationGuard,
@@ -3190,7 +3248,16 @@ GoRouter createAppRouter({
             builder: (context, state) {
               final source = patientDataSource;
               if (source == null) return const _PatientRouteUnavailableScreen();
-              return PatientDirectoryScreen(dataSource: source);
+              return patientWorkspaceTheme(PatientDirectoryScreen(
+                dataSource: source,
+                canPreviewPatient: (patientId) =>
+                    emergencyAccessContext?.emergencyAccessIdForPatient(patientId) == null,
+                selectedChartBuilder: patientWorkspaceUiStaged
+                    ? (context, patientId) => buildPatientChart(
+                        context, patientId, embedded: true,
+                      )
+                    : null,
+              ));
             },
           ),
           GoRoute(
@@ -3210,55 +3277,7 @@ GoRouter createAppRouter({
               if (source == null) return const _PatientRouteUnavailableScreen();
               final patientId =
                   int.tryParse(state.pathParameters['patientId'] ?? '') ?? 0;
-              return PatientDetailScreen(
-                key: ValueKey('patient-detail-route-$patientId'),
-                problemSource: problemSource,
-                timelineSource: timelineSource,
-                hieSource: hieSource,
-                labSummarySource: labReadSource,
-                orderSummarySource: clinicalOrdersDataSource,
-                dataSource: source,
-                patientId: patientId,
-                allergyDataSource: patientAllergyDataSource,
-                doctorObservationSource: doctorObservationSource,
-                vitalsDataSource: patientVitalsDataSource,
-                admissionDataSource: patientAdmissionDataSource,
-                consultationDataSource: patientConsultationDataSource,
-                prescriptionDataSource: patientPrescriptionDataSource,
-                clinicalAlertDataSource: patientClinicalAlertDataSource,
-                onEmarRequested:
-                    patientAdmissionDataSource == null ||
-                        sessionNavigationGuard == null
-                    ? null
-                    : () => context.push<void>('/emar/patient/$patientId'),
-                onMedicationReconciliationRequested:
-                    patientAdmissionDataSource == null ||
-                        sessionNavigationGuard == null
-                    ? null
-                    : () => context.push<void>(
-                        '/patients/$patientId/medication-reconciliation',
-                      ),
-                onPrescriptionDetailRequested:
-                    p23hSourceReady && patientPrescriptionDataSource != null
-                    ? (id) => context.push<void>(
-                        '/patients/$patientId/prescriptions/$id',
-                      )
-                    : null,
-                onLabOrdersRequested: labReadSource == null
-                    ? null
-                    : () =>
-                          context.push<void>('/patients/$patientId/lab-orders'),
-                onPharmacyStockRequested: pharmacyInventorySource == null
-                    ? null
-                    : () => context.push<void>('/pharmacy/stock'),
-                onClinicalActionsRequested:
-                    p23hSourceReady && labReadSource != null
-                    ? () => context.push<void>(
-                        '/patients/$patientId/clinical-actions',
-                      )
-                    : null,
-                emergencyAccessContext: emergencyAccessContext,
-              );
+              return buildPatientChart(context, patientId);
             },
           ),
           GoRoute(
