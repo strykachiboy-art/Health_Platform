@@ -3,14 +3,14 @@ part of 'role_gap_reception_workspace.dart';
 // UI06: refined front desk design, using CSP's graphite/mint palette.
 // This part renders existing server records; all transport and writes remain
 // owned by RoleGapReceptionWorkspace and ReceptionSource.
-const _canvas = Color(0xFF0A1111);
-const _panel = Color(0xFF121B1B);
-const _shelf = Color(0xFF172120);
-const _selection = Color(0xFF1A2927);
-const _rule = Color(0xFF2B3938);
-const _ink = Color(0xFFEAF0EE);
-const _muted = Color(0xFFAAB9B6);
-const _mint = Color(0xFF39C79F);
+const _canvas = PremiumWorkspaceTokens.legacyCanvas;
+const _panel = PremiumWorkspaceTokens.legacyPanel;
+const _shelf = PremiumWorkspaceTokens.legacyElevated;
+const _selection = PremiumWorkspaceTokens.legacySelection;
+const _rule = PremiumWorkspaceTokens.legacyBorder;
+const _ink = PremiumWorkspaceTokens.legacyInk;
+const _muted = PremiumWorkspaceTokens.legacySecondaryInk;
+const _mint = PremiumWorkspaceTokens.legacyMint;
 const _amber = Color(0xFFF3C080);
 
 enum _AttendanceFilter {
@@ -28,13 +28,13 @@ enum _AttendanceFilter {
 ThemeData _receptionTheme() {
   final colors = ColorScheme.fromSeed(
     seedColor: _mint, brightness: Brightness.dark,
-  ).copyWith(primary: _mint, onPrimary: _canvas, surface: _panel,
+  ).copyWith(primary: _mint, onPrimary: PremiumWorkspaceTokens.legacyOnMint, surface: _panel,
     onSurface: _ink, onSurfaceVariant: _muted, outline: _rule);
   final border = OutlineInputBorder(
     borderRadius: BorderRadius.circular(8),
     borderSide: const BorderSide(color: _rule),
   );
-  return ThemeData(
+  return applyPremiumWorkspaceTheme(ThemeData(
     useMaterial3: true, colorScheme: colors,
     scaffoldBackgroundColor: _canvas, dividerColor: _rule,
     appBarTheme: const AppBarTheme(backgroundColor: _canvas,
@@ -52,7 +52,7 @@ ThemeData _receptionTheme() {
       focusedBorder: border.copyWith(borderSide: const BorderSide(color: _mint)),
     ),
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
-      backgroundColor: _mint, foregroundColor: _canvas,
+      backgroundColor: _mint, foregroundColor: PremiumWorkspaceTokens.legacyOnMint,
       minimumSize: const Size(48, 44),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     )),
@@ -65,7 +65,7 @@ ThemeData _receptionTheme() {
       foregroundColor: _ink, minimumSize: const Size(48, 44),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     )),
-  );
+  ));
 }
 
 String _statusLabel(String value) {
@@ -115,7 +115,7 @@ Widget _surface({required Widget header, required Widget content,
     Widget? footer, required bool bounded}) {
   return Container(
     clipBehavior: Clip.antiAlias,
-    decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(10),
+    decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.cardRadius : 10),
       border: Border.all(color: _rule)),
     child: Column(
       mainAxisSize: bounded ? MainAxisSize.max : MainAxisSize.min,
@@ -252,7 +252,8 @@ extension _ReceptionLayout on _RoleGapReceptionWorkspaceState {
     child: Padding(padding: const EdgeInsets.symmetric(horizontal: 5), child: child));
 
   Widget _tableHeader() => Container(
-    color: _shelf, padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 12),
+    color: premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.header : _shelf,
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 12),
     child: Row(children: [
       _tableCell(_mutedText('Time (UTC)'), 11),
       _tableCell(_mutedText('Patient'), 25),

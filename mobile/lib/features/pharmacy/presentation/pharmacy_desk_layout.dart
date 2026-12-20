@@ -1,13 +1,13 @@
 part of 'pharmacy_dispensing_desk.dart';
 
-const _canvas = Color(0xFF0A1111);
-const _panel = Color(0xFF121B1B);
-const _shelf = Color(0xFF172120);
-const _selected = Color(0xFF1A2927);
-const _rule = Color(0xFF2B3938);
-const _ink = Color(0xFFEAF0EE);
-const _slate = Color(0xFFAAB9B6);
-const _mint = Color(0xFF39C79F);
+const _canvas = PremiumWorkspaceTokens.legacyCanvas;
+const _panel = PremiumWorkspaceTokens.legacyPanel;
+const _shelf = PremiumWorkspaceTokens.legacyElevated;
+const _selected = PremiumWorkspaceTokens.legacySelection;
+const _rule = PremiumWorkspaceTokens.legacyBorder;
+const _ink = PremiumWorkspaceTokens.legacyInk;
+const _slate = PremiumWorkspaceTokens.legacySecondaryInk;
+const _mint = PremiumWorkspaceTokens.legacyMint;
 const _amber = Color(0xFFF3C080);
 const _hint = TextStyle(color: _slate, fontSize: 13, height: 1.4);
 const _heading = TextStyle(color: _ink, fontSize: 15, fontWeight: FontWeight.w600);
@@ -17,11 +17,11 @@ const _line = Divider(height: 1, thickness: 1, color: _rule);
 ThemeData _theme() {
   final colors = ColorScheme.fromSeed(
     seedColor: _mint, brightness: Brightness.dark,
-  ).copyWith(primary: _mint, onPrimary: _canvas, surface: _panel,
+  ).copyWith(primary: _mint, onPrimary: PremiumWorkspaceTokens.legacyOnMint, surface: _panel,
     onSurface: _ink, onSurfaceVariant: _slate, outline: _rule);
   final border = OutlineInputBorder(borderRadius: BorderRadius.circular(7),
       borderSide: const BorderSide(color: _rule));
-  return ThemeData(
+  return applyPremiumWorkspaceTheme(ThemeData(
     useMaterial3: true, colorScheme: colors, scaffoldBackgroundColor: _canvas,
     inputDecorationTheme: InputDecorationTheme(
       filled: true, fillColor: _canvas, hintStyle: _hint,
@@ -30,18 +30,18 @@ ThemeData _theme() {
       focusedBorder: border.copyWith(borderSide: const BorderSide(color: _mint)),
     ),
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
-      minimumSize: const Size(80, 46), foregroundColor: _canvas,
+      minimumSize: const Size(80, 46), foregroundColor: PremiumWorkspaceTokens.legacyOnMint,
       backgroundColor: _mint, textStyle: const TextStyle(fontWeight: FontWeight.w600),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
     )),
     outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(
       minimumSize: const Size(72, 42), foregroundColor: _ink,
-      side: const BorderSide(color: Color(0xFF40504E)),
+      side: const BorderSide(color: PremiumWorkspaceTokens.legacyStrongBorder),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
     )),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: _ink)),
     dividerColor: _rule,
-  );
+  ));
 }
 
 Widget _stack(List<Widget> children) => Column(
@@ -97,6 +97,7 @@ extension _DeskLayout on _DeskState {
           children: [
             if (wide) Container(
               width: 64, decoration: const BoxDecoration(
+                color: premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.rail : null,
                 border: Border(right: BorderSide(color: _rule))),
               child: SingleChildScrollView(primary: false, child: Column(children: [
                 const SizedBox(height: 16),
@@ -289,7 +290,7 @@ extension _DeskLayout on _DeskState {
     final pad = EdgeInsets.all(wide ? 26.0 : 16.0);
     return Container(
       decoration: BoxDecoration(color: _panel, border: Border.all(color: _rule),
-        borderRadius: BorderRadius.circular(10)),
+        borderRadius: BorderRadius.circular(premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.cardRadius : 10)),
       clipBehavior: Clip.antiAlias,
       child: item == null ? Padding(padding: pad, child: _stack([
         const Align(alignment: Alignment.centerLeft,

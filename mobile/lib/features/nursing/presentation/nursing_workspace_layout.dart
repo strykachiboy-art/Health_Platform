@@ -3,14 +3,14 @@ part of 'ward_dashboard_screen.dart';
 // UI05: the approved Pharmacy-derived graphite / mint nursing workstation.
 // Layout only: WardDashboardRemoteDataSource owns reads, the admission
 // workflow owns all mutation preflight, confirmation, receipt and replay gates.
-const _canvas = Color(0xFF0A1111);
-const _panel = Color(0xFF121B1B);
-const _shelf = Color(0xFF172120);
-const _selectedSurface = Color(0xFF1A2927);
-const _rule = Color(0xFF2B3938);
-const _ink = Color(0xFFEAF0EE);
-const _muted = Color(0xFFAAB9B6);
-const _mint = Color(0xFF39C79F);
+const _canvas = PremiumWorkspaceTokens.legacyCanvas;
+const _panel = PremiumWorkspaceTokens.legacyPanel;
+const _shelf = PremiumWorkspaceTokens.legacyElevated;
+const _selectedSurface = PremiumWorkspaceTokens.legacySelection;
+const _rule = PremiumWorkspaceTokens.legacyBorder;
+const _ink = PremiumWorkspaceTokens.legacyInk;
+const _muted = PremiumWorkspaceTokens.legacySecondaryInk;
+const _mint = PremiumWorkspaceTokens.legacyMint;
 const _amber = Color(0xFFF3C080);
 const _occupied = Color(0xFF9AAFC0);
 const _maintenance = Color(0xFF899893);
@@ -18,13 +18,13 @@ const _maintenance = Color(0xFF899893);
 ThemeData _nursingTheme() {
   final colors = ColorScheme.fromSeed(
     seedColor: _mint, brightness: Brightness.dark,
-  ).copyWith(primary: _mint, onPrimary: _canvas, surface: _panel,
+  ).copyWith(primary: _mint, onPrimary: PremiumWorkspaceTokens.legacyOnMint, surface: _panel,
     onSurface: _ink, onSurfaceVariant: _muted, outline: _rule);
   final border = OutlineInputBorder(
     borderRadius: BorderRadius.circular(7),
     borderSide: const BorderSide(color: _rule),
   );
-  return ThemeData(
+  return applyPremiumWorkspaceTheme(ThemeData(
     useMaterial3: true, colorScheme: colors,
     scaffoldBackgroundColor: _canvas,
     dividerColor: _rule,
@@ -41,7 +41,7 @@ ThemeData _nursingTheme() {
       focusedBorder: border.copyWith(borderSide: const BorderSide(color: _mint)),
     ),
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
-      backgroundColor: _mint, foregroundColor: _canvas,
+      backgroundColor: _mint, foregroundColor: PremiumWorkspaceTokens.legacyOnMint,
       minimumSize: const Size(48, 42),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
     )),
@@ -55,7 +55,7 @@ ThemeData _nursingTheme() {
       foregroundColor: _ink,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
     )),
-  );
+  ));
 }
 
 Color _statusColor(WardBedStatus status) => switch (status) {
@@ -497,7 +497,8 @@ extension _NursingLayout on _WardDashboardScreenState {
           return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Container(
               width: 64,
-              decoration: const BoxDecoration(color: _panel,
+              decoration: const BoxDecoration(
+                color: premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.rail : _panel,
                 border: Border(right: BorderSide(color: _rule))),
               child: Column(children: [
                 const SizedBox(height: 12),

@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 import '../data/rad01_f1_source.dart';
 import 'rad01_workstation_shell.dart';
 
@@ -29,33 +30,33 @@ class Rad01AcquisitionShell extends StatelessWidget {
   final Rad01CtStudy? study;
   final int slice;
 
-  static const _background = Color(0xff081310);
-  static const _surface = Color(0xff0d1a18);
-  static const _edge = Color(0xff29443e);
-  static const _accent = Color(0xff30d3a9);
+  static const _background = PremiumWorkspaceTokens.radCanvas;
+  static const _surface = PremiumWorkspaceTokens.radPanel;
+  static const _edge = PremiumWorkspaceTokens.radBorder;
+  static const _accent = PremiumWorkspaceTokens.radMint;
   static const _amber = Color(0xffffd69e);
 
-  ThemeData _theme() => ThemeData(
+  ThemeData _theme() => applyPremiumWorkspaceTheme(ThemeData(
     useMaterial3: true,
     colorScheme: const ColorScheme.dark(
-      primary: _accent, onPrimary: Color(0xff06251c),
-      secondary: Color(0xff97d6c4), surface: _surface,
-      onSurface: Color(0xffe0f0ea), onSurfaceVariant: Color(0xffa0b9b0),
-      outline: Color(0xff73938a), outlineVariant: _edge,
-      primaryContainer: Color(0xff183e34), onPrimaryContainer: Color(0xffd5fff0),
+      primary: _accent, onPrimary: PremiumWorkspaceTokens.radOnMint,
+      secondary: PremiumWorkspaceTokens.radSecondaryInk, surface: _surface,
+      onSurface: PremiumWorkspaceTokens.radInk, onSurfaceVariant: PremiumWorkspaceTokens.radMutedText,
+      outline: PremiumWorkspaceTokens.radMuted, outlineVariant: _edge,
+      primaryContainer: PremiumWorkspaceTokens.radSelection, onPrimaryContainer: PremiumWorkspaceTokens.radMintInk,
       error: Color(0xffffb4ab),
     ),
     scaffoldBackgroundColor: _background,
     inputDecorationTheme: const InputDecorationTheme(
       border: OutlineInputBorder(), isDense: true,
     ),
-  );
+  ));
 
   Widget _panel(String heading, List<Widget> children) => Container(
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
       color: _surface, border: Border.all(color: _edge),
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.cardRadius : 10),
     ),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(heading, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
@@ -90,7 +91,7 @@ class Rad01AcquisitionShell extends StatelessWidget {
   Widget _fact(String label, String value) => Padding(
     padding: const EdgeInsets.only(bottom: 9),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label, style: const TextStyle(fontSize: 12, color: Color(0xffa0b9b0))),
+      Text(label, style: const TextStyle(fontSize: 12, color: PremiumWorkspaceTokens.radMutedText)),
       const SizedBox(height: 2), Text(value, style: const TextStyle(fontWeight: FontWeight.w500)),
     ]),
   );
@@ -151,7 +152,7 @@ class Rad01AcquisitionShell extends StatelessWidget {
               image: visibleImage, fit: BoxFit.contain, filterQuality: FilterQuality.none)
           : Center(child: SingleChildScrollView(child: Padding(padding: const EdgeInsets.all(8), child: Column(
               mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.image_not_supported_outlined, color: Color(0xffa0b9b0), size: 36),
+                const Icon(Icons.image_not_supported_outlined, color: PremiumWorkspaceTokens.radMutedText, size: 36),
                 const SizedBox(height: 8),
                 Text(busy ? 'Reading current staged state…' :
                   o == null ? 'No verified examination' :

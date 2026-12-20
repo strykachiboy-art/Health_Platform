@@ -4,6 +4,7 @@ import 'package:clinic_system_pro/features/chat/data/clinic_chat_read_remote_dat
 import 'role_gap_lab_workspace.dart';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/lab/data/lab_order_read_remote_data_source.dart';

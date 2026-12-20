@@ -1,11 +1,11 @@
 part of 'lab_patient_orders_screen.dart';
 
-const _labPanel = Color(0xFF121B1B);
-const _labShelf = Color(0xFF172120);
-const _labRule = Color(0xFF2B3938);
-const _labInk = Color(0xFFEAF0EE);
-const _labSlate = Color(0xFFAAB9B6);
-const _labMint = Color(0xFF39C79F);
+const _labPanel = PremiumWorkspaceTokens.legacyPanel;
+const _labShelf = PremiumWorkspaceTokens.legacyElevated;
+const _labRule = PremiumWorkspaceTokens.legacyBorder;
+const _labInk = PremiumWorkspaceTokens.legacyInk;
+const _labSlate = PremiumWorkspaceTokens.legacySecondaryInk;
+const _labMint = PremiumWorkspaceTokens.legacyMint;
 const _labAmber = Color(0xFFF3C080);
 const _labRed = Color(0xFFF49A96);
 
@@ -14,7 +14,7 @@ Widget _labPanelBox(List<Widget> children, {Key? key}) => Container(
   padding: const EdgeInsets.all(14),
   decoration: BoxDecoration(color: _labPanel,
     border: Border.all(color: _labRule),
-    borderRadius: BorderRadius.circular(12)),
+    borderRadius: BorderRadius.circular(premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.cardRadius : 12)),
   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min, children: children),
 );
@@ -64,7 +64,7 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
       data: laboratoryWorkspaceTheme(),
       child: Scaffold(
         appBar: AppBar(
-          backgroundColor: _labPanel,
+          backgroundColor: premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.rail : _labPanel,
           title: const Text('Laboratory workspace',
             overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
@@ -189,7 +189,7 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
         : order.items.map(_labTestName).take(3).join(' · ');
     return Material(
       key: ValueKey('lab-order-${order.id}'),
-      color: selected ? const Color(0xFF1A2927) : _labShelf,
+      color: selected ? PremiumWorkspaceTokens.legacySelection : _labShelf,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9),
         side: BorderSide(color: selected ? _labMint : _labRule)),
       child: InkWell(
@@ -339,7 +339,7 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
     ]);
     return Padding(padding: const EdgeInsets.only(bottom: 6),
       child: Material(
-        color: selected ? const Color(0xFF1A2927) : _labShelf,
+        color: selected ? PremiumWorkspaceTokens.legacySelection : _labShelf,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8),
           side: BorderSide(color: selected ? _labMint : _labRule)),
         child: InkWell(

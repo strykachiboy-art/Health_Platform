@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 
 import '../data/rad01_f1_source.dart';
 import '../data/rad01_integration_contract.dart';
@@ -79,24 +80,24 @@ class _Rad01WorkstationShellState extends State<Rad01WorkstationShell> {
     super.dispose();
   }
 
-  static const _surface = Color(0xff0d1a18);
-  static const _edge = Color(0xff29443e);
-  static const _accent = Color(0xff30d3a9);
-  static const _background = Color(0xff081310);
+  static const _surface = PremiumWorkspaceTokens.radPanel;
+  static const _edge = PremiumWorkspaceTokens.radBorder;
+  static const _accent = PremiumWorkspaceTokens.radMint;
+  static const _background = PremiumWorkspaceTokens.radCanvas;
 
-  ThemeData _theme() => ThemeData(
+  ThemeData _theme() => applyPremiumWorkspaceTheme(ThemeData(
     useMaterial3: true,
     colorScheme: const ColorScheme.dark(
       primary: _accent,
-      onPrimary: Color(0xff06251c),
-      secondary: Color(0xff97d6c4),
+      onPrimary: PremiumWorkspaceTokens.radOnMint,
+      secondary: PremiumWorkspaceTokens.radSecondaryInk,
       surface: _surface,
-      onSurface: Color(0xffe0f0ea),
-      onSurfaceVariant: Color(0xffa0b9b0),
-      outline: Color(0xff73938a),
+      onSurface: PremiumWorkspaceTokens.radInk,
+      onSurfaceVariant: PremiumWorkspaceTokens.radMutedText,
+      outline: PremiumWorkspaceTokens.radMuted,
       outlineVariant: _edge,
-      primaryContainer: Color(0xff183e34),
-      onPrimaryContainer: Color(0xffd5fff0),
+      primaryContainer: PremiumWorkspaceTokens.radSelection,
+      onPrimaryContainer: PremiumWorkspaceTokens.radMintInk,
       error: Color(0xffffb4ab),
     ),
     scaffoldBackgroundColor: _background,
@@ -105,20 +106,20 @@ class _Rad01WorkstationShellState extends State<Rad01WorkstationShell> {
       border: OutlineInputBorder(),
       isDense: true,
     ),
-  );
+  ));
 
   Widget _panel(List<Widget> children, {Color color = _surface}) => Container(
     decoration: BoxDecoration(
       color: color,
       border: Border.all(color: _edge),
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.cardRadius : 10),
     ),
     padding: const EdgeInsets.all(12),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
   );
 
   Widget _heading(String label) => Text(label, style: const TextStyle(
-    fontSize: 16, fontWeight: FontWeight.w600, color: Color(0xffe0f0ea),
+    fontSize: 16, fontWeight: FontWeight.w600, color: PremiumWorkspaceTokens.radInk,
   ));
 
   Widget _header() => _panel([
@@ -204,7 +205,7 @@ class _Rad01WorkstationShellState extends State<Rad01WorkstationShell> {
   Widget _examTile(Rad01ExamRow exam) {
     final active = identical(exam, widget.selected);
     return Material(
-      color: active ? const Color(0xff183e34) : const Color(0xff101f1c),
+      color: active ? PremiumWorkspaceTokens.radSelection : PremiumWorkspaceTokens.radIdleSurface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(6),
         side: BorderSide(color: active ? _accent : _edge),
@@ -260,7 +261,7 @@ class _Rad01WorkstationShellState extends State<Rad01WorkstationShell> {
         borderRadius: BorderRadius.circular(8)),
       padding: const EdgeInsets.all(16),
       child: const Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center,
-        children: [Icon(Icons.image_not_supported_outlined, size: 40, color: Color(0xffa0b9b0)),
+        children: [Icon(Icons.image_not_supported_outlined, size: 40, color: PremiumWorkspaceTokens.radMutedText),
           SizedBox(height: 8), Text('Image view held in planning', textAlign: TextAlign.center),
           Text('This workspace does not load or render diagnostic pixels.', textAlign: TextAlign.center),
         ]),

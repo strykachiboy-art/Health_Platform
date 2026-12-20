@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -71,13 +72,20 @@ void main() {
       });
       addTearDown(client.close);
       int? opened;
-      await tester.pumpWidget(MaterialApp(home: Scaffold(body: DoctorWorkspaceScreen(
+      await tester.pumpWidget(MaterialApp(
+        theme: premiumWorkspaceThemeStaged ? ThemeData.dark() : null,
+        home: Scaffold(body: DoctorWorkspaceScreen(
         api: _api(client), loadSession: () async => _session(), guard: guard,
         onVisit: (id) async { opened = id; },
       ))));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.byKey(const ValueKey('doctor-workspace-visit-4')), findsOneWidget);
+      if (premiumWorkspaceThemeStaged) {
+        final title = tester.element(find.byKey(const ValueKey('doctor-workspace-title')));
+        expect(Theme.of(title).colorScheme.surface, PremiumWorkspacePalette.panel);
+        expect(Theme.of(title).colorScheme.primary, PremiumWorkspacePalette.mint);
+      }
       expect(find.byKey(const ValueKey('doctor-workspace-visit-5')), findsOneWidget);
       expect(find.byKey(const ValueKey('doctor-workspace-selected-name')), findsNothing);
       expect(find.textContaining('Patient ID 19'), findsOneWidget);
@@ -115,7 +123,9 @@ void main() {
     var requests = 0;
     final client = MockClient((_) async { requests++; return _response([_row(4, 19)]); });
     addTearDown(client.close);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: DoctorWorkspaceScreen(
+    await tester.pumpWidget(MaterialApp(
+        theme: premiumWorkspaceThemeStaged ? ThemeData.dark() : null,
+        home: Scaffold(body: DoctorWorkspaceScreen(
       api: _api(client), loadSession: () async => _session(role: 'nurse'),
       guard: guard, onVisit: (_) async {},
     ))));
@@ -131,7 +141,9 @@ void main() {
     final pending = Completer<http.Response>();
     final client = MockClient((_) => pending.future);
     addTearDown(client.close);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: DoctorWorkspaceScreen(
+    await tester.pumpWidget(MaterialApp(
+        theme: premiumWorkspaceThemeStaged ? ThemeData.dark() : null,
+        home: Scaffold(body: DoctorWorkspaceScreen(
       api: _api(client), loadSession: () async => _session(),
       guard: guard, onVisit: (_) async {},
     ))));
@@ -156,7 +168,9 @@ void main() {
       return _response([_row(4, 19)]);
     });
     addTearDown(client.close);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: DoctorWorkspaceScreen(
+    await tester.pumpWidget(MaterialApp(
+        theme: premiumWorkspaceThemeStaged ? ThemeData.dark() : null,
+        home: Scaffold(body: DoctorWorkspaceScreen(
       api: _api(client), loadSession: () async => _session(),
       guard: guard, onVisit: (_) async {},
     ))));
@@ -188,7 +202,9 @@ void main() {
       return _response([_row(4, 19)]);
     });
     addTearDown(client.close);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: DoctorWorkspaceScreen(
+    await tester.pumpWidget(MaterialApp(
+        theme: premiumWorkspaceThemeStaged ? ThemeData.dark() : null,
+        home: Scaffold(body: DoctorWorkspaceScreen(
       api: _api(client), loadSession: () async => _session(),
       guard: guard, onVisit: (_) async { opened++; },
     ))));

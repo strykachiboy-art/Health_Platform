@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 import 'package:flutter/services.dart';
 
 import 'package:clinic_system_pro/core/config/integration_profile.dart';
@@ -390,14 +391,14 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen>
   }
 
   ColorScheme get _colors => Theme.of(context).brightness == Brightness.dark
-      ? const ColorScheme.dark(
+      ? premiumWorkspaceColorScheme(const ColorScheme.dark(
           primary: Color(0xFF39D6AB), onPrimary: Color(0xFF082A22),
           primaryContainer: Color(0xFF194237), onPrimaryContainer: Color(0xFFD3F8E8),
           surface: Color(0xFF10211E), onSurface: Color(0xFFE2F0EA),
           onSurfaceVariant: Color(0xFFB0C7BF), outline: Color(0xFF658176),
           outlineVariant: Color(0xFF365149), surfaceContainerLow: Color(0xFF091713),
           error: Color(0xFFFFB4B9),
-        )
+        ))
       : const ColorScheme.light(
           primary: Color(0xFF006C60), onPrimary: Colors.white,
           primaryContainer: Color(0xFFD0ECE3), onPrimaryContainer: Color(0xFF102E36),
@@ -411,7 +412,8 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen>
     decoration: BoxDecoration(
       color: _colors.surface,
       border: Border.all(color: _colors.outlineVariant),
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(premiumWorkspaceThemeStaged && _colors.brightness == Brightness.dark
+          ? PremiumWorkspacePalette.cardRadius : 10),
     ),
     padding: const EdgeInsets.all(12),
     child: child,
@@ -616,12 +618,13 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen>
   Widget build(BuildContext context) {
     final page = _ready ? _page : null;
     final scheme = _colors;
-    return Theme(data: Theme.of(context).copyWith(colorScheme: scheme), child: CallbackShortcuts(bindings: {
+    return Theme(data: applyPremiumWorkspaceTheme(Theme.of(context).copyWith(colorScheme: scheme)), child: CallbackShortcuts(bindings: {
       const SingleActivator(LogicalKeyboardKey.keyF, control: true): () {
         if (_allowed && !_opening && _searchFocus.context != null) _searchFocus.requestFocus();
       },
     }, child: Focus(
-      child: ColoredBox(color: scheme.surfaceContainerLow, child: LayoutBuilder(
+      child: ColoredBox(color: premiumWorkspaceThemeStaged && scheme.brightness == Brightness.dark
+          ? PremiumWorkspacePalette.canvas : scheme.surfaceContainerLow, child: LayoutBuilder(
         builder: (context, constraints) {
           final wide = constraints.maxWidth >= 1120 &&
               MediaQuery.textScalerOf(context).scale(15) <= 19;

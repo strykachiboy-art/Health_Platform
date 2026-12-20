@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 
 /// Independent UI gate; neither flag changes backend authorization.
 const patientWorkspaceUiStaged =
@@ -6,14 +7,19 @@ const patientWorkspaceUiStaged =
     bool.fromEnvironment('CSP_PATIENT_WORKSPACE_UI_STAGED');
 
 abstract final class PatientWorkspaceColors {
-  static const canvas = Color(0xFF0A1111);
-  static const panel = Color(0xFF121B1B);
-  static const shelf = Color(0xFF172120);
-  static const selection = Color(0xFF1A2927);
-  static const rule = Color(0xFF2B3938);
-  static const ink = Color(0xFFEAF0EE);
-  static const muted = Color(0xFFAAB9B6);
-  static const mint = Color(0xFF39C79F);
+  static const premium = patientWorkspaceUiStaged && premiumWorkspaceThemeStaged;
+  static const rail = premium ? PremiumWorkspacePalette.rail : Colors.transparent;
+  static const avatar = PremiumWorkspacePalette.avatar;
+  static const selectedAvatar = PremiumWorkspacePalette.selectedAvatar;
+  static const selectionBorder = PremiumWorkspacePalette.selectionBorder;
+  static const canvas = PremiumWorkspaceTokens.legacyCanvas;
+  static const panel = PremiumWorkspaceTokens.legacyPanel;
+  static const shelf = PremiumWorkspaceTokens.legacyElevated;
+  static const selection = PremiumWorkspaceTokens.legacySelection;
+  static const rule = PremiumWorkspaceTokens.legacyBorder;
+  static const ink = PremiumWorkspaceTokens.legacyInk;
+  static const muted = PremiumWorkspaceTokens.legacySecondaryInk;
+  static const mint = PremiumWorkspaceTokens.legacyMint;
 }
 
 Widget patientWorkspaceTheme(Widget child) {
@@ -23,7 +29,7 @@ Widget patientWorkspaceTheme(Widget child) {
     brightness: Brightness.dark,
   ).copyWith(
     primary: PatientWorkspaceColors.mint,
-    onPrimary: PatientWorkspaceColors.canvas,
+    onPrimary: PremiumWorkspaceTokens.legacyOnMint,
     primaryContainer: PatientWorkspaceColors.selection,
     onPrimaryContainer: PatientWorkspaceColors.ink,
     surface: PatientWorkspaceColors.panel,
@@ -37,7 +43,7 @@ Widget patientWorkspaceTheme(Widget child) {
     borderSide: const BorderSide(color: PatientWorkspaceColors.rule),
   );
   return Theme(
-    data: ThemeData(
+    data: applyPremiumWorkspaceTheme(ThemeData(
       useMaterial3: true,
       colorScheme: colors,
       scaffoldBackgroundColor: PatientWorkspaceColors.canvas,
@@ -52,7 +58,7 @@ Widget patientWorkspaceTheme(Widget child) {
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.cardRadius : 12),
           side: const BorderSide(color: PatientWorkspaceColors.rule),
         ),
       ),
@@ -71,7 +77,7 @@ Widget patientWorkspaceTheme(Widget child) {
           borderSide: const BorderSide(color: PatientWorkspaceColors.mint),
         ),
       ),
-    ),
+    )),
     child: child,
   );
 }

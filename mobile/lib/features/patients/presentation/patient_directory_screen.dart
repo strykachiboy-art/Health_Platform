@@ -362,7 +362,9 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
             key: const ValueKey('ui07-directory-split'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(width: constraints.maxWidth >= 1600 ? 350 : 310, child: directory),
+              SizedBox(width: constraints.maxWidth >= 1600 ? 350 : 310, child: PatientWorkspaceColors.premium
+                  ? Material(color: PatientWorkspaceColors.rail, child: directory)
+                  : directory),
               const VerticalDivider(width: 1),
               Expanded(
                 child: showChart && selected != null
@@ -640,10 +642,21 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
             color: patientWorkspaceUiStaged && selected
                 ? PatientWorkspaceColors.selection : null,
             margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            shape: PatientWorkspaceColors.premium && selected
+                ? const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(8)),
+                    side: BorderSide(color: PatientWorkspaceColors.selectionBorder),
+                  )
+                : null,
             child: ListTile(
               selected: selected,
               key: ValueKey('patient-row-${patient.id}'),
               leading: CircleAvatar(
+                backgroundColor: PatientWorkspaceColors.premium
+                    ? (selected ? PatientWorkspaceColors.selectedAvatar : PatientWorkspaceColors.avatar)
+                    : null,
+                foregroundColor: PatientWorkspaceColors.premium
+                    ? PatientWorkspaceColors.ink : null,
                 child: Text(patient.firstName[0].toUpperCase()),
               ),
               title: Text(
