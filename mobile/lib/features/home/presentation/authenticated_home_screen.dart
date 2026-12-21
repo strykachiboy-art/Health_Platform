@@ -25,6 +25,7 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 import 'package:clinic_system_pro/features/dashboard/data/dashboard_remote_data_source.dart';
 import 'package:clinic_system_pro/features/dashboard/presentation/dashboard_overview_panel.dart';
 import 'package:clinic_system_pro/features/home/presentation/windows_workstation_shortcuts.dart';
+import 'package:clinic_system_pro/features/home/presentation/global_navigation_shell.dart';
 import 'package:clinic_system_pro/features/home/presentation/wd04_clinical_workflow_hub.dart';
 import 'package:clinic_system_pro/features/administration/presentation/wd05_administration_hub.dart';
 import 'package:clinic_system_pro/features/coordination/presentation/wd06_coordination_hub.dart';
@@ -724,30 +725,7 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
     final patientLinks = destinations.where(
       (destination) => destination.id == 'patients',
     );
-    return WindowsWorkstationShortcuts(
-      onPatients: patientLinks.isEmpty
-          ? null
-          : () => _openDestination(patientLinks.first),
-      child: Scaffold(
-        key: const ValueKey('p22-home-shell'),
-        appBar: AppBar(
-          title: const Text('Clinic System Pro'),
-          bottom: !_loading && role != null &&
-                  widget.sessionNavigationGuard?.canAccessProtectedRoutes != false
-              ? PreferredSize(
-                  preferredSize: const Size.fromHeight(32),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    child: Text(
-                      '$role · ${(_clinicId ?? 0) > 0 ? 'Active clinic #$_clinicId' : 'No selected clinic'}',
-                      key: const ValueKey('live01-active-clinic'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                )
-              : null,
-          actions: [
+    final actions = <IconButton>[
             if (roleGapWorkforceStaged && !_loading && _tenantBound && (_clinicId ?? 0) > 0 && role != null && workforceRoles.contains(role.trim().toLowerCase()) && widget.dashboardDataSource != null && widget.sessionNavigationGuard?.canAccessProtectedRoutes == true)
               IconButton(key: const ValueKey('role-gap-workforce-open'),tooltip: 'Workforce and payroll',icon: const Icon(Icons.badge_outlined),onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => RoleGapWorkforceWorkspace(read: ClinicChatReadRemoteDataSource(apiClient: widget.dashboardDataSource!.apiClient,loadSession: widget.loadSession,sessionNavigationGuard: widget.sessionNavigationGuard!))))),
             if (roleGapFinanceStaged && !_loading && _tenantBound && (_clinicId ?? 0) > 0 && role != null && role.trim().toLowerCase() == 'accountant' && widget.dashboardDataSource != null && widget.sessionNavigationGuard?.canAccessProtectedRoutes == true)
@@ -790,7 +768,95 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
               onPressed: () => context.go('/login?session=1'),
               icon: const Icon(Icons.account_circle_outlined),
             ),
-          ],
+    ];
+    if (globalNavigationStaged) {
+      final available = !_loading && role != null &&
+          widget.sessionNavigationGuard?.canAccessProtectedRoutes != false;
+      final notifications = destinations.where((d) => d.id == 'notifications');
+      final notification = notifications.isEmpty ? null : notifications.first;
+      final searches = actions.where((action) =>
+          action.key == const ValueKey('gap05-open-unified-search'));
+      final search = searches.isEmpty ? null : searches.first;
+      final entries = <GlobalNavEntry>[
+        for (final destination in destinations)
+          GlobalNavEntry(
+            id: destination.id,
+            label: destination.label,
+            icon: Icon(destination.icon),
+            group: globalNavGroupFor(destination.id),
+            onOpen: () => _openDestination(destination),
+          ),
+        for (final action in actions)
+          if (action.onPressed != null && action.tooltip != null)
+            GlobalNavEntry(
+              id: 'action-${action.tooltip}',
+              label: action.tooltip!,
+              icon: action.icon,
+              group: GlobalNavGroup.account,
+              // Keep distinct keys when an action is also shown in the header.
+              itemKey: action == search || action == actions[actions.length - 2] ||
+                  action == actions.last
+                  ? ValueKey('csp-global-action-${action.tooltip}') : action.key,
+              onOpen: action.onPressed!,
+            ),
+      ];
+      return WindowsWorkstationShortcuts(
+        onPatients: patientLinks.isEmpty ? null : () => _openDestination(patientLinks.first),
+        child: GlobalNavigationShell(
+          scaffoldKey: const ValueKey('p22-home-shell'),
+          available: available,
+          canNavigate: () => !_loading && _role != null &&
+              widget.sessionNavigationGuard?.canAccessProtectedRoutes != false,
+          identityEpoch: _generation,
+          role: role,
+          clinicId: _clinicId,
+          entries: entries,
+          accountAction: actions[actions.length - 2],
+          sessionAction: actions.last,
+          searchAction: search,
+          notificationAction: notification == null ? null : IconButton(
+            key: const ValueKey('csp-global-notifications'),
+            tooltip: 'Notifications',
+            icon: const Icon(Icons.notifications_outlined),
+            onPressed: available ? () => _openDestination(notification) : null,
+          ),
+          statusStrip: widget.statusStripBuilder?.call(),
+          child: _loading
+              ? const Center(child: CircularProgressIndicator(
+                  key: ValueKey('p22-home-loading')))
+              : role == null
+              ? const Center(child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('Authenticated session unavailable. Return to sign in.',
+                    key: ValueKey('p22-home-session-unavailable'))))
+              : _overview(role, destinations, wide: wideScreen),
+        ),
+      );
+    }
+    return WindowsWorkstationShortcuts(
+      onPatients: patientLinks.isEmpty
+          ? null
+          : () => _openDestination(patientLinks.first),
+      child: Scaffold(
+        key: const ValueKey('p22-home-shell'),
+        appBar: AppBar(
+          title: const Text('Clinic System Pro'),
+          bottom: !_loading && role != null &&
+                  widget.sessionNavigationGuard?.canAccessProtectedRoutes != false
+              ? PreferredSize(
+                  preferredSize: const Size.fromHeight(32),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Text(
+                      '$role · ${(_clinicId ?? 0) > 0 ? 'Active clinic #$_clinicId' : 'No selected clinic'}',
+                      key: const ValueKey('live01-active-clinic'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                )
+              : null,
+          actions: actions,
         ),
         drawer: wideScreen || destinations.isEmpty
             ? null

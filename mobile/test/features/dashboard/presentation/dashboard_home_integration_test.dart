@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:clinic_system_pro/core/config/backend_config.dart';
+import 'package:clinic_system_pro/core/config/integration_profile.dart';
 import 'package:clinic_system_pro/core/networking/api_client.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
@@ -104,13 +105,37 @@ void main() {
   testWidgets('S03 home renders only real metrics from one authenticated GET', (
     tester,
   ) async {
-    var calls = 0;
+    final requests = <http.Request>[];
     final client = MockClient((request) async {
-      calls++;
-      expect(request.method, 'GET');
-      expect(request.url.path, '/api/v1/dashboard');
-      expect(request.headers['authorization'], 'Bearer test-dashboard-token');
-      return http.Response(jsonEncode(_envelope()), 200);
+      requests.add(request);
+      if (request.url.path == '/api/v1/appointments/me/workspace') {
+        return http.Response(jsonEncode({
+          'success': true,
+          'data': {
+            'items': <dynamic>[],
+            'page': 1,
+            'per_page': 20,
+            'total': 0,
+            'pages': 0,
+            'has_next': false,
+            'has_previous': false,
+            'timezone': 'Africa/Lagos',
+            'as_of_utc': '2026-12-11T08:00:00+00:00',
+            'counts': {
+              'today': 2,
+              'active': 1,
+              'upcoming': 7,
+              'pending': 3,
+              'expired_review': 4,
+              'history': 5,
+            },
+          },
+        }), 200, headers: {'content-type': 'application/json'});
+      }
+      if (request.url.path == '/api/v1/dashboard') {
+        return http.Response(jsonEncode(_envelope()), 200);
+      }
+      return http.Response('{}', 404);
     });
     addTearDown(client.close);
     final guard = SessionNavigationGuard()..markSessionAvailable();
@@ -130,7 +155,25 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(calls, 1);
+    // The integration profile adds a separate appointment-workspace read.
+    // Check all transport calls outside the mock: the C8 panel may catch
+    // transport errors, but must never hide an unauthorized or extra request.
+    expect(requests.map((request) => request.url.path), unorderedEquals([
+      '/api/v1/dashboard',
+      if (isClinicIntegrationProfile) '/api/v1/appointments/me/workspace',
+    ]));
+    for (final request in requests) {
+      expect(request.method, 'GET');
+      expect(request.headers['authorization'], 'Bearer test-dashboard-token');
+      expect(request.url.queryParameters,
+          request.url.path == '/api/v1/dashboard'
+              ? isEmpty
+              : equals({'page': '1', 'per_page': '20', 'view': 'today'}));
+    }
+    if (isClinicIntegrationProfile) {
+      expect(find.text('Upcoming: 7'), findsOneWidget);
+      expect(find.text('Pending confirmation: 3'), findsOneWidget);
+    }
     expect(find.byKey(const ValueKey('p22-dashboard-panel')), findsOneWidget);
     expect(find.text('Appointments today'), findsOneWidget);
     expect(find.text('2 appointments'), findsOneWidget);

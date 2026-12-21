@@ -8,6 +8,7 @@ import 'package:clinic_system_pro/core/session/system_roles.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/home/presentation/authenticated_home_screen.dart';
 import 'package:clinic_system_pro/features/home/presentation/windows_workstation_shortcuts.dart';
+import 'package:clinic_system_pro/features/home/presentation/global_navigation_shell.dart';
 
 /// Shared navigation around existing feature routes. It never authenticates a
 /// request or grants role/clinic permission; the backend checks every request.
@@ -166,6 +167,91 @@ class _AuthenticatedFeatureFrameState extends State<AuthenticatedFeatureFrame> {
           widget.location == destination.path ||
           widget.location.startsWith('${destination.path}/'),
     );
+    if (globalNavigationStaged) {
+      final notifications = destinations.where((d) => d.id == 'notifications');
+      final notification = notifications.isEmpty ? null : notifications.first;
+      // Longest matching existing path wins; no selection grants authority.
+      String? activeId;
+      var pathLength = 0;
+      for (final destination in destinations) {
+        if ((widget.location == destination.path ||
+              widget.location.startsWith('${destination.path}/')) &&
+            destination.path.length > pathLength) {
+          activeId = destination.id;
+          pathLength = destination.path.length;
+        }
+      }
+      final entries = <GlobalNavEntry>[
+        for (final destination in destinations)
+          GlobalNavEntry(
+            id: destination.id,
+            label: destination.label,
+            icon: Icon(destination.icon),
+            group: globalNavGroupFor(destination.id),
+            selected: activeId == destination.id,
+            onOpen: () => _go(destination.path),
+          ),
+        if (available) ...[
+          GlobalNavEntry(id: 'profile', label: 'Profile and clinic',
+            icon: const Icon(Icons.person_outline), group: GlobalNavGroup.account,
+            onOpen: () => _go('/account')),
+          GlobalNavEntry(id: 'session', label: 'Session and sign out',
+            icon: const Icon(Icons.account_circle_outlined), group: GlobalNavGroup.account,
+            onOpen: () => _go('/login?session=1')),
+        ],
+      ];
+      return WindowsWorkstationShortcuts(
+        onHome: available ? () => _go('/home') : null,
+        onPatients: available && destinations.any((d) => d.id == 'patients')
+            ? () => _go('/patients') : null,
+        child: GlobalNavigationShell(
+          scaffoldKey: const ValueKey('p22-feature-shell'),
+          available: available,
+          canNavigate: () => !_loading && _role != null &&
+              widget.sessionNavigationGuard?.canAccessProtectedRoutes != false,
+          identityEpoch: (_generation, _workspaceEpoch, widget.location),
+          role: role,
+          clinicId: _clinicId,
+          entries: entries,
+          homeAction: IconButton(
+            key: const ValueKey('p22-feature-home'),
+            tooltip: 'Back to home',
+            onPressed: available ? () => _go('/home') : null,
+            icon: const Icon(Icons.home_outlined),
+          ),
+          accountAction: IconButton(
+            key: const ValueKey('p22-s05-open-account-feature'),
+            tooltip: 'Profile and clinic',
+            onPressed: available ? () => _go('/account') : null,
+            icon: const Icon(Icons.person_outline),
+          ),
+          sessionAction: IconButton(
+            key: const ValueKey('p22-feature-session-controls'),
+            tooltip: 'Session and sign out',
+            onPressed: available ? () => _go('/login?session=1') : null,
+            icon: const Icon(Icons.account_circle_outlined),
+          ),
+          notificationAction: notification == null ? null : IconButton(
+            key: const ValueKey('csp-global-notifications'),
+            tooltip: 'Notifications',
+            onPressed: available ? () => _go(notification.path) : null,
+            icon: const Icon(Icons.notifications_outlined),
+          ),
+          statusStrip: available ? widget.statusStripBuilder?.call() : null,
+          child: _loading
+              ? const Center(child: CircularProgressIndicator(
+                  key: ValueKey('p22-feature-loading')))
+              : !available
+              ? const Center(child: Text(
+                  'Authenticated session unavailable. Return to sign in.',
+                  key: ValueKey('p22-feature-session-unavailable')))
+              : KeyedSubtree(
+                  key: ValueKey('wd02-workspace-$_workspaceEpoch'),
+                  child: widget.child,
+                ),
+        ),
+      );
+    }
     return WindowsWorkstationShortcuts(
       onHome: available ? () => _go('/home') : null,
       onPatients:
