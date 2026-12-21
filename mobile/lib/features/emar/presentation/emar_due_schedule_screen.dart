@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 
 import 'package:clinic_system_pro/features/emar/data/emar_read_remote_data_source.dart';
 import 'package:clinic_system_pro/features/emar/data/models/medication_administration.dart';
+import 'package:clinic_system_pro/features/emar/presentation/emar_workspace_layout.dart';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 
 enum EmarScheduleView {
   due,
@@ -223,11 +225,28 @@ class _EmarDueScheduleScreenState extends State<EmarDueScheduleScreen> {
     return 'Dose: ${row.doseValue} ${row.doseUnit}';
   }
 
+  void _requestReviewedAction(
+    EmarAdministration? selected,
+    ValueChanged<EmarAdministration>? request,
+  ) {
+    if (_available && !_loading && !_detailLoading &&
+        selected != null && identical(_detail, selected) &&
+        selected.isPending) {
+      request?.call(selected);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final currentPage = _page;
+    final currentDetail = _detail;
     return Scaffold(
       appBar: AppBar(
+        backgroundColor: bedsideMedicationUiStaged
+            ? PremiumWorkspacePalette.rail : null,
+        foregroundColor: bedsideMedicationUiStaged
+            ? PremiumWorkspacePalette.ink : null,
+        surfaceTintColor: bedsideMedicationUiStaged ? Colors.transparent : null,
         title: const Text('Medication administration (eMAR)'),
         actions: [
           IconButton(
@@ -250,6 +269,61 @@ class _EmarDueScheduleScreenState extends State<EmarDueScheduleScreen> {
                   'current authenticated patient and admission.',
                 ),
               ),
+            )
+          : bedsideMedicationUiStaged
+          ? EmarWorkspaceLayout(
+              patientId: widget.patientId,
+              admissionId: widget.admissionId,
+              filters: [
+                for (final view in const [
+                  EmarScheduleView.all,
+                  EmarScheduleView.scheduled,
+                  EmarScheduleView.due,
+                  EmarScheduleView.administered,
+                  EmarScheduleView.held,
+                  EmarScheduleView.refused,
+                  EmarScheduleView.missed,
+                  EmarScheduleView.cancelled,
+                ])
+                  ChoiceChip(
+                    key: ValueKey('ui10-filter-${view.name}'),
+                    label: Text(view.status == null
+                        ? 'All'
+                        : emarStatusLabel(view.status!)),
+                    selected: _view == view,
+                    onSelected: _loading ? null : (_) => _changeView(view),
+                  ),
+              ],
+              page: currentPage,
+              detail: currentDetail,
+              loading: _loading,
+              detailLoading: _detailLoading,
+              error: _error,
+              detailError: _detailError,
+              onSelect: _loading || _detailLoading
+                  ? null : (record) {
+                      if (identical(_page, currentPage)) {
+                        unawaited(_readDetail(record));
+                      }
+                    },
+              onRetry: () => unawaited(_load(page: 1)),
+              onRefresh: () => _load(page: currentPage?.page ?? 1),
+              onPrevious: currentPage != null && currentPage.page > 1
+                  ? () => unawaited(_load(page: currentPage.page - 1)) : null,
+              onNext: currentPage != null && currentPage.hasNext
+                  ? () => unawaited(_load(page: currentPage.page + 1)) : null,
+              readOnly: widget.onVerifyRequested == null,
+              onVerify: currentDetail?.isPending == true && !_loading &&
+                  !_detailLoading && widget.onVerifyRequested != null
+                  ? () => _requestReviewedAction(
+                      currentDetail, widget.onVerifyRequested)
+                  : null,
+              onTerminal: currentDetail?.isPending == true && !_loading &&
+                  !_detailLoading && widget.onVerifyRequested != null &&
+                  widget.onTerminalRequested != null
+                  ? () => _requestReviewedAction(
+                      currentDetail, widget.onTerminalRequested)
+                  : null,
             )
           : RefreshIndicator(
               onRefresh: () => _load(page: currentPage?.page ?? 1),
