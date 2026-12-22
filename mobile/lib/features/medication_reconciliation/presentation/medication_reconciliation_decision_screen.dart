@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'medication_reconciliation_workspace_layout.dart';
 import 'package:clinic_system_pro/features/problems/data/problem_source.dart';
 import 'package:clinic_system_pro/features/problems/presentation/problem_context_card.dart';
 
@@ -572,7 +573,7 @@ class _MedicationReconciliationDecisionScreenState
   @override
   Widget build(BuildContext context) {
     final disabled = _mustReopen || !_sessionValid;
-    return Scaffold(
+    return reconciliationTheme(Scaffold(
       appBar: AppBar(title: const Text('Medication reconciliation draft')),
       body: disabled
           ? const Center(
@@ -583,7 +584,7 @@ class _MedicationReconciliationDecisionScreenState
             )
           : ListView(
               key: const ValueKey('p23g-s03d-editor'),
-              padding: const EdgeInsets.all(16),
+              padding: reconciliationFormPadding(context),
               children: [
                 Text(
                   'Patient #${widget.patientId} · Admission #${widget.admissionId}',
@@ -706,6 +707,6 @@ class _MedicationReconciliationDecisionScreenState
                   ),
               ],
             ),
-    );
+    ));
   }
 }

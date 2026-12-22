@@ -1,6 +1,7 @@
 // P23G.S04: deliberately entered, online-only finalization/amendment screen.
 // Route integration is deferred; no existing S01-S03.D screen is modified.
 import 'package:flutter/material.dart';
+import 'medication_reconciliation_workspace_layout.dart';
 import 'package:clinic_system_pro/features/problems/data/problem_source.dart';
 import 'package:clinic_system_pro/features/problems/presentation/problem_context_card.dart';
 import 'package:uuid/uuid.dart';
@@ -257,14 +258,14 @@ class _MedicationReconciliationFinalizationScreenState
   @override
   Widget build(BuildContext context) {
     final record = _record;
-    return Scaffold(
+    return reconciliationTheme(Scaffold(
       appBar: AppBar(
         title: const Text('Medication reconciliation finalization'),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: reconciliationFormPadding(context),
               children: <Widget>[
                 Text(
                   'Patient ${widget.patientId} • Admission ${widget.admissionId}',
@@ -321,6 +322,6 @@ class _MedicationReconciliationFinalizationScreenState
                 ),
               ],
             ),
-    );
+    ));
   }
 }

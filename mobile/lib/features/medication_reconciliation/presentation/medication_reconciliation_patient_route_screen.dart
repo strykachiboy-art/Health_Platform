@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'medication_reconciliation_workspace_layout.dart';
 import 'package:clinic_system_pro/features/problems/data/problem_source.dart';
 
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
@@ -294,7 +295,7 @@ class _MedicationReconciliationPatientRouteScreenState
   Widget build(BuildContext context) {
     final admission = _admission;
     final page = _page;
-    return Scaffold(
+    return reconciliationTheme(Scaffold(
       appBar: AppBar(
         title: const Text('Medication reconciliation'),
         actions: [
@@ -323,8 +324,14 @@ class _MedicationReconciliationPatientRouteScreenState
           ? const Center(child: Text('Admission not confirmed.'))
           : ListView(
               key: const ValueKey('p23g-route-workspace'),
-              padding: const EdgeInsets.all(16),
+              padding: reconciliationFormPadding(context),
               children: [
+                if (medicationReconciliationWorkspaceStaged)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: Text('Current admission records',
+                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
+                  ),
                 Text(
                   'Patient #${widget.patientId} · Admission #${admission.id}',
                 ),
@@ -361,9 +368,17 @@ class _MedicationReconciliationPatientRouteScreenState
                       children: [
                         ListTile(
                           title: Text('${record.event.name} · #${record.id}'),
-                          subtitle: Text(
-                            'Server status: ${record.status.name} · Version ${record.version}',
-                          ),
+                          subtitle: medicationReconciliationWorkspaceStaged
+                              ? Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    ReconciliationBadge('Server status: ${record.status.name}'),
+                                    Text('Version ${record.version}'),
+                                  ],
+                                )
+                              : Text(
+                                  'Server status: ${record.status.name} · Version ${record.version}',
+                                ),
                         ),
                         if (_canWrite &&
                             record.status ==
@@ -391,6 +406,6 @@ class _MedicationReconciliationPatientRouteScreenState
                   ),
               ],
             ),
-    );
+    ));
   }
 }
