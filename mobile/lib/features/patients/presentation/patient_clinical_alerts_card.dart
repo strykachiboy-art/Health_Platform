@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/clinical_safety/presentation/clinical_safety_workspace_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:clinic_system_pro/features/clinical_safety/data/models/clinical_alert.dart';
@@ -210,9 +211,17 @@ class _PatientClinicalAlertsCardState extends State<PatientClinicalAlertsCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(alert.title, style: Theme.of(context).textTheme.titleSmall),
-          Text('Severity: ${_severity(alert.severity)}'),
-          Text('Action: ${_action(alert.action)}'),
-          Text('Status: ${_status(alert.status)}'),
+          if (clinicalSafetyWorkspaceStaged)
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              SafetyTag('Severity: ${_severity(alert.severity)}', color: clinicalSeverityColor(alert.severity)),
+              SafetyTag('Action: ${_action(alert.action)}'),
+              SafetyTag('Status: ${_status(alert.status)}'),
+            ])
+          else ...[
+            Text('Severity: ${_severity(alert.severity)}'),
+            Text('Action: ${_action(alert.action)}'),
+            Text('Status: ${_status(alert.status)}'),
+          ],
           Text(alert.message),
           Text(
             'Generated (UTC): ${alert.generatedAt.toUtc().toIso8601String()}',
@@ -237,7 +246,7 @@ class _PatientClinicalAlertsCardState extends State<PatientClinicalAlertsCard> {
     final guard = widget.dataSource.sessionNavigationGuard;
     final canLoadMore = !_loading && _total != null && _items.length < _total!;
 
-    return Card(
+    return clinicalSafetyTheme(Card(
       key: const ValueKey('patient-clinical-alerts-card'),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -310,6 +319,6 @@ class _PatientClinicalAlertsCardState extends State<PatientClinicalAlertsCard> {
           ],
         ),
       ),
-    );
+    ));
   }
 }

@@ -302,13 +302,23 @@ void main() {
       await tester.pumpWidget(MaterialApp.router(routerConfig: router));
       router.go('/patients/7');
       await tester.pumpAndSettle();
-      expect(find.text('Structured clinical problems'), findsOneWidget);
       expect(
         find.textContaining('Legacy chronic condition notes'),
         findsOneWidget,
       );
-      expect(find.textContaining('Synthetic hypertension'), findsOneWidget);
       expect(requests.first, '/api/v1/patients/7');
+      expect(requests, isNot(contains(f.root)));
+      final problemsSection = find.widgetWithText(
+        OutlinedButton,
+        'Problems and consultations',
+      );
+      expect(problemsSection, findsOneWidget);
+      await tester.ensureVisible(problemsSection);
+      await tester.tap(problemsSection);
+      await tester.pumpAndSettle();
+      expect(find.text('Structured clinical problems'), findsOneWidget);
+      expect(find.textContaining('Synthetic hypertension'), findsOneWidget);
+      expect(requests, contains(f.root));
       final open = find.byKey(const ValueKey('problem-open-workspace'));
       await tester.ensureVisible(open);
       await tester.tap(open);

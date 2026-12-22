@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/clinical_safety/presentation/clinical_safety_workspace_layout.dart';
 import 'package:flutter/material.dart';
 
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
@@ -251,7 +252,7 @@ class _PatientStructuredAllergiesCardState
   Widget build(BuildContext context) {
     final canLoadMore = !_loading && _total != null && _items.length < _total!;
 
-    return Card(
+    return clinicalSafetyTheme(Card(
       key: const ValueKey('patient-structured-allergies-card'),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -318,6 +319,6 @@ class _PatientStructuredAllergiesCardState
           ],
         ),
       ),
-    );
+    ));
   }
 }

@@ -1,5 +1,9 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/clinical_safety/presentation/clinical_alert_detail_screen.dart';
+import 'package:clinic_system_pro/features/clinical_safety/presentation/clinical_safety_workspace_layout.dart';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
+
 import 'package:flutter/material.dart';
 
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
@@ -32,6 +36,7 @@ class ClinicalAlertInboxScreen extends StatefulWidget {
 
 class _ClinicalAlertInboxScreenState extends State<ClinicalAlertInboxScreen> {
   ClinicalAlertPage? _page;
+  int? _selectedPreviewId;
   final Set<int> _previouslyObservedCriticalIds = <int>{};
   bool get _previouslyObservedCritical =>
       _previouslyObservedCriticalIds.isNotEmpty;
@@ -84,6 +89,7 @@ class _ClinicalAlertInboxScreenState extends State<ClinicalAlertInboxScreen> {
     if (!mounted) return;
     setState(() {
       _page = null;
+      _selectedPreviewId = null;
       _previouslyObservedCriticalIds.clear();
       _loading = false;
       _requiresSignIn = true;
@@ -97,6 +103,7 @@ class _ClinicalAlertInboxScreenState extends State<ClinicalAlertInboxScreen> {
       // Never retain sensitive clinical alerts during an unconfirmed refresh.
       // They may belong to a previous session or be clinically outdated.
       _page = null;
+      _selectedPreviewId = null;
       _loading = true;
       _requiresSignIn = false;
       _errorMessage = null;
@@ -123,6 +130,7 @@ class _ClinicalAlertInboxScreenState extends State<ClinicalAlertInboxScreen> {
       if (!mounted || generation != _requestGeneration) return;
       setState(() {
         _page = null;
+      _selectedPreviewId = null;
         _loading = false;
         _requiresSignIn =
             error is AuthenticatedSessionUnavailableException ||
@@ -189,7 +197,7 @@ class _ClinicalAlertInboxScreenState extends State<ClinicalAlertInboxScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return clinicalSafetyTheme(Scaffold(
       appBar: AppBar(
         title: const Text('Clinical safety alerts'),
         actions: [
@@ -201,7 +209,126 @@ class _ClinicalAlertInboxScreenState extends State<ClinicalAlertInboxScreen> {
           ),
         ],
       ),
-      body: SafeArea(child: _buildBody()),
+      body: SafeArea(child: LayoutBuilder(builder: (context, constraints) {
+        final page = _page;
+        if (clinicalSafetyWorkspaceStaged && constraints.maxWidth >= 1100 &&
+            !_loading && _errorMessage == null && page != null &&
+            page.items.isNotEmpty) {
+          return _stagedInbox(page);
+        }
+        return _buildBody();
+      })),
+    ));
+  }
+
+  Widget _stagedInbox(ClinicalAlertPage page) {
+    ClinicalAlert? selected;
+    for (final row in page.items) {
+      if (row.id == _selectedPreviewId) {
+        selected = row;
+      }
+    }
+    final current = selected;
+    final criticalCount = page.items.where(_criticalNotResolved).length;
+    final unconfirmed = _previouslyObservedCriticalIds.any(
+      (id) => !page.items.any((row) => row.id == id && _criticalNotResolved(row)),
+    );
+    return SafetyWorkspaceSplit(
+      key: const ValueKey('clinical-safety-workspace-split'),
+      inbox: RefreshIndicator(
+        onRefresh: _reload,
+        child: ListView(
+          key: const ValueKey('clinical-alert-inbox-list'),
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            SafetyPanel(title: 'Alert inbox', children: [
+              Text('Showing ${page.items.length} of ${page.total} alerts (first page)',
+                  key: const ValueKey('clinical-alert-inbox-count')),
+              if (criticalCount > 0) ...[
+                const SizedBox(height: 12),
+                SafetyNotice(
+                  key: const ValueKey('clinical-alert-inbox-critical-warning'),
+                  critical: true,
+                  text: '$criticalCount critical alert${criticalCount == 1 ? '' : 's'} not resolved or expired on this page. Review authoritative backend status.',
+                ),
+              ],
+              if (unconfirmed) _priorCriticalWarning(),
+              if (page.total > page.items.length) ...[
+                const SizedBox(height: 12),
+                const Text('More alerts exist on the backend. Additional pages are unavailable until the query contract is corrected.',
+                  key: ValueKey('clinical-alert-inbox-partial-warning')),
+              ],
+              const SizedBox(height: 12),
+              const Text('Read-only live view. Select an alert to inspect its server record.'),
+            ]),
+            const SizedBox(height: 12),
+            for (final row in page.items) ...[
+              Material(
+                color: current?.id == row.id
+                    ? PremiumWorkspacePalette.selection
+                    : PremiumWorkspacePalette.panel,
+                borderRadius: BorderRadius.circular(8),
+                child: InkWell(
+                  key: ValueKey('clinical-alert-row-${row.id}'),
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: widget.onAlertSelected == null ? null : () {
+                    if (widget.sessionNavigationGuard?.canAccessProtectedRoutes == false) {
+                      return;
+                    }
+                    setState(() => _selectedPreviewId = row.id);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: current?.id == row.id
+                          ? PremiumWorkspacePalette.mint
+                          : PremiumWorkspacePalette.border),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Wrap(spacing: 7, runSpacing: 6, children: [
+                        SafetyTag(_severity(row.severity), color: clinicalSeverityColor(row.severity)),
+                        SafetyTag(_status(row.status)),
+                      ]),
+                      const SizedBox(height: 9),
+                      Text(row.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 5),
+                      Text('Patient ID: ${row.patientId}'),
+                      const SizedBox(height: 5),
+                      Text(row.message, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    ]),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ],
+        ),
+      ),
+      detail: current == null
+          ? const SafetyPanel(title: 'Alert review', children: [
+              Text('Select an alert from the inbox to read its current server record.'),
+            ])
+          : ClinicalAlertDetailScreen(
+              key: ValueKey('clinical-safety-preview-${current.id}-${current.patientId}'),
+              dataSource: widget.dataSource,
+              sessionNavigationGuard: widget.sessionNavigationGuard,
+              alertId: current.id,
+              readOnlyPreview: true,
+              previewExpectedPatientId: current.patientId,
+              onOpenReview: () {
+                final callback = widget.onAlertSelected;
+                if (!mounted || callback == null ||
+                    _selectedPreviewId != current.id ||
+                    widget.sessionNavigationGuard?.canAccessProtectedRoutes == false ||
+                    _page?.items.any((row) => row.id == current.id &&
+                        row.patientId == current.patientId) != true) {
+                  return;
+                }
+                setState(() => _selectedPreviewId = null);
+                callback(current.id);
+              },
+            ),
     );
   }
 

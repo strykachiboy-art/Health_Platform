@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/clinical_safety/presentation/clinical_safety_workspace_layout.dart';
+
 import 'package:flutter/material.dart';
 
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
@@ -22,11 +24,17 @@ class ClinicalAlertDetailScreen extends StatefulWidget {
     required this.dataSource,
     this.sessionNavigationGuard,
     required this.alertId,
+    this.readOnlyPreview = false,
+    this.previewExpectedPatientId,
+    this.onOpenReview,
   });
 
   final ClinicalSafetyRemoteDataSource dataSource;
   final SessionNavigationGuard? sessionNavigationGuard;
   final int alertId;
+  final bool readOnlyPreview;
+  final int? previewExpectedPatientId;
+  final VoidCallback? onOpenReview;
 
   @override
   State<ClinicalAlertDetailScreen> createState() =>
@@ -125,6 +133,8 @@ class _ClinicalAlertDetailScreenState extends State<ClinicalAlertDetailScreen> {
       _onSessionChanged();
     }
     if (widget.alertId != oldWidget.alertId ||
+        widget.readOnlyPreview != oldWidget.readOnlyPreview ||
+        widget.previewExpectedPatientId != oldWidget.previewExpectedPatientId ||
         !identical(widget.dataSource, oldWidget.dataSource)) {
       _previouslyObservedCritical = false;
       _writeGeneration++;
@@ -199,7 +209,8 @@ class _ClinicalAlertDetailScreenState extends State<ClinicalAlertDetailScreen> {
       if (!mounted || generation != _requestGeneration) return;
 
       // Do not present a record that contradicts the selected resource ID.
-      if (alert.id != alertId) {
+      if (alert.id != alertId ||
+          (widget.readOnlyPreview && alert.patientId != widget.previewExpectedPatientId)) {
         throw const FormatException('Clinical alert ID mismatch.');
       }
 
@@ -276,7 +287,8 @@ class _ClinicalAlertDetailScreenState extends State<ClinicalAlertDetailScreen> {
     ClinicalAlertAcknowledgementType type,
   ) async {
     final alert = _alert;
-    if (_loading ||
+    if (widget.readOnlyPreview ||
+        _loading ||
         _sending ||
         _confirmingResolution ||
         _writeBlocked ||
@@ -473,7 +485,8 @@ class _ClinicalAlertDetailScreenState extends State<ClinicalAlertDetailScreen> {
   /// A confirmation is required and an uncertain result can never be retried.
   Future<void> _submitResolution() async {
     final alert = _alert;
-    if (_loading ||
+    if (widget.readOnlyPreview ||
+        _loading ||
         _sending ||
         _confirmingResolution ||
         _writeBlocked ||
@@ -889,7 +902,10 @@ class _ClinicalAlertDetailScreenState extends State<ClinicalAlertDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    if (widget.readOnlyPreview) {
+      return clinicalSafetyTheme(SafeArea(child: _buildBody()));
+    }
+    return clinicalSafetyTheme(Scaffold(
       appBar: AppBar(
         title: const Text('Clinical alert detail'),
         actions: [
@@ -902,7 +918,100 @@ class _ClinicalAlertDetailScreenState extends State<ClinicalAlertDetailScreen> {
         ],
       ),
       body: SafeArea(child: _buildBody()),
-    );
+    ));
+  }
+
+  Widget _stagedDetail(ClinicalAlert alert) {
+    final critical = _unresolvedCritical(alert);
+    final terminal = alert.status == ClinicalAlertStatus.resolved ||
+        alert.status == ClinicalAlertStatus.expired;
+    final evidence = SafetyPanel(title: 'Clinical evidence', children: [
+      Text('Message: ${alert.message}', key: const ValueKey('clinical-alert-detail-message')),
+      const SizedBox(height: 16),
+      const Divider(),
+      Text('Alert ID: ${alert.id}'),
+      Text('Rule ID: ${alert.ruleId}'),
+      Text('Rule version: ${alert.ruleVersion}'),
+      Text('Source: ${alert.sourceType}'),
+      if (alert.sourceId != null) Text('Source ID: ${alert.sourceId}'),
+      Text('Generated (UTC): ${alert.generatedAt.toIso8601String()}'),
+      if (alert.resolvedAt != null)
+        Text('Resolved (UTC): ${alert.resolvedAt!.toIso8601String()}'),
+    ]);
+    final review = SafetyPanel(title: 'Clinical review', children: [
+      const Text('Server-reported clinical status is authoritative. '
+          'Acknowledgement never grants permission for a blocked operation.'),
+      if (widget.readOnlyPreview) ...[
+        const SizedBox(height: 12),
+        const Text('Read-only preview. Open the dedicated review to verify the current alert and available actions.'),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          key: const ValueKey('clinical-safety-open-review'),
+          onPressed: widget.sessionNavigationGuard?.canAccessProtectedRoutes == false
+              ? null : widget.onOpenReview,
+          icon: const Icon(Icons.open_in_new),
+          label: const Text('Open alert review'),
+        ),
+      ] else if (!_writeBlocked && !terminal) ...[
+        const SizedBox(height: 16),
+        _acknowledgementControls(),
+        const SizedBox(height: 16),
+        _resolutionControl(),
+      ] else if (terminal) ...[
+        const SizedBox(height: 12),
+        const Text('This alert is resolved or expired. No pending clinical actions are available.'),
+      ],
+    ]);
+    return Column(children: [
+      if (_writeBlocked && !widget.readOnlyPreview) _writeNoticeWidget(),
+      Expanded(child: ListView(
+        key: const ValueKey('clinical-alert-detail-list'),
+        padding: const EdgeInsets.all(16),
+        children: [
+          SafetyPanel(title: 'Selected alert', children: [
+            Text(alert.title, key: const ValueKey('clinical-alert-detail-title'),
+                style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              SafetyTag('Severity: ${_severity(alert.severity)}', color: clinicalSeverityColor(alert.severity)),
+              SafetyTag('Status: ${_status(alert.status)}'),
+              SafetyTag('Action: ${_action(alert.action)}'),
+            ]),
+            const SizedBox(height: 12),
+            Text('Patient ID: ${alert.patientId}'),
+            if (critical) ...[
+              const SizedBox(height: 12),
+              const SafetyNotice(
+                key: ValueKey('clinical-alert-detail-critical-warning'),
+                critical: true,
+                text: 'Critical alert is not resolved or expired according to the latest backend response. Acknowledgement is not resolution.',
+              ),
+            ],
+            if (alert.action == ClinicalAlertAction.block) ...[
+              const SizedBox(height: 10),
+              const SafetyNotice(key: ValueKey('clinical-alert-detail-block-warning'),
+                critical: true,
+                text: 'Backend rule action: Block. Acknowledgement or override does not grant permission to perform a blocked clinical operation.'),
+            ],
+          ]),
+          const SizedBox(height: 16),
+          LayoutBuilder(builder: (context, constraints) {
+            if (constraints.maxWidth >= 760) {
+              return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: evidence),
+                const SizedBox(width: 16),
+                SizedBox(width: 360, child: review),
+              ]);
+            }
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              evidence,
+              const SizedBox(height: 16),
+              review,
+            ]);
+          }),
+        ],
+      )),
+    ]);
   }
 
   Widget _priorCriticalWarning() => const Padding(
@@ -970,6 +1079,11 @@ class _ClinicalAlertDetailScreenState extends State<ClinicalAlertDetailScreen> {
     final alert = _alert;
     if (alert == null) {
       return const Center(child: Text('Clinical alert detail is unavailable.'));
+    }
+
+    if (widget.readOnlyPreview || (clinicalSafetyWorkspaceStaged &&
+        MediaQuery.sizeOf(context).width >= 1100)) {
+      return _stagedDetail(alert);
     }
 
     final critical = _unresolvedCritical(alert);

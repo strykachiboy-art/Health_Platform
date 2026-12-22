@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/clinical_safety/presentation/clinical_safety_workspace_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
@@ -157,7 +158,7 @@ class _ProblemWorkspaceEntryState extends State<ProblemWorkspaceEntry> {
       return const SizedBox.shrink();
     }
     final page = _page;
-    return Card(
+    return clinicalSafetyTheme(Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -194,7 +195,7 @@ class _ProblemWorkspaceEntryState extends State<ProblemWorkspaceEntry> {
           ],
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -487,7 +488,7 @@ class _ProblemWorkspaceScreenState extends State<ProblemWorkspaceScreen> {
         selected = _selected,
         history = _history,
         action = _editAction;
-    return Scaffold(
+    return clinicalSafetyTheme(Scaffold(
       appBar: AppBar(title: const Text('Clinical problem list')),
       body: !_active
           ? const Center(
@@ -496,7 +497,7 @@ class _ProblemWorkspaceScreenState extends State<ProblemWorkspaceScreen> {
               ),
             )
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: clinicalSafetyFormPadding(context),
               children: [
                 Text(
                   'Patient #${widget.patientId}${widget.consultationId == null ? '' : ' · Consultation #${widget.consultationId}'}',
@@ -682,7 +683,7 @@ class _ProblemWorkspaceScreenState extends State<ProblemWorkspaceScreen> {
                 ],
               ],
             ),
-    );
+    ));
   }
 }
 
