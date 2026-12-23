@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/clinical_orders/presentation/clinical_orders_workspace_layout.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -441,7 +442,7 @@ class _DietNursingOrdersScreenState extends State<DietNursingOrdersScreen> {
           ..sort();
     final frequencyOptions = DietNursingOrder.frequencies.toList()..sort();
     final feedingOptions = DietNursingOrder.feedingRoutes.toList()..sort();
-    return Scaffold(
+    return clinicalOrdersTheme(Scaffold(
       appBar: AppBar(title: Text(_diet ? 'Diet orders' : 'Nursing orders')),
       body: _loading
           ? const Center(
@@ -456,15 +457,17 @@ class _DietNursingOrdersScreenState extends State<DietNursingOrdersScreen> {
             )
           : ListView(
               key: const ValueKey('p23d-c-ready'),
-              padding: const EdgeInsets.all(16),
+              padding: clinicalOrdersFormPadding(context),
               children: [
+                ...clinicalOrderSection('Verified admission', [
                 Text(
                   'Patient #${widget.patientId} · Verified admission #${_admission!.id}',
                 ),
                 const Text(
                   'Online only. Never queued or automatically retried.',
                 ),
-                if (_doctor) ...[
+                ]),
+                if (_doctor) ...clinicalOrderSection('Order editor', [
                   DropdownButton<String>(
                     key: const ValueKey('p23d-c-category'),
                     value: _category,
@@ -568,7 +571,7 @@ class _DietNursingOrdersScreenState extends State<DietNursingOrdersScreen> {
                         : null,
                     child: const Text('Create once'),
                   ),
-                ] else if (!_nurse)
+                ]) else if (!_nurse)
                   const Text(
                     'Read-only: only doctors can create or change orders.',
                   ),
@@ -661,6 +664,6 @@ class _DietNursingOrdersScreenState extends State<DietNursingOrdersScreen> {
                 ],
               ],
             ),
-    );
+    ));
   }
 }

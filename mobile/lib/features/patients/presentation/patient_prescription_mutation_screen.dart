@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/clinical_orders/presentation/clinical_orders_workspace_layout.dart';
 import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 // P23H.S02 — standalone clinician-controlled prescription actions.
 // No route registration; no automatic clinical writes or retries.
@@ -433,15 +434,16 @@ class _PatientPrescriptionMutationScreenState
         !_attempted &&
         !widget.source.writeAttempted &&
         (creating || _record?.prescription.status.name == 'active');
-    return Scaffold(
+    return clinicalOrdersTheme(Scaffold(
       appBar: AppBar(title: const Text('Prescription clinical action')),
       body: !_current
           ? const Center(
               child: Text('Clinical session unavailable. Reopen workflow.'),
             )
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: clinicalOrdersFormPadding(context),
               children: [
+                ...clinicalOrderSection('Verified clinical context', [
                 Text(
                   '${widget.patientLabel ?? 'Patient #${widget.patientId}'} · Action: ${widget.action.name}',
                 ),
@@ -450,7 +452,8 @@ class _PatientPrescriptionMutationScreenState
                   'No automatic retry, dispensing, or administration.',
                 ),
                 if (_loading) const LinearProgressIndicator(),
-                if (!creating && _record != null) ...[
+                ]),
+                if (!creating && _record != null) ...clinicalOrderSection('Prescription under review', [
                   Text('Server prescription #${_record!.prescription.id}'),
                   Text('Status: ${_record!.prescription.status.name}'),
                   Text(
@@ -459,8 +462,8 @@ class _PatientPrescriptionMutationScreenState
                   const Text(
                     'Review all medication details before confirming.',
                   ),
-                ],
-                if (creating) ...[
+                ]),
+                if (creating) ...clinicalOrderSection('Prescription draft', [
                   OutlinedButton(onPressed: enabled ? _pickConsultation : null, child: Text(_consultation == null ? 'Link consultation (optional)' : _consultation!.label)),
                   if (_consultation != null) TextButton(onPressed: enabled ? () => setState(() { _consultation = null; _reviewedInput = false; _controlledAttested = false; }) : null, child: const Text('Clear consultation')),
                   for (final medication in _medications)
@@ -483,25 +486,31 @@ class _PatientPrescriptionMutationScreenState
                       _field('f2c-frequency-code', 'Structured frequency code', _frequencyCode),
                     ],
                   ],
-                  _field('p23h-s02-dose', 'Clinician-entered dosage', _dosage),
-                  _field(
-                    'p23h-s02-frequency',
-                    'Clinician-entered frequency',
-                    _frequency,
+                  ...clinicalOrderPair(
+                    _field('p23h-s02-dose', 'Clinician-entered dosage', _dosage),
+                    _field(
+                      'p23h-s02-frequency',
+                      'Clinician-entered frequency',
+                      _frequency,
+                    ),
                   ),
-                  _field(
-                    'p23h-s02-duration',
-                    'Clinician-entered duration',
-                    _duration,
+                  ...clinicalOrderPair(
+                    _field(
+                      'p23h-s02-duration',
+                      'Clinician-entered duration',
+                      _duration,
+                    ),
+                    _field(
+                      'p23h-s02-quantity',
+                      'Quantity',
+                      _quantity,
+                      numeric: true,
+                    ),
                   ),
-                  _field(
-                    'p23h-s02-quantity',
-                    'Quantity',
-                    _quantity,
-                    numeric: true,
+                  ...clinicalOrderPair(
+                    _field('p23h-s02-route-code', 'Route code', _routeCode),
+                    _field('p23h-s02-route-name', 'Route display', _routeDisplay),
                   ),
-                  _field('p23h-s02-route-code', 'Route code', _routeCode),
-                  _field('p23h-s02-route-name', 'Route display', _routeDisplay),
                   _field(
                     'p23h-s02-instructions',
                     'Instructions (optional)',
@@ -591,7 +600,7 @@ class _PatientPrescriptionMutationScreenState
                       _justification,
                       maxLines: 2,
                     ),
-                ],
+                ]),
                 if (widget.action == PrescriptionMutationAction.cancel)
                   _field(
                     'p23h-s02-cancel-reason',
@@ -636,6 +645,6 @@ class _PatientPrescriptionMutationScreenState
                   ),
               ],
             ),
-    );
+    ));
   }
 }

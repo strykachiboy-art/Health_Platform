@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/clinical_orders/presentation/clinical_orders_workspace_layout.dart';
 // P23H.S01 — server-authoritative prescription detail, read-only.
 import 'dart:async';
 
@@ -172,7 +173,7 @@ class _PatientPrescriptionDetailScreenState
   @override
   Widget build(BuildContext context) {
     final detail = _detail;
-    return Scaffold(
+    return clinicalOrdersTheme(Scaffold(
       appBar: AppBar(title: const Text('Prescription detail')),
       body: _loading
           ? const Center(
@@ -181,13 +182,14 @@ class _PatientPrescriptionDetailScreenState
               ),
             )
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: clinicalOrdersFormPadding(context),
               children: <Widget>[
                 if (_error != null) ...<Widget>[
                   Text(_error!, key: const ValueKey('p23h-s01-detail-error')),
                   const SizedBox(height: 8),
                 ],
                 if (detail != null) ...<Widget>[
+                  ...clinicalOrderSection('Prescription record', [
                   Text(
                     'Prescription #${detail.prescription.id}',
                     key: const ValueKey('p23h-s01-detail-record'),
@@ -211,6 +213,7 @@ class _PatientPrescriptionDetailScreenState
                     Text('Expires: ${detail.prescription.expiresAt}'),
                   if (detail.prescription.notes != null)
                     Text('Notes: ${detail.prescription.notes}'),
+                  ]),
                   for (var i = 0; i < detail.structuredItems.length; i++)
                     Card(
                       key: ValueKey(
@@ -309,6 +312,6 @@ class _PatientPrescriptionDetailScreenState
                 ),
               ],
             ),
-    );
+    ));
   }
 }

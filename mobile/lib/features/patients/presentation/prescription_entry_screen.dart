@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/clinical_orders/presentation/clinical_orders_workspace_layout.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -372,11 +373,12 @@ class _PrescriptionEntryScreenState extends State<PrescriptionEntryScreen> {
     final page = _page;
     final patient = _patient;
     final enabled = _allowed && !_busy;
-    return Scaffold(
+    return clinicalOrdersTheme(Scaffold(
       appBar: AppBar(title: const Text('Prescriptions')),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: clinicalOrdersFormPadding(context, legacy: 20),
         children: [
+          ...clinicalOrderSection('Find or create prescription', [
           const Text(
             'Patient-scoped prescription history and creation. Backend checks remain mandatory.',
           ),
@@ -395,7 +397,9 @@ class _PrescriptionEntryScreenState extends State<PrescriptionEntryScreen> {
               icon: const Icon(Icons.search),
               label: const Text('Find patient history'),
             ),
+          ]),
           if (patient != null) ...[
+            ...clinicalOrderSection('Patient and history filters', [
             Text(
               '${patient.fullName} · ${patient.patientNumber} · Patient ID ${patient.id}',
             ),
@@ -450,6 +454,7 @@ class _PrescriptionEntryScreenState extends State<PrescriptionEntryScreen> {
               const Text(
                 'Status filter checks successive server pages, up to four per action. Total is unfiltered.',
               ),
+            ]),
             if (page != null) ...[
               Text(
                 'Page ${page.page} · ${page.total} server records in current query · ${page.items.length} matching on this page',
@@ -515,7 +520,7 @@ class _PrescriptionEntryScreenState extends State<PrescriptionEntryScreen> {
           if (_message != null) Text(_message!),
         ],
       ),
-    );
+    ));
   }
 }
 

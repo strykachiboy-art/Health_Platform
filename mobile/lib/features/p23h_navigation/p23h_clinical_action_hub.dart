@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/clinical_orders/presentation/clinical_orders_workspace_layout.dart';
 import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 import 'dart:async';
 
@@ -327,17 +328,19 @@ class _P23HClinicalActionHubState extends State<P23HClinicalActionHub> {
   @override
   Widget build(BuildContext context) {
     final role = _role;
-    return Scaffold(
+    return clinicalOrdersTheme(Scaffold(
       appBar: AppBar(title: const Text('Clinical action review')),
       body: ListView(
         key: const ValueKey('p23h-clinical-hub-list'),
-        padding: const EdgeInsets.all(16),
+        padding: clinicalOrdersFormPadding(context),
         children: [
+          ...clinicalOrderSection('Clinical context', [
           Text('Patient ${widget.patientId}'),
           const Text(
             'Online server records only. Every mutation requires a fresh review and explicit confirmation.',
           ),
           const SizedBox(height: 12),
+          ]),
           if (_loading)
             const LinearProgressIndicator(
               key: ValueKey('p23h-clinical-hub-loading'),
@@ -486,6 +489,6 @@ class _P23HClinicalActionHubState extends State<P23HClinicalActionHub> {
           ],
         ],
       ),
-    );
+    ));
   }
 }

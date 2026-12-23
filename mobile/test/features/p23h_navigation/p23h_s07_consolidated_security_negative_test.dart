@@ -138,7 +138,8 @@ void main() {
     ).any((destination) => destination.path == '/pharmacy/stock');
 
     expect(exposed('pharmacist', 3), isTrue);
-    expect(exposed('ADMIN', 3), isTrue);
+    expect(exposed('ADMIN', 3), isFalse);
+    expect(exposed('admin', 3), isFalse);
     for (final role in <String>[
       'patient',
       'nurse',

@@ -117,12 +117,17 @@ void main() {
     addTearDown(guard.dispose);
     await tester.pumpWidget(_host(_source(client, guard)));
     await tester.pumpAndSettle();
+    final confirm = find.byKey(const ValueKey('p23h-s02-confirm-action'));
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('p23h-s02-confirm-action')),
+      confirm,
       250,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.byKey(const ValueKey('p23h-s02-confirm-action')));
+    // A built sliver child can still be below the viewport's hit-test area.
+    await tester.ensureVisible(confirm);
+    await tester.pumpAndSettle();
+    expect(confirm.hitTestable(), findsOneWidget);
+    await tester.tap(confirm);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('p23h-s02-message')), findsOneWidget);
     expect(calls, 0);

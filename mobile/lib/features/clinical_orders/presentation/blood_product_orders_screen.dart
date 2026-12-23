@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/clinical_orders/presentation/clinical_orders_workspace_layout.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -568,7 +569,7 @@ class _BloodProductOrdersScreenState extends State<BloodProductOrdersScreen> {
   @override
   Widget build(BuildContext context) {
     final choices = BloodProductOrder.productTypes.toList()..sort();
-    return Scaffold(
+    return clinicalOrdersTheme(Scaffold(
       appBar: AppBar(title: const Text('Blood-product orders'), actions: [
         if (widget.onOpenBloodBank != null)
           IconButton(tooltip: 'Open Blood Bank', onPressed: widget.onOpenBloodBank, icon: const Icon(Icons.bloodtype_outlined)),
@@ -579,7 +580,7 @@ class _BloodProductOrdersScreenState extends State<BloodProductOrdersScreen> {
             )
           : ListView(
               key: const ValueKey('p23d-d-ready'),
-              padding: const EdgeInsets.all(16),
+              padding: clinicalOrdersFormPadding(context),
               children: [
                 const Text(
                   'Online only. This screen does not determine blood '
@@ -591,7 +592,7 @@ class _BloodProductOrdersScreenState extends State<BloodProductOrdersScreen> {
                   const Text(
                     'No verified active admission. Ordering disabled.',
                   ),
-                if (_doctor && _admission != null) ...[
+                if (_doctor && _admission != null) ...clinicalOrderSection('Create blood-product order', [
                   Text(
                     'Verified admission #${_admission!.id} for '
                     'patient #${widget.patientId}',
@@ -635,8 +636,8 @@ class _BloodProductOrdersScreenState extends State<BloodProductOrdersScreen> {
                     onPressed: _canWrite ? _create : null,
                     child: const Text('Create blood-product order once'),
                   ),
-                ],
-                if (_lab || _doctor || widget.patientId == null) ...[
+                ]),
+                if (_lab || _doctor || widget.patientId == null) ...clinicalOrderSection('Exact order retrieval', [
                   const Text(
                     'Lookup an exact server order ID. No admission '
                     'read privilege is assumed for laboratory staff.',
@@ -652,11 +653,11 @@ class _BloodProductOrdersScreenState extends State<BloodProductOrdersScreen> {
                     onPressed: _reading || !_current ? null : _lookup,
                     child: const Text('Fetch order from server'),
                   ),
-                ],
-                if (_detail != null) ...[
+                ]),
+                if (_detail != null) ...clinicalOrderSection('Verified order details', [
                   const Divider(),
                   _orderActions(_detail!),
-                ],
+                ]),
                 for (final order in _items) ...[
                   const Divider(),
                   Text(
@@ -675,6 +676,6 @@ class _BloodProductOrdersScreenState extends State<BloodProductOrdersScreen> {
                 ],
               ],
             ),
-    );
+    ));
   }
 }

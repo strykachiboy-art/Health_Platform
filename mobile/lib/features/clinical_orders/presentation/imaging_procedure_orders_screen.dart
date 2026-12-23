@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/clinical_orders/presentation/clinical_orders_workspace_layout.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -310,7 +311,7 @@ class _ImagingProcedureOrdersScreenState
               ? ImagingProcedureOrder.modalities.toList()
               : ImagingProcedureOrder.procedureTypes.toList())
           ..sort();
-    return Scaffold(
+    return clinicalOrdersTheme(Scaffold(
       appBar: AppBar(
         title: Text(_isImaging ? 'Imaging orders' : 'Procedure orders'),
       ),
@@ -327,15 +328,17 @@ class _ImagingProcedureOrdersScreenState
             )
           : ListView(
               key: const ValueKey('p23d-b-ready'),
-              padding: const EdgeInsets.all(16),
+              padding: clinicalOrdersFormPadding(context),
               children: [
+                ...clinicalOrderSection('Verified admission', [
                 Text(
                   'Patient #${widget.patientId} · Verified admission #${_admission!.id}',
                 ),
                 const Text(
                   'Online only. Writes are never queued or automatically retried.',
                 ),
-                if (_doctor) ...[
+                ]),
+                if (_doctor) ...clinicalOrderSection('Order editor', [
                   TextField(
                     key: const ValueKey('p23d-b-name'),
                     controller: _name,
@@ -400,7 +403,7 @@ class _ImagingProcedureOrdersScreenState
                       labelText: 'Completion report / procedure note / cancellation reason',
                     ),
                   ),
-                ] else
+                ]) else
                   const Text(
                     'Read-only: only doctors may change these orders.',
                   ),
@@ -486,6 +489,6 @@ class _ImagingProcedureOrdersScreenState
                   ),
               ],
             ),
-    );
+    ));
   }
 }
