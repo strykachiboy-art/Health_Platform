@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/widgets/specialty_workspace_layout.dart';
 
 import '../data/blood_bank_contract.dart';
 import '../data/blood_bank_forms.dart';
@@ -132,7 +133,10 @@ class _BbFieldsState extends State<BbFields> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => specialtyWorkspaceStaged &&
+      widget.fields.every((f) => !const {'rows', 'panel', 'object'}.contains(f.kind))
+      ? SpecialtyGrid(breakpoint: 720, children: [for (final f in widget.fields) _field(f)])
+      : Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [for (final f in widget.fields) _field(f)],
   );
@@ -146,7 +150,7 @@ Future<bool> confirmBankAction(
     await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (c) => AlertDialog(
+      builder: (c) => specialtyTheme(AlertDialog(
         title: Text(title),
         content: SingleChildScrollView(
           child: Text(
@@ -163,7 +167,7 @@ Future<bool> confirmBankAction(
             child: const Text('Submit once'),
           ),
         ],
-      ),
+      )),
     ) ??
     false;
 String bankError(Object error) => error is FormatException

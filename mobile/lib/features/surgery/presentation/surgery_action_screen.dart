@@ -2,6 +2,7 @@ import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_pic
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/widgets/specialty_workspace_layout.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/surgery/data/surgery_action_contract.dart';
 import 'package:clinic_system_pro/features/surgery/data/surgery_mutation_remote_data_source.dart';
@@ -311,10 +312,11 @@ class _SurgeryActionScreenState extends State<SurgeryActionScreen> {
       return DropdownButtonFormField<String>(
         key: ValueKey('surgery-field-${action.name}-${field.name}'),
         initialValue: _values[field.name],
+        isExpanded: specialtyWorkspaceStaged,
         decoration: InputDecoration(labelText: field.label),
         items: [
           for (final choice in field.choices)
-            DropdownMenuItem(value: choice, child: Text(choice)),
+            DropdownMenuItem(value: choice, child: Text(choice, overflow: specialtyWorkspaceStaged ? TextOverflow.ellipsis : null)),
         ],
         onChanged: _sending
             ? null
@@ -371,7 +373,7 @@ class _SurgeryActionScreenState extends State<SurgeryActionScreen> {
     final caseRecord = _detail?.caseRecord;
     // Role remains checked again by the writer immediately before the POST.
     // UI availability is never clinical authorization.
-    return Scaffold(
+    return specialtyTheme(Scaffold(
       key: const ValueKey('surgery-c-actions'),
       appBar: AppBar(title: const Text('Surgery clinical documentation')),
       body: _loading && caseRecord == null
@@ -379,8 +381,9 @@ class _SurgeryActionScreenState extends State<SurgeryActionScreen> {
           : caseRecord == null
           ? Center(child: Text(_message ?? 'Surgery unavailable.'))
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: specialtyFormPadding(context),
               children: [
+                ...specialtySection('Selected surgical case', [
                 Text(
                   'Case #${caseRecord.caseId} · ${caseRecord.caseStatus}',
                   style: Theme.of(context).textTheme.titleMedium,
@@ -397,8 +400,11 @@ class _SurgeryActionScreenState extends State<SurgeryActionScreen> {
                   'and independent verification require source-proven journal and '
                   'protected-document workflows; they are not available on mobile yet.',
                 ),
+                ]),
                 const SizedBox(height: 12),
+                ...specialtySection('Choose documentation workflow', [
                 DropdownButtonFormField<SurgeryActionKind>(
+                  isExpanded: specialtyWorkspaceStaged,
                   key: const ValueKey('surgery-c-action-picker'),
                   initialValue: _action,
                   decoration: const InputDecoration(
@@ -410,7 +416,7 @@ class _SurgeryActionScreenState extends State<SurgeryActionScreen> {
                     ))
                       DropdownMenuItem(
                         value: action,
-                        child: Text(action.label),
+                        child: Text(action.label, overflow: specialtyWorkspaceStaged ? TextOverflow.ellipsis : null),
                       ),
                   ],
                   onChanged: _sending
@@ -421,9 +427,13 @@ class _SurgeryActionScreenState extends State<SurgeryActionScreen> {
                           _message = null;
                         }),
                 ),
-                if (_action case final SurgeryActionKind action) ...[
+                ]),
+                if (_action case final SurgeryActionKind action) ...specialtySection('Required evidence', [
                   const SizedBox(height: 14),
-                  for (final field in action.fields) _field(field, action),
+                  if (specialtyWorkspaceStaged)
+                    SpecialtyGrid(breakpoint: 720, children: [for (final field in action.fields) _field(field, action)])
+                  else
+                    for (final field in action.fields) _field(field, action),
                   if (action == SurgeryActionKind.book) OutlinedButton.icon(onPressed: _sending ? null : _pickTheatre, icon: const Icon(Icons.search), label: const Text('Find eligible theatre')),
                   const SizedBox(height: 14),
                   FilledButton(
@@ -443,12 +453,12 @@ class _SurgeryActionScreenState extends State<SurgeryActionScreen> {
                         : () => unawaited(_reconcile()),
                     child: const Text('Read server status (GET only)'),
                   ),
-                ],
+                ]),
                 if (_sending) const LinearProgressIndicator(),
                 if (_message != null)
                   Text(_message!, key: const ValueKey('surgery-c-result')),
               ],
             ),
-    );
+    ));
   }
 }

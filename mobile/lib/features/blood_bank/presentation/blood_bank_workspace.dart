@@ -2,6 +2,8 @@ import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_pic
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
+import 'package:clinic_system_pro/presentation/widgets/specialty_workspace_layout.dart';
 
 import '../data/blood_bank_contract.dart';
 import '../data/blood_bank_forms.dart';
@@ -62,6 +64,7 @@ class _BloodBankWorkspaceState extends State<BloodBankWorkspace> {
   String? _message;
   bool _busy = true;
   int _generation = 0;
+  String? _section;
   @override
   void initState() {
     super.initState();
@@ -74,6 +77,7 @@ class _BloodBankWorkspaceState extends State<BloodBankWorkspace> {
       setState(() {
         _generation++;
         _session = null;
+        _section = null;
         _busy = false;
         _message = 'Session context changed.';
       });
@@ -92,6 +96,7 @@ class _BloodBankWorkspaceState extends State<BloodBankWorkspace> {
     setState(() {
       _busy = true;
       _session = null;
+      _section = null;
       _message = null;
     });
     try {
@@ -140,7 +145,10 @@ class _BloodBankWorkspaceState extends State<BloodBankWorkspace> {
               (widget.patientId == null || _patientActions.contains(a)),
         )
         .toList();
-    return Scaffold(
+    if (specialtyWorkspaceStaged && !_busy && s != null && s.active) {
+      return specialtyTheme(_stagedWorkspace(s, actions));
+    }
+    return specialtyTheme(Scaffold(
       appBar: AppBar(title: const Text('Blood Bank')),
       body: _busy
           ? const Center(child: CircularProgressIndicator())
@@ -221,8 +229,104 @@ class _BloodBankWorkspaceState extends State<BloodBankWorkspace> {
                 ],
               ],
             ),
+    ));
+  }
+  IconData _sectionIcon(String section) => switch (section) {
+    'Inventory' => Icons.inventory_2_outlined,
+    'Donors' => Icons.people_outline,
+    'Laboratory' => Icons.biotech_outlined,
+    'Orders' => Icons.assignment_outlined,
+    'Bedside' => Icons.monitor_heart_outlined,
+    'Safety' => Icons.shield_outlined,
+    _ => Icons.list_alt_outlined,
+  };
+
+  Widget _stagedWorkspace(BloodBankSession s, List<BbAction> actions) {
+    final sections = actions.map((a) => a.section).toSet();
+    if (bbClinicalRoles.contains(s.role)) sections.add('Bedside');
+    final selected = sections.contains(_section) ? _section : (sections.isEmpty ? null : sections.first);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Blood Bank')),
+      body: ListView(
+        padding: specialtyFormPadding(context),
+        children: [
+          SpecialtyPanel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SpecialtyHeading('Blood Bank workspace',
+                subtitle: 'Clinic #${s.clinic} · ${specialtyLabel(s.role)}', icon: Icons.bloodtype_outlined),
+            if (widget.patientId != null) ...[
+              const SizedBox(height: 8),
+              Text('Patient #${widget.patientId}'),
+            ],
+            const SizedBox(height: 10),
+            const Text('Live records only. No local clearance, compatibility calculation, or automatic replay.'),
+            if (s.writeBlocked) ...[
+              const SizedBox(height: 10),
+              const Text('An earlier request may have an unresolved outcome. Writes are locked for this session scope; reconcile manually.'),
+            ],
+          ])),
+          const SizedBox(height: 12),
+          if (sections.isNotEmpty)
+            SpecialtyPanel(child: Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final section in sections)
+                ChoiceChip(
+                  key: ValueKey('bb-section-$section'),
+                  label: Text(section == 'Orders' ? 'Blood orders' : section == 'Safety' ? 'Blood safety' : section),
+                  avatar: Icon(_sectionIcon(section), size: 17),
+                  selected: selected == section,
+                  onSelected: (_) => setState(() => _section = section),
+                ),
+            ])),
+          const SizedBox(height: 12),
+          if (selected == null)
+            const SpecialtyPanel(child: SpecialtyEmpty('No authorized operations', 'No operation is available for this scope.'))
+          else
+            SpecialtyPanel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              SpecialtyHeading('$selected operations', icon: _sectionIcon(selected),
+                subtitle: 'Choose a live read or an explicitly authorized online action.'),
+              const SizedBox(height: 14),
+              SpecialtyGrid(breakpoint: 680, children: [
+                if (selected == 'Bedside' && bbClinicalRoles.contains(s.role))
+                  _operationTile(
+                    title: 'Bedside blood barcode verification',
+                    subtitle: 'Camera capture and server verification',
+                    icon: Icons.qr_code_scanner,
+                    onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(
+                      builder: (_) => BbBedside(session: s, patientId: widget.patientId),
+                    )),
+                  ),
+                for (final a in actions.where((a) => a.section == selected))
+                  _operationTile(
+                    title: a.label, subtitle: a.write ? 'Explicit online action' : 'Live read',
+                    icon: a.write ? Icons.edit_note_outlined : Icons.article_outlined,
+                    onTap: a.write && s.writeBlocked ? null : () => Navigator.of(context).push<void>(MaterialPageRoute(
+                      builder: (_) => BbOperation(
+                        session: s, action: a, patientId: widget.patientId,
+                        initialId: a == BbAction.history ? widget.patientId : null,
+                      ),
+                    )),
+                  ),
+              ]),
+            ])),
+        ],
+      ),
     );
   }
+
+  Widget _operationTile({required String title, required String subtitle,
+      required IconData icon, required VoidCallback? onTap}) => Material(
+    color: PremiumWorkspacePalette.elevated,
+    borderRadius: BorderRadius.circular(6),
+    child: ListTile(
+      contentPadding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
+      leading: Icon(icon, size: 20, color: PremiumWorkspacePalette.muted),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      trailing: const Icon(Icons.chevron_right, size: 18),
+      onTap: onTap,
+      enabled: onTap != null,
+    ),
+  );
+
 }
 
 class BbOperation extends StatefulWidget {
@@ -250,6 +354,12 @@ class _BbOperationState extends State<BbOperation> {
   bool _busy = false, _submitted = false;
   int _generation = 0;
   int? _lastTarget;
+  int? _selectedResult;
+
+  void _clearResultSelection() {
+    if (!specialtyWorkspaceStaged) return;
+    setState(() { _selectedResult = null; _result = null; _message = null; });
+  }
   BloodBankSession get _s => widget.session;
   BbAction get _a => widget.action;
   bool get _current => mounted && _s.active;
@@ -336,6 +446,7 @@ class _BbOperationState extends State<BbOperation> {
       setState(() {
         _generation++;
         _result = null;
+        _selectedResult = null;
         _values.clear();
         _message = null;
         _id.clear();
@@ -364,6 +475,7 @@ class _BbOperationState extends State<BbOperation> {
     final n = ++_generation;
     setState(() {
       _busy = true;
+      _selectedResult = null;
       _message = null;
     });
     try {
@@ -672,20 +784,126 @@ class _BbOperationState extends State<BbOperation> {
     return Text('${value ?? '—'}');
   }
 
+
+  Widget _styledMap(BbJson record, {String? title, String? omitKey}) => SpecialtyPanel(
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (title != null) ...[SpecialtyHeading(title), const SizedBox(height: 8)],
+      SpecialtyGrid(breakpoint: 520, children: [
+        for (final e in record.entries.where((e) =>
+          e.key != omitKey && _displayKeys.contains(e.key) && e.value is! Map && e.value is! List))
+          SpecialtyField(specialtyLabel(e.key), '${e.value ?? '—'}',
+            status: const {'status', 'compatibility_status', 'stock_level', 'deferral_status', 'tti_screening_status'}.contains(e.key)),
+      ]),
+      for (final e in record.entries.where((e) =>
+        e.key != omitKey && _displayKeys.contains(e.key) && (e.value is Map || e.value is List))) ...[
+        const Divider(),
+        Text(specialtyLabel(e.key), style: const TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 6),
+        _styledValue(e.value),
+      ],
+      if (_recordLinks(record).isNotEmpty) ...[
+        const Divider(),
+        const Text('Linked workflows'),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 6, children: _recordLinks(record)),
+      ],
+    ]),
+  );
+
+  Widget _styledValue(Object? value) {
+    if (value is BbJson) return _styledMap(value);
+    if (value is List) {
+      if (value.isEmpty) return const Text('No records returned.');
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final row in value) Padding(
+          padding: const EdgeInsets.only(bottom: 8), child: _styledValue(row),
+        ),
+      ]);
+    }
+    return Text('${value ?? '—'}');
+  }
+
+  /// The original allowlist applies to every nested value. A loaded page is
+  /// never turned into a new unrestricted search or an automatic action.
+  Widget _styledResult(BbJson result) {
+    final items = result['items'];
+    if (items is! List || items.any((v) => v is! BbJson)) {
+      return _styledMap(result, title: 'Live server record');
+    }
+    final rows = items.cast<BbJson>();
+    final index = _selectedResult;
+    final selected = index != null && index >= 0 && index < rows.length ? rows[index] : null;
+    final list = <Widget>[
+      if (rows.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('No records returned.')),
+      for (var i = 0; i < rows.length; i++)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Material(
+            color: index == i ? PremiumWorkspacePalette.selection : PremiumWorkspacePalette.elevated,
+            borderRadius: BorderRadius.circular(6),
+            child: ListTile(
+              key: ValueKey('bb-result-row-$i'),
+              title: Text(rows[i]['id'] is int ? 'Record #${rows[i]['id']}' : 'Record ${i + 1}'),
+              subtitle: Text([
+                for (final name in const ['product_type', 'blood_type', 'product_blood_type', 'status', 'kind'])
+                  if (rows[i][name] is String) specialtyLabel(rows[i][name] as String),
+              ].join(' · ')),
+              trailing: const Icon(Icons.chevron_right, size: 18),
+              onTap: () => setState(() => _selectedResult = i),
+            ),
+          ),
+        ),
+    ];
+    final detail = selected == null
+      ? const SpecialtyEmpty('Select a record', 'Review an exact record from this live page.', key: ValueKey('bb-no-selection'))
+      : _styledMap(selected, title: 'Selected record');
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (result.entries.any((e) => e.key != 'items' && _displayKeys.contains(e.key))) ...[
+        _styledMap(result, omitKey: 'items', title: 'Response details'),
+        const SizedBox(height: 10),
+      ],
+      LayoutBuilder(builder: (context, constraints) {
+        if (constraints.maxWidth < 850) {
+          return SpecialtyPanel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SpecialtyHeading('Loaded records', subtitle: '${rows.length} on this page'),
+            const SizedBox(height: 12),
+            ...list,
+            const SizedBox(height: 12),
+            detail,
+          ]));
+        }
+        final height = (MediaQuery.sizeOf(context).height - 270).clamp(300.0, 600.0).toDouble();
+        return SizedBox(height: height, child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(flex: 56, child: SpecialtyPanel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SpecialtyHeading('Loaded records', subtitle: '${rows.length} on this page'),
+            const SizedBox(height: 12),
+            Expanded(child: ListView(children: list)),
+          ]))),
+          const SizedBox(width: 12),
+          Expanded(flex: 44, child: SpecialtyPanel(
+            padding: const EdgeInsets.all(8),
+            child: selected == null ? detail : ListView(children: [detail]),
+          )),
+        ]));
+      }),
+    ]);
+  }
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => specialtyTheme(Scaffold(
     appBar: AppBar(title: Text(_a.label)),
     body: !_current || !_allowed
         ? const Center(child: Text('Session or role unavailable.'))
         : ListView(
-            padding: const EdgeInsets.all(16),
+            padding: specialtyFormPadding(context),
             children: [
+              ...specialtySection('Live record and workflow', [
               const Text(
                 'Server-authoritative, online-only record. No automatic replay.',
               ),
               if (_a.needsId)
                 TextField(
                   controller: _id,
+                  onChanged: specialtyWorkspaceStaged ? (_) => _clearResultSelection() : null,
                   enabled: !_busy && !_submitted && widget.initialId == null,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
@@ -706,6 +924,7 @@ class _BbOperationState extends State<BbOperation> {
               if (_patientInput)
                 TextField(
                   controller: _patient,
+                  onChanged: specialtyWorkspaceStaged ? (_) => _clearResultSelection() : null,
                   enabled: !_busy && !_submitted && widget.patientId == null,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
@@ -731,9 +950,11 @@ class _BbOperationState extends State<BbOperation> {
                   onPressed: _busy ? null : _read,
                   child: const Text('Load live records'),
                 ),
+              ]),
               if (_busy) const LinearProgressIndicator(),
               if (_message != null) Text(_message!),
-              if (_result != null) _show(_result),
+              if (_result != null && (!specialtyWorkspaceStaged || !_busy))
+                specialtyWorkspaceStaged ? _styledResult(_result!) : _show(_result),
               if (!_a.write && _result?['next_after_id'] != null)
                 OutlinedButton(
                   onPressed: _busy ? null : () => _read(next: true),
@@ -745,5 +966,5 @@ class _BbOperationState extends State<BbOperation> {
                 ),
             ],
           ),
-  );
+  ));
 }

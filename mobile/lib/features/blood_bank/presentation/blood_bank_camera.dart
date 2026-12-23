@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/widgets/specialty_workspace_layout.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 
@@ -159,7 +160,7 @@ class _BankCameraScreenState extends State<BankCameraScreen>
     final label = widget.kind == BankScanKind.wristband
         ? 'patient wristband'
         : 'physical blood component';
-    return Scaffold(
+    return specialtyTheme(Scaffold(
       appBar: AppBar(title: Text('Scan $label')),
       body: Column(
         children: [
@@ -179,6 +180,6 @@ class _BankCameraScreenState extends State<BankCameraScreen>
           ),
         ],
       ),
-    );
+    ));
   }
 }

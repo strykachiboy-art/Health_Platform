@@ -3,6 +3,8 @@ import 'package:clinic_system_pro/features/nursing/presentation/clinical_resourc
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
+import 'package:clinic_system_pro/presentation/widgets/specialty_workspace_layout.dart';
 import 'package:go_router/go_router.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 
@@ -110,6 +112,8 @@ class _SurgeryWorklistScreenState extends State<SurgeryWorklistScreen> {
   String? _error;
   bool _loading = true;
   int _generation = 0;
+  int? _selectedCaseId;
+  String _pageFilter = 'all';
 
   @override
   void initState() {
@@ -136,6 +140,8 @@ class _SurgeryWorklistScreenState extends State<SurgeryWorklistScreen> {
     if (!mounted) return;
     setState(() {
       _data = null;
+      _selectedCaseId = null;
+      _pageFilter = 'all';
       _loading = false;
       _error = 'Session changed. Surgical records were cleared.';
     });
@@ -160,6 +166,8 @@ class _SurgeryWorklistScreenState extends State<SurgeryWorklistScreen> {
     if (!mounted) return;
     setState(() {
       _data = null;
+      _selectedCaseId = null;
+      _pageFilter = 'all';
       _error = null;
       _loading = true;
     });
@@ -184,6 +192,8 @@ class _SurgeryWorklistScreenState extends State<SurgeryWorklistScreen> {
       setState(() {
         _loading = false;
         _data = null;
+      _selectedCaseId = null;
+      _pageFilter = 'all';
         _error = 'Surgery worklist unavailable or not authorized.';
       });
     }
@@ -200,6 +210,7 @@ class _SurgeryWorklistScreenState extends State<SurgeryWorklistScreen> {
   @override
   Widget build(BuildContext context) {
     final data = _data;
+    if (specialtyWorkspaceStaged) return specialtyTheme(_staged(data));
     return Scaffold(
       key: const ValueKey('surgery-worklist'),
       appBar: AppBar(title: const Text('Surgery worklist')),
@@ -277,6 +288,129 @@ class _SurgeryWorklistScreenState extends State<SurgeryWorklistScreen> {
             ),
     );
   }
+  Widget _staged(SurgeryWorklist? data) => Scaffold(
+    key: const ValueKey('surgery-worklist'),
+    appBar: AppBar(title: const Text('Surgery worklist')),
+    body: _loading
+        ? const Center(child: CircularProgressIndicator())
+        : _error != null
+        ? SpecialtyEmpty('Surgery unavailable', _error!, key: const ValueKey('surgery-worklist-denied'), icon: Icons.lock_outline)
+        : data == null
+        ? const SpecialtyEmpty('Surgery data unavailable', 'Refresh using the authorized workspace.')
+        : LayoutBuilder(builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 1050 && constraints.maxHeight >= 520;
+            final cases = data.cases.where((c) => _pageFilter == 'all' || c.caseStatus == _pageFilter).toList();
+            final heading = SpecialtyPanel(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SpecialtyHeading('Assigned surgical cases', icon: Icons.medical_services_outlined,
+                  subtitle: 'Documentation only · a signed report does not establish operative completion.'),
+                const SizedBox(height: 12),
+                Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  Text('Documented cases: ${data.total}', key: const ValueKey('surgery-worklist-total')),
+                  OutlinedButton.icon(onPressed: _findPatientCase, icon: const Icon(Icons.search), label: const Text('Find patient surgical case')),
+                  TextButton.icon(onPressed: () => unawaited(_load(data.offset)), icon: const Icon(Icons.refresh), label: const Text('Refresh')),
+                ]),
+              ],
+            ));
+            final filter = Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              const Text('Loaded page'),
+              for (final status in const ['all', 'planned', 'on_hold', 'cancelled'])
+                FilterChip(
+                  label: Text(specialtyLabel(status)),
+                  selected: _pageFilter == status,
+                  onSelected: (_) => setState(() {
+                    _pageFilter = status;
+                    _selectedCaseId = null;
+                  }),
+                ),
+            ]);
+            final footer = Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Text('${data.cases.isEmpty ? 0 : data.offset + 1}–${data.offset + data.cases.length} of ${data.total}'),
+              TextButton(onPressed: data.offset == 0 ? null : () => unawaited(_load(data.offset >= data.limit ? data.offset - data.limit : 0)), child: const Text('Previous')),
+              TextButton(onPressed: data.cases.isEmpty || data.offset + data.cases.length >= data.total ? null : () => unawaited(_load(data.offset + data.limit)), child: const Text('Next')),
+            ]);
+            final rows = <Widget>[
+              if (cases.isEmpty) const Padding(padding: EdgeInsets.all(14), child: Text('No cases available in this authorized scope.')),
+              for (final record in cases)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Material(
+                    color: wide && _selectedCaseId == record.caseId
+                        ? PremiumWorkspacePalette.selection : PremiumWorkspacePalette.elevated,
+                    borderRadius: BorderRadius.circular(6),
+                    child: InkWell(
+                      key: ValueKey('surgery-case-${record.caseId}'),
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () {
+                        if (wide) {
+                          setState(() => _selectedCaseId = record.caseId);
+                        } else {
+                          context.push<void>('/surgery/cases/${record.caseId}');
+                        }
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          Row(children: [
+                            Expanded(child: Text('Case #${record.caseId}', style: const TextStyle(fontWeight: FontWeight.w600))),
+                            Flexible(child: SpecialtyTag(record.caseStatus)),
+                            const SizedBox(width: 8),
+                            const Icon(Icons.chevron_right, size: 18),
+                          ]),
+                          const SizedBox(height: 6),
+                          SpecialtyGrid(breakpoint: 410, columns: 3, children: [
+                            SpecialtyField('Evidence journal', specialtyLabel(record.journalStatus)),
+                            SpecialtyField('PACU preparation', specialtyLabel(record.pacuStatus)),
+                            SpecialtyField('Operative report', specialtyLabel(record.reportStatus)),
+                          ]),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+            ];
+            if (!wide) {
+              return ListView(padding: const EdgeInsets.all(12), children: [
+                heading, const SizedBox(height: 12),
+                SpecialtyPanel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  filter, const SizedBox(height: 12), ...rows, footer,
+                ])),
+              ]);
+            }
+            final selected = cases.any((c) => c.caseId == _selectedCaseId) ? _selectedCaseId : null;
+            return Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                heading,
+                const SizedBox(height: 12),
+                Expanded(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Expanded(flex: 58, child: SpecialtyPanel(child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      filter,
+                      const SizedBox(height: 8),
+                      Expanded(child: ListView(children: rows)),
+                      const Divider(),
+                      footer,
+                    ],
+                  ))),
+                  const SizedBox(width: 12),
+                  Expanded(flex: 42, child: SpecialtyPanel(
+                    padding: EdgeInsets.zero,
+                    child: selected == null
+                        ? const SpecialtyEmpty('Select a surgical case', 'Open an exact case to read its documentation.', key: ValueKey('surgery-no-selection'))
+                        : SurgeryCaseDetailScreen(
+                            key: ValueKey('surgery-selected-$selected'),
+                            source: widget.source, guard: widget.guard, caseId: selected, embedded: true,
+                          ),
+                  )),
+                ])),
+              ]),
+            );
+          }),
+  );
+
 }
 
 class SurgeryCaseDetailScreen extends StatefulWidget {
@@ -285,11 +419,13 @@ class SurgeryCaseDetailScreen extends StatefulWidget {
     required this.source,
     required this.guard,
     required this.caseId,
+    this.embedded = false,
   });
 
   final SurgeryReadRemoteDataSource source;
   final SessionNavigationGuard guard;
   final int caseId;
+  final bool embedded;
 
   @override
   State<SurgeryCaseDetailScreen> createState() =>
@@ -381,6 +517,14 @@ class _SurgeryCaseDetailScreenState extends State<SurgeryCaseDetailScreen> {
   Widget build(BuildContext context) {
     final detail = _detail;
     final caseRecord = detail?.caseRecord;
+    if (specialtyWorkspaceStaged) {
+      final content = _stagedDetail(caseRecord);
+      return widget.embedded ? content : specialtyTheme(Scaffold(
+        key: const ValueKey('surgery-case-detail'),
+        appBar: AppBar(title: const Text('Surgery case details')),
+        body: content,
+      ));
+    }
     return Scaffold(
       key: const ValueKey('surgery-case-detail'),
       appBar: AppBar(title: const Text('Surgery case details')),
@@ -437,4 +581,43 @@ class _SurgeryCaseDetailScreenState extends State<SurgeryCaseDetailScreen> {
             ),
     );
   }
+  Widget _stagedDetail(SurgeryCaseRead? record) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) {
+      return SpecialtyEmpty('Surgery case unavailable', _error!, key: const ValueKey('surgery-case-denied'), icon: Icons.lock_outline);
+    }
+    if (record == null) return const SpecialtyEmpty('Surgery case unavailable', 'No confirmed case was returned.');
+    return ListView(
+      key: const ValueKey('surgery-case-confirmed-detail'),
+      padding: widget.embedded ? const EdgeInsets.all(14) : specialtyFormPadding(context),
+      children: [
+        SpecialtyPanel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SpecialtyHeading('Case #${record.caseId}', subtitle: 'Selected server record', icon: Icons.assignment_outlined),
+          const SizedBox(height: 8),
+          SpecialtyTag(record.caseStatus),
+          const Divider(),
+          SpecialtyGrid(children: [
+            SpecialtyField('Evidence journal', record.journalStatus, status: true),
+            SpecialtyField('PACU preparation', record.pacuStatus, status: true),
+            SpecialtyField('Operative report', record.reportStatus, status: true),
+            SpecialtyField('Documented signer roles', record.signatureRoles.isEmpty ? 'None recorded' : record.signatureRoles.join(', ')),
+            SpecialtyField('Material trace records', '${record.materialTraceCount}'),
+            SpecialtyField('Clinical references', '${record.clinicalReferenceCount}'),
+          ]),
+        ])),
+        const SizedBox(height: 12),
+        ...specialtySection('Documentary workflow', [
+          const Text('Documentation only. No operative action, patient transfer, medication administration, billing clearance, or clinical release is available.'),
+          const SizedBox(height: 12),
+          FilledButton(
+            key: const ValueKey('surgery-c-open-actions'),
+            onPressed: () => context.push<void>('/surgery/cases/${widget.caseId}/actions'),
+            child: const Text('Documentation actions'),
+          ),
+          TextButton.icon(onPressed: () => unawaited(_load()), icon: const Icon(Icons.refresh), label: const Text('Refresh from server')),
+        ], icon: Icons.description_outlined),
+      ],
+    );
+  }
+
 }

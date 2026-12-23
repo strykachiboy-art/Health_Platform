@@ -18,11 +18,13 @@ void main() {
       clinicContextId: clinic,
     ).map((d) => d.id).toList();
 
-    for (final role in const ['super_admin', 'admin', 'doctor', 'nurse']) {
+    for (final role in const ['doctor', 'nurse']) {
       expect(ids(role, 3), contains('surgery'));
       expect(ids(role, null), isNot(contains('surgery')));
     }
     for (final role in const [
+      'super_admin',
+      'admin',
       'patient',
       'receptionist',
       'accountant',

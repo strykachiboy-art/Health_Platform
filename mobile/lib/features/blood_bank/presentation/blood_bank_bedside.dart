@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/widgets/specialty_workspace_layout.dart';
 
 import '../data/blood_bank_contract.dart';
 import '../data/blood_bank_source.dart';
@@ -185,13 +186,14 @@ class _BbBedsideState extends State<BbBedside> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final o = _order, t = _transfusion;
-    return Scaffold(
+    return specialtyTheme(Scaffold(
       appBar: AppBar(title: const Text('Bedside blood barcode verification')),
       body: !_current
           ? const Center(child: Text('Session unavailable.'))
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: specialtyFormPadding(context),
               children: [
+                ...specialtySection('Exact blood order', [
                 const Text(
                   'Online only. Follow approved clinical protocol. Camera capture and issuance do not record administration.',
                 ),
@@ -207,7 +209,9 @@ class _BbBedsideState extends State<BbBedside> with WidgetsBindingObserver {
                   onPressed: _busy || t != null ? null : _load,
                   child: const Text('Load live order'),
                 ),
+                ]),
                 if (o != null) ...[
+                  ...specialtySection('Physical issue', [
                   Text(
                     'Patient #${o['patient_id']} · admission #${o['admission_id']} · order #${o['id']}',
                   ),
@@ -218,7 +222,9 @@ class _BbBedsideState extends State<BbBedside> with WidgetsBindingObserver {
                     Text(
                       'Physical issue #${r['blood_unit_id']} · ${r['unit_identifier']} · ${r['product_blood_type']}',
                     ),
+                  ]),
                   if (t == null && bbCount(o['units_issued']) > 0) ...[
+                    ...specialtySection('Capture and server verification', [
                     OutlinedButton.icon(
                       onPressed: _busy || _s.writeBlocked
                           ? null
@@ -251,6 +257,8 @@ class _BbBedsideState extends State<BbBedside> with WidgetsBindingObserver {
                           : _verify,
                       child: const Text('Verify both barcodes with server'),
                     ),
+                    ]),
+                    ...specialtySection('Baseline and transfusion start', [
                     BbFields(
                       fields: observations,
                       values: _vitals,
@@ -262,6 +270,7 @@ class _BbBedsideState extends State<BbBedside> with WidgetsBindingObserver {
                           : _start,
                       child: const Text('Record verified transfusion start'),
                     ),
+                    ]),
                   ],
                 ],
                 if (t != null)
@@ -272,6 +281,6 @@ class _BbBedsideState extends State<BbBedside> with WidgetsBindingObserver {
                 if (_message != null) Text(_message!),
               ],
             ),
-    );
+    ));
   }
 }
