@@ -10,7 +10,7 @@ from app.core.exceptions import (
     DomainError,
     ValidationError,
 )
-from app.core.utils.decorators import get_current_clinic_id, role_required
+from app.core.utils.decorators import active_staff_required, get_current_clinic_id, role_required
 
 from app.modules.billing.schemas.billing_schema import (
     CreateInvoiceRequest,
@@ -686,6 +686,21 @@ def mark_overdue_invoices_route():
 
 # SELECT01 B3: Accountant billing authority; no payment initiation here.
 
+@billing_bp.get('/selection/patients')
+@role_required(Role.ACCOUNTANT)
+@active_staff_required
+@limiter.limit("60 per minute")
+def billing_patient_selection():
+    # A staged selector is not a patient-directory or invoice-write grant.
+    if current_app.config.get("BILLING_PATIENT_SELECTION_STAGED_ENABLED") is not True:
+        return jsonify(success=False, error="Billing patient selection unavailable"), 404
+    try:
+        from app.core.utils import administrative_selection as selection
+        return selection.billing_patients(_current_clinic_id())
+    except DomainError as exc:
+        return _domain_error_response(exc)
+
+
 @billing_bp.get('/selection/invoices')
 @role_required(Role.ACCOUNTANT)
 def b3_billing_invoices():
@@ -721,7 +736,6 @@ def void_unpaid_invoice_route(invoice_id):
         db.session.rollback();raise
 
 # ROLE-GAP01 B3 recorded adjustments; no gateway payout initiation.
-from app.core.utils.decorators import active_staff_required
 from app.modules.inventory.services import role_gap_business_common as _rg3c
 from app.modules.billing.services import role_gap_finance_service as _rg3f
 

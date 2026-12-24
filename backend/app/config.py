@@ -37,6 +37,11 @@ class Config:
         os.environ.get("CLINIC_EXTENDED_OPERATING_HOURS_ENABLED", "false").lower() == "true"
     )
 
+    # Dedicated billing-only identity selector; never enables the patient directory.
+    BILLING_PATIENT_SELECTION_STAGED_ENABLED = (
+        os.environ.get("BILLING_PATIENT_SELECTION_STAGED_ENABLED", "false").lower() == "true"
+    )
+
     # Staged longitudinal problem list; requires both migration histories and
     # explicit tenant-bound clinical sessions. Never enabled by deployment here.
     PATIENT_PROBLEM_LIST_ENABLED = (

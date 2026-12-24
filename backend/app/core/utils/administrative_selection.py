@@ -110,6 +110,40 @@ def transfers(cid,staff_id):
     return response(cid,stmt,T,(InventoryItem.name,InventoryItem.sku),lambda r:{**fields(r,'id','item_id','batch_id','source_clinic_id','destination_clinic_id','quantity','status','created_at'),'label':f'Transfer {r.id}'},options=opts,status_filter=(T.status,InventoryTransferStatus),order=(T.id.desc(),))
 
 
+def billing_patients(cid):
+    """Minimal active-patient candidates for invoice creation, including first invoices."""
+    from sqlalchemy import false
+    from sqlalchemy.orm import load_only
+
+    ensure_clinic_active(cid)
+    q, exact, page, limit = query()
+    if 'per_page' not in request.args:
+        limit = 25
+    if limit > 25 or (exact is not None and page != 1):
+        raise ValidationError('Invalid billing patient selection window')
+
+    # Do not load clinical, demographic or contact columns. Never browse a
+    # clinic-wide directory at an empty/short search term.
+    stmt = select(Patient).options(load_only(
+        Patient.id, Patient.clinic_id, Patient.first_name, Patient.last_name,
+        Patient.patient_number, Patient.is_active, raiseload=True,
+    )).where(Patient.clinic_id == cid, Patient.is_active.is_(True))
+    if exact is None and len(q) < 3:
+        stmt = stmt.where(false())
+
+    return response(
+        cid, stmt, Patient,
+        (Patient.patient_number, Patient.first_name, Patient.last_name,
+         Patient.first_name + ' ' + Patient.last_name),
+        lambda r: {
+            **fields(r, 'id', 'clinic_id', 'patient_number', 'is_active'),
+            'label': f'{r.first_name} {r.last_name} · {r.patient_number}',
+        },
+        options=(q, exact, page, limit),
+        order=(Patient.last_name.asc(), Patient.first_name.asc(), Patient.id.asc()),
+    )
+
+
 def invoice_scope(cid):
     return select(Invoice).join(Patient,Patient.id==Invoice.patient_id).where(Invoice.clinic_id==cid,Patient.clinic_id==cid)
 
