@@ -14,7 +14,7 @@ import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.
 import 'package:clinic_system_pro/features/billing/data/billing_outstanding_remote_data_source.dart';
 import 'package:clinic_system_pro/features/billing/presentation/billing_outstanding_screen.dart';
 
-AuthSessionState _ready({String role = 'ADMIN'}) => AuthSessionState.ready(
+AuthSessionState _ready({String role = 'ACCOUNTANT'}) => AuthSessionState.ready(
   AuthTokenResponse(
     accessToken: 'widget-token',
     refreshToken: 'widget-refresh',
@@ -66,7 +66,7 @@ Map<String, dynamic> _page(
 BillingOutstandingRemoteDataSource _source(
   MockClient client,
   SessionNavigationGuard guard, {
-  String role = 'ADMIN',
+  String role = 'ACCOUNTANT',
 }) => BillingOutstandingRemoteDataSource(
   apiClient: ApiClient(
     config: const BackendConfig(
@@ -104,7 +104,7 @@ void main() {
     expect(find.byKey(const ValueKey('p23i-s02-refresh')), findsOneWidget);
   });
 
-  testWidgets('non-admin sees no invoice and sends zero GETs', (tester) async {
+  testWidgets('non-accountant sees no invoice and sends zero GETs', (tester) async {
     var count = 0;
     final client = MockClient((_) async {
       count++;
@@ -113,7 +113,7 @@ void main() {
     addTearDown(client.close);
     final guard = SessionNavigationGuard()..markSessionAvailable();
     addTearDown(guard.dispose);
-    await tester.pumpWidget(_host(_source(client, guard, role: 'doctor')));
+    await tester.pumpWidget(_host(_source(client, guard, role: 'admin')));
     await tester.pumpAndSettle();
     expect(count, 0);
     expect(find.byKey(const ValueKey('p23i-s02-error')), findsOneWidget);

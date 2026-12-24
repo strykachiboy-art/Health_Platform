@@ -20,7 +20,7 @@ AuthSessionState _admin() => AuthSessionState.ready(
     accessToken: 'ui-payment-token',
     refreshToken: 'ui-payment-refresh',
     userId: 42,
-    role: 'ADMIN',
+    role: 'ACCOUNTANT',
     clinicContextId: 3,
   ),
 );
@@ -112,8 +112,13 @@ BillingPaymentRemoteDataSource _source(
 );
 
 Future<void> _scroll(WidgetTester tester, String key) async {
+  final finder = find.byKey(ValueKey(key));
+  if (finder.evaluate().isEmpty) {
+    tester.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(0);
+    await tester.pump();
+  }
   await tester.scrollUntilVisible(
-    find.byKey(ValueKey(key)),
+    finder,
     200,
     scrollable: find.byType(Scrollable).first,
   );
@@ -179,6 +184,7 @@ void main() {
       find.textContaining('PENDING provider confirmation'),
       findsOneWidget,
     );
+    await _scroll(tester, 'p23i-s04-submit');
     expect(
       tester
           .widget<FilledButton>(find.byKey(const ValueKey('p23i-s04-submit')))

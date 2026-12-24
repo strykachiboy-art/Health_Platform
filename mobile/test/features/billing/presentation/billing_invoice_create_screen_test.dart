@@ -20,7 +20,7 @@ AuthSessionState _ready() => AuthSessionState.ready(
     accessToken: 'ui-token',
     refreshToken: 'ui-refresh',
     userId: 42,
-    role: 'ADMIN',
+    role: 'ACCOUNTANT',
     clinicContextId: 3,
   ),
 );
@@ -74,31 +74,53 @@ Map<String, dynamic> _confirmed() => <String, dynamic>{
 
 Future<void> _scrollTo(WidgetTester tester, String key) async {
   final finder = find.byKey(ValueKey(key));
+  if (finder.evaluate().isEmpty) {
+    tester.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(0);
+    await tester.pump();
+  }
   await tester.scrollUntilVisible(
     finder,
     200,
     scrollable: find.byType(Scrollable).first,
   );
-  await tester.pump();
+  await tester.pumpAndSettle();
+  // The nested premium panel can build a child before its centre is visible.
+  // Centre the actual target, then let any pending scroll/layout finish.
+  await Scrollable.ensureVisible(
+    tester.element(finder),
+    alignment: 0.5,
+  );
+  await tester.pumpAndSettle();
 }
 
 Future<void> _fill(WidgetTester tester, {String unitPrice = '1000.00'}) async {
+  await _scrollTo(tester, 'p23i-s03-currency');
   await tester.enterText(
     find.byKey(const ValueKey('p23i-s03-currency')),
     'NGN',
   );
+  await _scrollTo(tester, 'p23i-s03-description');
   await tester.enterText(
     find.byKey(const ValueKey('p23i-s03-description')),
     'Consultation',
   );
+  await _scrollTo(tester, 'p23i-s03-quantity');
   await tester.enterText(find.byKey(const ValueKey('p23i-s03-quantity')), '2');
+  await _scrollTo(tester, 'p23i-s03-price');
   await tester.enterText(
     find.byKey(const ValueKey('p23i-s03-price')),
     unitPrice,
   );
+  // Dismiss the edited field's focus before scrolling to the review control.
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pumpAndSettle();
   await _scrollTo(tester, 'p23i-s03-reviewed');
-  await tester.tap(find.byKey(const ValueKey('p23i-s03-reviewed')));
-  await tester.pump();
+  final review = find.byKey(const ValueKey('p23i-s03-reviewed'));
+  expect(review.hitTestable(), findsOneWidget);
+  await tester.tap(review);
+  await tester.pumpAndSettle();
+  // A missed tap must never silently pass the invalid-amount test.
+  expect(tester.widget<CheckboxListTile>(review).value, isTrue);
   await _scrollTo(tester, 'p23i-s03-create');
 }
 
@@ -143,6 +165,7 @@ void main() {
     expect(source.writeAttempted, isTrue);
     await _scrollTo(tester, 'p23i-s03-confirmed');
     expect(find.text('Invoice S03-44'), findsOneWidget);
+    await _scrollTo(tester, 'p23i-s03-create');
     final after = tester.widget<FilledButton>(
       find.byKey(const ValueKey('p23i-s03-create')),
     );

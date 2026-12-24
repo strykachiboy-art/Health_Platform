@@ -1,3 +1,4 @@
+import 'finance_workspace_layout.dart';
 import 'package:clinic_system_pro/core/currency/clinic_currency.dart';
 
 import 'dart:async';
@@ -9,7 +10,7 @@ import 'package:clinic_system_pro/features/billing/data/billing_payment_remote_d
 import 'package:clinic_system_pro/features/billing/data/models/billing_payment.dart';
 import 'package:clinic_system_pro/features/billing/data/models/outstanding_invoice.dart';
 
-/// P23I.S04 — standalone, unrouted admin payment workflow. A selected
+/// P23I.S04 — standalone, unrouted accountant payment workflow. A selected
 /// outstanding invoice is revalidated against its original page before POST.
 class BillingPaymentScreen extends StatefulWidget {
   const BillingPaymentScreen({
@@ -215,7 +216,7 @@ class _BillingPaymentScreenState extends State<BillingPaymentScreen> {
       );
     } on BillingPaymentScopeUnavailable {
       if (!mounted || !_current) return;
-      setState(() => _message = 'Admin session unavailable. Reopen workflow.');
+      setState(() => _message = 'Accountant session unavailable. Reopen workflow.');
     } on Object {
       if (!mounted || !_current) return;
       setState(
@@ -232,11 +233,16 @@ class _BillingPaymentScreenState extends State<BillingPaymentScreen> {
     final allowed =
         knownCurrency && _current && !_attempted && !_busy && !widget.source.writeAttempted;
     final gatewayFlow = _flow == BillingPaymentFlow.gatewayInitialize;
-    return Scaffold(
+    if (financeWorkspaceStaged && !_current) {
+      return financeTheme(Scaffold(appBar: AppBar(title: const Text('Controlled payment')),
+        body: Center(child: Text(_message ?? 'Payment access unavailable. Reopen workflow.'))));
+    }
+    return financeTheme(Scaffold(
       appBar: AppBar(title: const Text('Controlled payment')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: financePadding(context),
         children: <Widget>[
+          ...financeSection('Verified invoice', <Widget>[
           Text(
             'Invoice ${widget.invoice.invoiceNumber} • patient #${widget.invoice.patientId}',
           ),
@@ -253,6 +259,8 @@ class _BillingPaymentScreenState extends State<BillingPaymentScreen> {
             const Text('Unknown or unsupported invoice currency. Payment blocked; reconcile with the clinic.'),
           if (gatewayFlow && !gatewayCurrencyAllowed(_gateway, widget.invoice.currency))
             const Text('This provider does not support the invoice currency in the current contract. Use an authorized manual payment method.'),
+          ], subtitle: 'Ledger context and currency', icon: Icons.receipt_long_outlined),
+          ...financeSection('Payment method', <Widget>[
           ChoiceChip(
             key: const ValueKey('p23i-s04-mode-gateway'),
             label: const Text('Initialize provider payment'),
@@ -321,6 +329,9 @@ class _BillingPaymentScreenState extends State<BillingPaymentScreen> {
                   )
                   .toList(growable: false),
             ),
+          ], subtitle: 'Separate direct recording from provider initialization', icon: Icons.payments_outlined),
+          ...financeSection('Amount and reference', <Widget>[
+          ...financeFields(<Widget>[
           TextField(
             key: const ValueKey('p23i-s04-amount'),
             controller: _amount,
@@ -338,6 +349,9 @@ class _BillingPaymentScreenState extends State<BillingPaymentScreen> {
               labelText: 'Payment reference (optional)',
             ),
           ),
+          ]),
+          ], subtitle: 'Exact value in the invoice currency', icon: Icons.account_balance_wallet_outlined),
+          ...financeSection('Verify and submit', <Widget>[
           CheckboxListTile(
             key: const ValueKey('p23i-s04-reviewed'),
             value: _reviewed,
@@ -355,6 +369,7 @@ class _BillingPaymentScreenState extends State<BillingPaymentScreen> {
                 ? () => unawaited(_submit()) : null,
             child: Text(gatewayFlow ? 'Initialize once' : 'Record once'),
           ),
+          ], subtitle: 'One attempt; provider pending is never a paid status', icon: Icons.fact_check_outlined),
           if (_busy) const LinearProgressIndicator(),
           if (_message != null)
             Text(_message!, key: const ValueKey('p23i-s04-message')),
@@ -371,6 +386,6 @@ class _BillingPaymentScreenState extends State<BillingPaymentScreen> {
           ],
         ],
       ),
-    );
+    ));
   }
 }

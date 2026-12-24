@@ -1,3 +1,7 @@
+import 'package:clinic_system_pro/features/billing/presentation/finance_workspace_layout.dart';
+import 'package:clinic_system_pro/features/billing/presentation/role_gap_finance_workspace.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_finance_policy.dart';
+import 'package:clinic_system_pro/features/chat/data/clinic_chat_read_remote_data_source.dart';
 import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 // P23I.S09: guarded navigation entry only. Backend owns all write authority.
 // Mutation pages have no public GoRouter paths; entry requires this workspace.
@@ -91,7 +95,7 @@ class _P23IWorkspaceScreenState extends State<P23IWorkspaceScreen> {
   bool get _authorized =>
       _active &&
       (widget.mode == P23IWorkspaceMode.billing
-          ? _role == 'admin'
+          ? _role == 'accountant'
           : _ambulanceViewRoles.contains(_role));
 
   @override
@@ -201,7 +205,10 @@ class _P23IWorkspaceScreenState extends State<P23IWorkspaceScreen> {
       await _load();
     }
     if (!mounted || !_authorized) {
-      setState(() => _message = 'Ambulance workspace authorization required. Verify clinic session.');
+      if (!mounted) return;
+      setState(() => _message = widget.mode == P23IWorkspaceMode.billing
+          ? 'Billing workspace authorization required. Verify clinic session.'
+          : 'Ambulance workspace authorization required. Verify clinic session.');
       return;
     }
     unawaited(
@@ -212,16 +219,16 @@ class _P23IWorkspaceScreenState extends State<P23IWorkspaceScreen> {
   }
 
   Future<void> _createInvoice() async {
-    if (!_authorized || _role != 'admin' || _busy) {
+    if (!_authorized || _role != 'accountant' || _busy) {
       return;
     }
     final revision = widget.guard.revision;
     final start = await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
       title: const Text('Choose patient for invoice'),
-      content: const Text('Select the patient from the verified clinic directory.'),
+      content: const Text('Select a patient through an existing verified billing record. First-invoice patient selection is not supported by this backend contract.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Search patients')),
+        FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Search billing records')),
       ],
     ));
     if (!mounted || start != true || !_authorized || _busy || widget.guard.revision != revision) {
@@ -229,15 +236,16 @@ class _P23IWorkspaceScreenState extends State<P23IWorkspaceScreen> {
     }
     final source = widget.billingReader;
     final selected = await SpecializedPicker(api: source.apiClient, load: source.loadSession, guard: source.sessionNavigationGuard).choose(
-      context, title: 'Select patient for invoice', path: 'api/v1/patients', roles: const {'admin'}, patients: true);
-    if (!mounted || selected == null || !_authorized || _busy || widget.guard.revision != revision || !identical(source, widget.billingReader)) {
+      context, title: 'Find existing billing record by patient or invoice reference',
+      path: 'api/v1/billing/selection/invoices', roles: const {'accountant'}, relatedIdField: 'patient_id');
+    if (!mounted || selected == null || selected.relatedId == null || !_authorized || _busy || widget.guard.revision != revision || !identical(source, widget.billingReader)) {
       return;
     }
-    await _open(BillingInvoiceCreateScreen(source: widget.invoiceCreationSource(selected.id), patientId: selected.id));
+    await _open(BillingInvoiceCreateScreen(source: widget.invoiceCreationSource(selected.relatedId!), patientId: selected.relatedId!));
   }
 
   Future<void> _choosePayment() async {
-    if (!_authorized || _role != 'admin' || _busy) {
+    if (!_authorized || _role != 'accountant' || _busy) {
       return;
     }
     final revision = widget.guard.revision;
@@ -354,6 +362,20 @@ class _P23IWorkspaceScreenState extends State<P23IWorkspaceScreen> {
       );
     }
     final billing = widget.mode == P23IWorkspaceMode.billing;
+    if (billing && financeWorkspaceStaged) {
+      return BillingOutstandingScreen(
+        key: const ValueKey('p23i-workspace-billing'),
+        dataSource: widget.billingReader,
+        paymentSource: widget.paymentSource,
+        onCreate: () => unawaited(_createInvoice()),
+        onReconcile: roleGapFinanceStaged ? () {
+          final source = widget.billingReader;
+          unawaited(_open(RoleGapFinanceWorkspace(read: ClinicChatReadRemoteDataSource(
+            apiClient: source.apiClient, loadSession: source.loadSession,
+            sessionNavigationGuard: source.sessionNavigationGuard))));
+        } : null,
+      );
+    }
     return Scaffold(
       key: ValueKey('p23i-workspace-${widget.mode.name}'),
       appBar: AppBar(title: Text(title)),

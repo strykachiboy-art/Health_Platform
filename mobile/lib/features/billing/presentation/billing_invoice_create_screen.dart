@@ -1,3 +1,4 @@
+import 'finance_workspace_layout.dart';
 import 'package:clinic_system_pro/core/currency/currency_search.dart';
 
 import 'dart:async';
@@ -222,7 +223,7 @@ class _BillingInvoiceCreateScreenState
     } on BillingInvoiceCreateScopeUnavailable {
       if (!mounted || !_current) return;
       setState(
-        () => _message = 'Admin session unavailable. No additional invoice attempt is allowed.',
+        () => _message = 'Accountant session unavailable. No additional invoice attempt is allowed.',
       );
     } on Object {
       if (!mounted || !_current) return;
@@ -238,15 +239,18 @@ class _BillingInvoiceCreateScreenState
   Widget build(BuildContext context) {
     final allowed =
         _current && !_busy && !_attempted && !widget.source.writeAttempted;
-    return Scaffold(
+    return financeTheme(Scaffold(
       appBar: AppBar(title: const Text('Create invoice')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: financePadding(context),
         children: <Widget>[
+          ...financeSection('Patient and invoice context', <Widget>[
           Text('Patient #${widget.patientId} — accountant-only invoice creation.'),
           const Text(
             'Server-generated invoice number, totals and status. No payment is recorded.',
           ),
+          ], subtitle: 'Verify the selected patient before entering billable details', icon: Icons.person_outline),
+          ...financeSection('Invoice currency', <Widget>[
           TextButton.icon(
             onPressed: allowed ? () async {
               final source = widget.source;
@@ -276,6 +280,8 @@ class _BillingInvoiceCreateScreenState
               labelText: 'Currency (3-letter code)',
             ),
           ),
+          ], subtitle: 'Use a clinic-supported currency code', icon: Icons.currency_exchange),
+          ...financeSection('Billable item', <Widget>[
           TextField(
             key: const ValueKey('p23i-s03-description'),
             controller: _description,
@@ -284,6 +290,7 @@ class _BillingInvoiceCreateScreenState
               labelText: 'Billable item description',
             ),
           ),
+          ...financeFields(<Widget>[
           TextField(
             key: const ValueKey('p23i-s03-quantity'),
             controller: _quantity,
@@ -298,6 +305,9 @@ class _BillingInvoiceCreateScreenState
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(labelText: 'Exact unit price'),
           ),
+          ]),
+          ], subtitle: 'Exact quantity and unit price; the server determines totals', icon: Icons.receipt_long_outlined),
+          ...financeSection('Due date and insurance', <Widget>[
           TextField(
             key: const ValueKey('p23i-s03-date'),
             controller: _dueDate,
@@ -326,6 +336,8 @@ class _BillingInvoiceCreateScreenState
                 labelText: 'Insurance provider',
               ),
             ),
+          ], subtitle: 'Record only applicable details', icon: Icons.event_note_outlined),
+          ...financeSection('Review and create', <Widget>[
           CheckboxListTile(
             key: const ValueKey('p23i-s03-reviewed'),
             value: _reviewed,
@@ -339,6 +351,7 @@ class _BillingInvoiceCreateScreenState
             onPressed: allowed && _reviewed ? () => unawaited(_create()) : null,
             child: const Text('Create invoice once'),
           ),
+          ], subtitle: 'Explicit confirmation; no payment is recorded', icon: Icons.fact_check_outlined),
           if (_busy) const LinearProgressIndicator(),
           if (_message != null)
             Text(_message!, key: const ValueKey('p23i-s03-message')),
@@ -355,6 +368,6 @@ class _BillingInvoiceCreateScreenState
           ],
         ],
       ),
-    );
+    ));
   }
 }
