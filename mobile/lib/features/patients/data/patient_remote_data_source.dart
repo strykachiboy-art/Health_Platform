@@ -129,7 +129,10 @@ class PatientRemoteDataSource {
     if (!guard.canAccessProtectedRoutes || guard.revision != revision) {
       throw const PatientReadSessionMismatchException();
     }
-    if ((allowedRoles != null &&
+    // Billing discovery has its own minimal, accountant-only adapter.
+    // Never use clinical patient endpoints for a scoped accountant session.
+    if (before.role.trim().toLowerCase() == 'accountant' ||
+        (allowedRoles != null &&
             !PatientWorkspacePolicy(before.role).permits(allowedRoles)) ||
         (requiredClinicId != null &&
             before.clinicContextId != requiredClinicId)) {

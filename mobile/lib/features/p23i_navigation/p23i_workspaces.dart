@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/features/billing/data/billing_patient_selection.dart';
+import 'package:clinic_system_pro/features/billing/presentation/billing_patient_picker.dart';
 import 'package:clinic_system_pro/features/billing/presentation/finance_workspace_layout.dart';
 import 'package:clinic_system_pro/features/billing/presentation/role_gap_finance_workspace.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_finance_policy.dart';
@@ -114,7 +116,10 @@ class _P23IWorkspaceScreenState extends State<P23IWorkspaceScreen> {
     }
     if (oldWidget.mode != widget.mode ||
         !identical(oldWidget.guard, widget.guard) ||
-        !identical(oldWidget.loadSession, widget.loadSession)) {
+        !identical(oldWidget.loadSession, widget.loadSession) ||
+        (billingPatientSelectorStaged &&
+            !identical(oldWidget.billingReader, widget.billingReader))) {
+      _busy = false;
       unawaited(_load());
     }
   }
@@ -222,6 +227,10 @@ class _P23IWorkspaceScreenState extends State<P23IWorkspaceScreen> {
     if (!_authorized || _role != 'accountant' || _busy) {
       return;
     }
+    if (billingPatientSelectorStaged) {
+      await _createInvoiceForPatient();
+      return;
+    }
     final revision = widget.guard.revision;
     final start = await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
       title: const Text('Choose patient for invoice'),
@@ -242,6 +251,39 @@ class _P23IWorkspaceScreenState extends State<P23IWorkspaceScreen> {
       return;
     }
     await _open(BillingInvoiceCreateScreen(source: widget.invoiceCreationSource(selected.relatedId!), patientId: selected.relatedId!));
+  }
+
+  Future<void> _createInvoiceForPatient() async {
+    final revision = widget.guard.revision;
+    final generation = _generation;
+    final reader = widget.billingReader;
+    bool current() => mounted && _authorized &&
+        widget.guard.revision == revision && _generation == generation &&
+        identical(widget.billingReader, reader);
+    setState(() => _busy = true);
+    try {
+      final selector = await BillingPatientSelector.begin(reader);
+      if (!current() || !mounted) return;
+      final selected = await showBillingPatientPicker(context, selector);
+      if (!current() || selected == null) return;
+      final patient = selected.patient;
+      if (patient.clinicId != _clinicId) return;
+      final source = widget.invoiceCreationSource(patient.id);
+      if (!identical(source.reader, reader)) return;
+      setState(() => _busy = false);
+      await _open(BillingInvoiceCreateScreen(
+        source: source, patientId: patient.id, patientSelection: selected,
+      ));
+    } on Object {
+      if (mounted && current()) {
+        // No fallback to the clinical patient directory or guessed identity.
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Billing patient selection unavailable. No invoice started.'),
+        ));
+      }
+    } finally {
+      if (current()) setState(() => _busy = false);
+    }
   }
 
   Future<void> _choosePayment() async {

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import 'package:clinic_system_pro/features/billing/data/billing_invoice_create_remote_data_source.dart';
 import 'package:clinic_system_pro/features/billing/data/models/invoice_creation.dart';
+import 'package:clinic_system_pro/features/billing/data/billing_patient_selection.dart';
 
 /// Standalone P23I.S03 invoice-entry workflow; routing belongs to a later gate.
 /// Patient comes from the caller's patient context, not an arbitrary clinic ID.
@@ -16,10 +17,12 @@ class BillingInvoiceCreateScreen extends StatefulWidget {
     super.key,
     required this.source,
     required this.patientId,
+    this.patientSelection,
   }) : assert(patientId > 0);
 
   final BillingInvoiceCreateRemoteDataSource source;
   final int patientId;
+  final BillingPatientSelection? patientSelection;
 
   @override
   State<BillingInvoiceCreateScreen> createState() =>
@@ -38,6 +41,7 @@ class _BillingInvoiceCreateScreenState
   bool _reviewed = false;
   bool _attempted = false;
   bool _busy = false;
+  bool _selectionInvalidated = false;
   int _revision = 0;
   String? _message;
   CreatedInvoice? _confirmed;
@@ -69,7 +73,8 @@ class _BillingInvoiceCreateScreenState
   void didUpdateWidget(covariant BillingInvoiceCreateScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.source, widget.source) ||
-        oldWidget.patientId != widget.patientId) {
+        oldWidget.patientId != widget.patientId ||
+        !identical(oldWidget.patientSelection, widget.patientSelection)) {
       oldWidget.source.reader.sessionNavigationGuard.removeListener(
         _onSessionChanged,
       );
@@ -77,6 +82,7 @@ class _BillingInvoiceCreateScreenState
         _onSessionChanged,
       );
       _revision = widget.source.reader.sessionNavigationGuard.revision;
+      _selectionInvalidated = true;
       _attempted = true; // Never reuse a State object to re-enable a POST.
       _reviewed = false;
       _confirmed = null;
@@ -104,6 +110,7 @@ class _BillingInvoiceCreateScreenState
     setState(() {
       _confirmed = null;
       _reviewed = false;
+      _selectionInvalidated = true;
       _attempted = true;
       _message = 'Session changed. Invoice data cleared; reopen workflow.';
     });
@@ -156,6 +163,7 @@ class _BillingInvoiceCreateScreenState
     }
     final currentSource = widget.source;
     final currentPatient = widget.patientId;
+    final currentSelection = widget.patientSelection;
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
@@ -186,7 +194,8 @@ class _BillingInvoiceCreateScreenState
         _busy ||
         _attempted ||
         !identical(widget.source, currentSource) ||
-        widget.patientId != currentPatient) {
+        widget.patientId != currentPatient ||
+        !identical(widget.patientSelection, currentSelection)) {
       return;
     }
     try {
@@ -213,6 +222,7 @@ class _BillingInvoiceCreateScreenState
       final result = await widget.source.createOnce(
         draft: draft,
         idempotencyKey: const Uuid().v4(),
+        patientSelection: currentSelection,
       );
       if (!mounted || !_current) return;
       setState(() {
@@ -222,9 +232,14 @@ class _BillingInvoiceCreateScreenState
       });
     } on BillingInvoiceCreateScopeUnavailable {
       if (!mounted || !_current) return;
-      setState(
-        () => _message = 'Accountant session unavailable. No additional invoice attempt is allowed.',
-      );
+      setState(() {
+        if (billingPatientSelectorStaged) {
+          _selectionInvalidated = true;
+          _message = 'Patient selection or session no longer verified. No invoice sent; reopen workflow.';
+        } else {
+          _message = 'Accountant session unavailable. No additional invoice attempt is allowed.';
+        }
+      });
     } on Object {
       if (!mounted || !_current) return;
       setState(
@@ -237,15 +252,25 @@ class _BillingInvoiceCreateScreenState
 
   @override
   Widget build(BuildContext context) {
-    final allowed =
-        _current && !_busy && !_attempted && !widget.source.writeAttempted;
+    final selected = widget.patientSelection;
+    final validSelection = !billingPatientSelectorStaged ||
+        (selected != null && selected.patient.id == widget.patientId &&
+            !_selectionInvalidated);
+    final allowed = _current && validSelection && !_busy && !_attempted &&
+        !widget.source.writeAttempted;
     return financeTheme(Scaffold(
       appBar: AppBar(title: const Text('Create invoice')),
       body: ListView(
         padding: financePadding(context),
         children: <Widget>[
           ...financeSection('Patient and invoice context', <Widget>[
-          Text('Patient #${widget.patientId} — accountant-only invoice creation.'),
+          if (!billingPatientSelectorStaged)
+            Text('Patient #${widget.patientId} — accountant-only invoice creation.')
+          else if (selected != null && _current && validSelection) ...[
+            Text(selected.patient.label, key: const ValueKey('fin01-selected-patient')),
+            Text('Patient #${selected.patient.id} · Billing identity verified'),
+          ] else
+            const Text('Verified patient selection required. Reopen workflow.'),
           const Text(
             'Server-generated invoice number, totals and status. No payment is recorded.',
           ),

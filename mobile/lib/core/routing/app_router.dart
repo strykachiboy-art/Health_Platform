@@ -677,6 +677,12 @@ GoRouter createAppRouter({
           final actor = current.session;
           if (!guard.canAccessProtectedRoutes || guard.revision != revision || current.disposition != AuthSessionDisposition.ready || actor == null) return '/login';
           final role = actor.role.trim().toLowerCase();
+          // Accountants use the billing-only selector, never the clinical
+          // patient directory or its deep links. This mirrors backend RBAC.
+          if (role == 'accountant' &&
+              (path == '/patients' || path.startsWith('/patients/'))) {
+            return '/home';
+          }
           if (path == '/doctor-workspace' &&
               (!doctorWorkspaceStaged || role != 'doctor' || (actor.clinicContextId ?? 0) <= 0)) {
             return '/home';

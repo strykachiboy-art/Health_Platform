@@ -4,6 +4,7 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 import 'package:clinic_system_pro/features/billing/data/billing_outstanding_remote_data_source.dart';
 import 'package:clinic_system_pro/features/billing/data/models/invoice_creation.dart';
+import 'package:clinic_system_pro/features/billing/data/billing_patient_selection.dart';
 
 class BillingInvoiceCreateScopeUnavailable implements Exception {
   const BillingInvoiceCreateScopeUnavailable();
@@ -77,6 +78,7 @@ class BillingInvoiceCreateRemoteDataSource {
   Future<CreatedInvoice> createOnce({
     required InvoiceDraft draft,
     required String idempotencyKey,
+    BillingPatientSelection? patientSelection,
   }) async {
     if (_writeAttempted || _reserved) {
       throw const BillingInvoiceCreateAlreadyAttempted();
@@ -94,6 +96,16 @@ class BillingInvoiceCreateRemoteDataSource {
     AuthTokenResponse before;
     try {
       before = await _admin(revision);
+      if (billingPatientSelectorStaged) {
+        if (patientSelection == null) {
+          throw const BillingInvoiceCreateScopeUnavailable();
+        }
+        await patientSelection.verifyFor(
+          reader: reader, actor: before, patientId: draft.patientId,
+        );
+      } else if (patientSelection != null) {
+        throw const BillingInvoiceCreateScopeUnavailable();
+      }
       if (!_same(before, await _admin(revision)) || !_current(revision)) {
         throw const BillingInvoiceCreateScopeUnavailable();
       }
