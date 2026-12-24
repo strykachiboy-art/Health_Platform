@@ -4,6 +4,8 @@ import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_pic
 import 'package:clinic_system_pro/core/currency/currency_search.dart';
 
 import 'dart:async';
+import 'package:clinic_system_pro/features/inventory/presentation/inventory_workspace_layout.dart';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
@@ -17,7 +19,8 @@ import 'package:clinic_system_pro/features/administration/data/wd09cf_operations
 /// One online action at a time. Never automatically submits or replays writes.
 /// Every action requires an explicit human confirmation and Flask authority.
 class Wd09cfOperationsScreen extends StatefulWidget {
-  const Wd09cfOperationsScreen({super.key, required this.source});
+  const Wd09cfOperationsScreen({super.key, required this.source, this.inventoryOnly = false});
+  final bool inventoryOnly;
   final Wd09cfOperationsRemoteDataSource source;
 
   @override
@@ -34,6 +37,9 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
   int _generation = 0;
   String? _message;
   Wd09cfReceipt? _receipt;
+
+  bool _inScope(Wd09cfAction action) => !widget.inventoryOnly ||
+      action == Wd09cfAction.inventoryCreate || action == Wd09cfAction.inventoryUpdate;
 
   @override
   void initState() {
@@ -114,7 +120,7 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
       }
       final allowed = Wd09cfAction.values
           .where(
-            (action) => action.allowedFor(actor.role, actor.clinicContextId),
+            (action) => _inScope(action) && action.allowedFor(actor.role, actor.clinicContextId),
           )
           .toList(growable: false);
       if (allowed.isEmpty) {
@@ -192,6 +198,7 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
     final action = _action;
     final actor = _actor;
     if (action == null ||
+        !_inScope(action) ||
         actor == null ||
         !action.allowedFor(actor.role, actor.clinicContextId)) {
       return;
@@ -393,14 +400,14 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
     final options = actor == null
         ? const <Wd09cfAction>[]
         : Wd09cfAction.values
-              .where((op) => op.allowedFor(actor.role, actor.clinicContextId))
+              .where((op) => _inScope(op) && op.allowedFor(actor.role, actor.clinicContextId))
               .toList(growable: false);
-    return ListView(
+    final content = ListView(
       key: const ValueKey('wd09cf-operations-workspace'),
       padding: const EdgeInsets.all(20),
       children: [
         Text(
-          'Hospital operations',
+          widget.inventoryOnly ? 'General inventory · Item management' : 'Hospital operations',
           style: Theme.of(context).textTheme.headlineSmall,
         ),
         const SizedBox(height: 8),
@@ -479,5 +486,11 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
           ),
       ],
     );
+    if (widget.inventoryOnly && inventoryWorkspaceStaged) {
+      return Theme(data: applyPremiumWorkspaceTheme(Theme.of(context)),
+        child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760),
+          child: content)));
+    }
+    return content;
   }
 }

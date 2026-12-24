@@ -289,74 +289,114 @@ void main() {
     },
   );
 
-  test('WD09E report generation uses only backend-authorized clinic', () async {
+  test('WD09E legacy report mutation denied; authorized generation uses exact clinic', () async {
     final guard = SessionNavigationGuard()..markSessionAvailable();
     addTearDown(guard.dispose);
+    var calls = 0;
+    final forbidden = MockClient((_) async {
+      calls++;
+      throw StateError('Retired WD09 report action must not reach HTTP');
+    });
+    addTearDown(forbidden.close);
+    // The pinned REL01 policy retires the generic mutation for every role.
+    expect(Wd09cfAction.reportGenerate.roles, isEmpty);
+    for (final role in ['nurse', 'admin']) {
+      final source = _source(forbidden, guard, () async => _ready(role), Wd09cfOneShotGate());
+      await expectLater(
+        source.execute(
+          action: Wd09cfAction.reportGenerate,
+          fields: {'report_type': 'patients', 'report_format': 'csv'},
+        ),
+        throwsA(isA<Wd09cfUnavailable>()),
+      );
+    }
+    expect(calls, 0);
+
+    // The current reporting adapter must obtain server capabilities first.
+    // Inventory is a permitted report category for the clinic administrator.
+    final requests = <String>[];
     final client = MockClient((request) async {
+      requests.add('${request.method} ${request.url.path}');
+      if (request.url.path == '/api/v1/reports/capabilities') {
+        expect(request.method, 'GET');
+        return _response({
+          'clinic_id': 7,
+          'assignment_scoped_exports_available': false,
+          'items': [
+            {'report_type': 'inventory', 'formats': ['csv']},
+          ],
+        });
+      }
       expect(request.method, 'POST');
       expect(request.url.path, '/api/v1/reports');
       expect(jsonDecode(request.body), {
-        'report_type': 'patients',
+        'report_type': 'inventory',
         'report_format': 'csv',
+        'filters': {'active_only': true},
       });
-      return _response({'id': 23, 'clinic_id': 7});
-    });
-    addTearDown(client.close);
-    final source = _source(
-      client,
-      guard,
-      () async => _ready('nurse'),
-      Wd09cfOneShotGate(),
-    );
-    final receipt = await source.execute(
-      action: Wd09cfAction.reportGenerate,
-      fields: {'report_type': 'patients', 'report_format': 'csv'},
-    );
-    expect(receipt.clinicId, 7);
-  });
-
-  test('WD09F nurse can read report metadata within selected clinic', () async {
-    final guard = SessionNavigationGuard()..markSessionAvailable();
-    addTearDown(guard.dispose);
-    final client = MockClient((request) async {
-      expect(request.method, 'GET');
-      expect(request.url.path, '/api/v1/reports');
-      return http.Response(
-        jsonEncode({
-          'success': true,
-          'data': {
-            'page': 1,
-            'per_page': 20,
-            'total': 1,
-            'items': [
-              {
-                'id': 23,
-                'clinic_id': 7,
-                'report_type': 'patients',
-                'report_format': 'csv',
-                'created_at': '2026-11-22T08:00:00Z',
-              },
-            ],
-          },
-        }),
-        200,
-      );
+      return _response({
+        'id': 23, 'clinic_id': 7, 'report_type': 'inventory',
+        'report_format': 'csv', 'created_at': '2026-11-22T08:00:00Z',
+        'file_url': '/api/v1/reports/23/download',
+      });
     });
     addTearDown(client.close);
     final reportSource = Wd05ReportReadRemoteDataSource(
       apiClient: ApiClient(
-        config: const BackendConfig(
-          baseUrl: 'http://127.0.0.1:5000',
-          allowInsecureHttp: true,
-        ),
+        config: const BackendConfig(baseUrl: 'http://127.0.0.1:5000', allowInsecureHttp: true),
         client: client,
       ),
-      loadSession: () async => _ready('nurse'),
+      loadSession: () async => _ready('admin'),
       sessionNavigationGuard: guard,
     );
-    final result = await reportSource.listReports();
+    final receipt = await reportSource.generate(type: 'inventory', format: 'csv');
+    expect(receipt.clinicId, 7);
+    expect(receipt.id, 23);
+    expect(requests, ['GET /api/v1/reports/capabilities', 'POST /api/v1/reports']);
+  });
+
+  test('WD09F nurse reports denied; authorized clinic inventory metadata is scoped', () async {
+    final guard = SessionNavigationGuard()..markSessionAvailable();
+    addTearDown(guard.dispose);
+    var calls = 0;
+    var clinic = 7;
+    final client = MockClient((request) async {
+      calls++;
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/v1/reports');
+      expect(request.url.queryParameters['report_type'], 'inventory');
+      expect(request.url.queryParameters.containsKey('clinic_id'), isFalse);
+      return _response({
+        'page': 1, 'per_page': 20, 'total': 1,
+        'items': [
+          {'id': 23, 'clinic_id': clinic, 'report_type': 'inventory',
+           'report_format': 'csv', 'created_at': '2026-11-22T08:00:00Z'},
+        ],
+      });
+    });
+    addTearDown(client.close);
+    Wd05ReportReadRemoteDataSource reportSource(String role) =>
+        Wd05ReportReadRemoteDataSource(
+          apiClient: ApiClient(
+            config: const BackendConfig(baseUrl: 'http://127.0.0.1:5000', allowInsecureHttp: true),
+            client: client,
+          ),
+          loadSession: () async => _ready(role),
+          sessionNavigationGuard: guard,
+        );
+    await expectLater(
+      reportSource('nurse').listReports(reportType: 'inventory'),
+      throwsA(isA<Wd05ReportSessionUnavailable>()),
+    );
+    expect(calls, 0);
+    final admin = reportSource('admin');
+    final result = await admin.listReports(reportType: 'inventory');
     expect(result.items, hasLength(1));
     expect(result.items.single.clinicId, 7);
+    expect(calls, 1);
+    clinic = 8;
+    await expectLater(admin.listReports(reportType: 'inventory'), throwsFormatException);
+    expect(calls, 2);
   });
 
   test('WD09E unauthorized payroll mutation sends zero HTTP', () async {

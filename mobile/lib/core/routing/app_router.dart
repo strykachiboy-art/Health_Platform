@@ -47,6 +47,7 @@ import 'package:clinic_system_pro/features/administration/data/wd09b_access_cont
 import 'package:clinic_system_pro/features/administration/presentation/wd09b_access_control_mutation_screen.dart';
 import 'package:clinic_system_pro/features/administration/data/wd09cf_operations_remote_data_source.dart';
 import 'package:clinic_system_pro/features/administration/presentation/wd09cf_operations_screen.dart';
+import 'package:clinic_system_pro/features/inventory/presentation/inventory_workspace_layout.dart';
 import 'package:clinic_system_pro/features/home/presentation/authenticated_feature_frame.dart';
 
 import 'package:clinic_system_pro/features/backend_health/data/backend_health_remote_data_source.dart';
@@ -2154,6 +2155,7 @@ GoRouter createAppRouter({
                 );
               }
               return Wd09cfOperationsScreen(
+                inventoryOnly: inventoryWorkspaceStaged && state.uri.queryParameters['scope'] == 'inventory',
                 source: Wd09cfOperationsRemoteDataSource(
                   apiClient: dashboard.apiClient,
                   loadSession: dashboard.loadSession,

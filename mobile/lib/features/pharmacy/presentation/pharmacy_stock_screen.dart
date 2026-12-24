@@ -5,6 +5,8 @@ import 'package:clinic_system_pro/features/pharmacy/presentation/stock_intake_di
 import 'package:clinic_system_pro/features/pharmacy/presentation/pharmacy_dispense_screen.dart';
 import 'package:clinic_system_pro/features/pharmacy/data/pharmacy_dispense_remote_data_source.dart';
 import 'dart:async';
+import 'package:clinic_system_pro/features/inventory/presentation/inventory_workspace_layout.dart';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
@@ -16,7 +18,7 @@ class PharmacyStockScreen extends StatefulWidget {
   const PharmacyStockScreen({super.key, required this.dataSource})
       : _inventoryOnly = false;
 
-  const PharmacyStockScreen._inventory({super.key, required this.dataSource})
+  const PharmacyStockScreen.inventory({super.key, required this.dataSource})
       : _inventoryOnly = true;
 
   final bool _inventoryOnly;
@@ -119,7 +121,7 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
       source.sessionNavigationGuard.canAccessProtectedRoutes &&
       source.sessionNavigationGuard.revision == revision;
 
-  Future<void> _loadCatalog({bool more = false}) async {
+  Future<void> _loadCatalog({bool more = false, int? pageNumber}) async {
     if (_catalogLoading || _stockLoading) {
       return;
     }
@@ -151,7 +153,7 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
         });
         return;
       }
-      final page = await source.listDrugs(page: more ? old!.page + 1 : 1);
+      final page = await source.listDrugs(page: pageNumber ?? (more ? old!.page + 1 : 1));
       if (!_current(source, generation, revision)) {
         return;
       }
@@ -188,7 +190,7 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
     }
   }
 
-  Future<void> _loadStock(int drugId, {bool verifiedSelection = false}) async {
+  Future<void> _loadStock(int drugId, {bool verifiedSelection = false, int batchPage = 1}) async {
     if (_stockLoading || _catalogLoading || _catalog == null) {
       return;
     }
@@ -205,7 +207,7 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
       _error = null;
     });
     try {
-      final stock = await source.loadStock(drugId: drugId);
+      final stock = await source.loadStock(drugId: drugId, page: batchPage);
       if (!_current(source, generation, revision) || _selectedId != drugId) {
         return;
       }
@@ -328,18 +330,124 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
     }
   }
 
+  Widget _stagedStock(BuildContext context) {
+    final catalog = _catalog;
+    final stock = _stock;
+    final allowed = widget.dataSource.sessionNavigationGuard.canAccessProtectedRoutes;
+    final idle = allowed && !_busy && !_catalogLoading && !_stockLoading;
+    final theme = applyPremiumWorkspaceTheme(Theme.of(context));
+    return Theme(data: theme, child: Scaffold(
+      appBar: AppBar(title: const Text('Pharmacy stock & inventory'), actions: [
+        if (_writer) IconButton(tooltip: 'Register new drug',
+          onPressed: idle && !_uncertain && catalog != null ? _promptRegisterDrug : null,
+          icon: const Icon(Icons.add_box_outlined)),
+        IconButton(tooltip: 'Refresh catalog', onPressed: idle ? () => unawaited(_loadCatalog()) : null,
+          icon: const Icon(Icons.refresh)),
+      ]),
+      body: SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Wrap(spacing: 8, runSpacing: 6, children: [
+            OutlinedButton.icon(onPressed: idle && catalog != null ? _findDrug : null,
+              icon: const Icon(Icons.search), label: const Text('Find drug')),
+            OutlinedButton.icon(onPressed: idle && !_uncertain && catalog != null ? _manageRegistry : null,
+              icon: const Icon(Icons.edit_note), label: const Text('Manage drug catalogue')),
+            if (_writer && !widget._inventoryOnly)
+              OutlinedButton.icon(onPressed: idle ? _findPrescription : null,
+                icon: const Icon(Icons.receipt_long), label: const Text('Find pending patient prescription')),
+          ]),
+          if (_busy || _catalogLoading || _stockLoading) const LinearProgressIndicator(),
+          if (_message != null) Text(_message!),
+          if (_error != null) Text(_error!, key: const ValueKey('p23h-s03a-error'),
+              style: TextStyle(color: theme.colorScheme.error)),
+          if (_uncertain) const Text('Stock writes are locked. Verify server records before reopening.'),
+          const SizedBox(height: 10),
+          Expanded(child: InventorySplit(
+            hasDetail: _selectedId != null,
+            onBack: idle ? () => setState(() { _selectedId = null; _stock = null; }) : null,
+            toolbar: Padding(padding: const EdgeInsets.all(12), child: Row(children: [
+              Expanded(child: Text('Drug registry', style: theme.textTheme.titleMedium)),
+              if (catalog != null) Text('Page ${catalog.page} · ${catalog.total} records', style: theme.textTheme.bodySmall),
+            ])),
+            worklist: catalog == null || catalog.items.isEmpty
+              ? InventoryEmpty(_catalogLoading ? 'Loading catalog…' : 'No current drug records.')
+              : ListView.separated(itemCount: catalog.items.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, i) {
+                    final drug = catalog.items[i];
+                    return ListTile(key: ValueKey('p23h-s03a-drug-${drug.id}'),
+                      selected: _selectedId == drug.id, title: Text(drug.name),
+                      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('Drug #${drug.id} · ${inventoryLabel(drug.category)} · ${drug.strength ?? "Unavailable"}'),
+                        Text(drug.clinicId == null ? 'Global catalogue' : 'Clinic-local catalogue'),
+                        Wrap(spacing: 6, runSpacing: 4, children: [
+                          InventoryStatus(drug.isActive ? 'active' : 'inactive'),
+                          if (drug.isControlled) const InventoryStatus('controlled'),
+                        ]),
+                      ]), trailing: const Icon(Icons.chevron_right),
+                      onTap: idle ? () => unawaited(_loadStock(drug.id)) : null);
+                  }),
+            footer: catalog == null ? null : InventoryPager(page: catalog.page,
+              caption: '${catalog.items.length} on page · ${catalog.total} server records',
+              previous: idle && catalog.page > 1 ? () => unawaited(_loadCatalog(pageNumber: catalog.page-1)) : null,
+              next: idle && catalog.hasNext ? () => unawaited(_loadCatalog(pageNumber: catalog.page+1)) : null),
+            detail: stock == null
+              ? InventoryEmpty(_stockLoading ? 'Checking selected drug…' : 'Select a drug to review its verified stock and batches.')
+              : ListView(padding: const EdgeInsets.all(14), children: [
+                InventoryPanel(title: stock.drug.name, children: [
+                  Text('Verified stock: ${stock.drug.name}', key: const ValueKey('p23h-s03a-stock-title')),
+                  Wrap(spacing: 12, runSpacing: 12, children: [
+                    InventoryFact('Drug ID', '#${stock.drug.id}'),
+                    InventoryFact('Strength', stock.drug.strength ?? 'Unavailable'),
+                    InventoryFact('Category', inventoryLabel(stock.drug.category)),
+                    InventoryFact('Catalogue', stock.drug.clinicId == null ? 'Global' : 'Clinic-local'),
+                    InventoryFact('Controlled', stock.drug.isControlled ? 'Yes' : 'No'),
+                    InventoryFact('Status', stock.drug.isActive ? 'Active' : 'Inactive'),
+                  ]),
+                ]),
+                const SizedBox(height: 12),
+                InventoryPanel(title: 'Stock summary', children: [
+                  Text('On hand (server summary): ${stock.summary.quantityOnHand}', style: theme.textTheme.titleMedium),
+                  Text('Batch count (server summary): ${stock.summary.batchCount}'),
+                  if (_writer) ...[
+                    const SizedBox(height: 8),
+                    FilledButton.icon(onPressed: idle && !_uncertain ? _promptAddBatch : null,
+                      icon: const Icon(Icons.add_chart), label: const Text('Add batch')),
+                  ],
+                ]),
+                const SizedBox(height: 12),
+                InventoryPanel(title: 'Batches', children: [
+                  if (stock.batches.items.isEmpty) const Text('No batches returned.'),
+                  for (final batch in stock.batches.items) ...[
+                    ListTile(key: ValueKey('p23h-s03a-batch-${batch.id}'),
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('Batch ${batch.batchNumber}'),
+                      subtitle: Text('ID #${batch.id} · Qty: ${batch.quantityOnHand} · Reorder: ${batch.reorderLevel}\nExpires: ${batch.expiryDate}')),
+                    const Divider(height: 1),
+                  ],
+                  InventoryPager(page: stock.batches.page,
+                    caption: '${stock.batches.items.length} of ${stock.batches.total} server batches',
+                    previous: idle && stock.batches.page > 1 ? () => unawaited(_loadStock(stock.drug.id, verifiedSelection:true, batchPage:stock.batches.page-1)) : null,
+                    next: idle && stock.batches.hasNext ? () => unawaited(_loadStock(stock.drug.id, verifiedSelection:true, batchPage:stock.batches.page+1)) : null),
+                ]),
+              ]),
+          )),
+        ],
+      ))),
+    ));
+  }
   @override
   Widget build(BuildContext context) {
     final desk = _desk;
     if (pharmacyDeskStaged && desk != null) {
       return PharmacyDispensingDesk(
         source: desk,
-        inventoryBuilder: (_) => PharmacyStockScreen._inventory(
+        inventoryBuilder: (_) => PharmacyStockScreen.inventory(
           key: const ValueKey('ui04-stock'),
           dataSource: desk.inventory,
         ),
       );
     }
+    if (inventoryWorkspaceStaged) return _stagedStock(context);
     final catalog = _catalog;
     final stock = _stock;
     final allowed =

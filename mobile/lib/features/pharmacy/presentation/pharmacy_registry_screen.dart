@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:clinic_system_pro/features/inventory/presentation/inventory_workspace_layout.dart';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
@@ -191,6 +193,58 @@ class _PharmacyRegistryScreenState extends State<PharmacyRegistryScreen> {
   Widget build(BuildContext context) {
     final page = _page, actor = _actor;
     final enabled = !_busy && !_unconfirmed;
+    if (inventoryWorkspaceStaged) {
+      final theme = applyPremiumWorkspaceTheme(Theme.of(context));
+      return Theme(data: theme, child: Scaffold(
+        appBar: AppBar(title: const Text('Drug catalogue management'), actions: [
+          IconButton(tooltip: 'Refresh registry', onPressed: _busy ? null : () => _load(1), icon: const Icon(Icons.refresh)),
+        ]),
+        body: SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Active and inactive records · Global drugs are read-only.'),
+            const SizedBox(height: 8),
+            if (_busy) const LinearProgressIndicator(),
+            if (_message != null) Text(_message!),
+            Expanded(child: Material(
+              color: theme.colorScheme.surface,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8),
+                side: BorderSide(color: theme.colorScheme.outlineVariant)),
+              clipBehavior: Clip.antiAlias,
+              child: Column(children: [
+                Expanded(child: page == null || actor == null || page.items.isEmpty
+                  ? InventoryEmpty(_busy ? 'Loading current registry…' : 'No current registry records.')
+                  : ListView.separated(itemCount: page.items.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, i) {
+                        final drug = page.items[i];
+                        final local = drug.clinicId == actor.clinicContextId;
+                        return ListTile(
+                          title: Text(drug.name),
+                          subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text('Drug #${drug.id} · ${inventoryLabel(drug.category)} · ${drug.clinicId == null ? "Global" : "Clinic-local"}'),
+                            Wrap(spacing: 6, runSpacing: 4, children: [
+                              InventoryStatus(drug.isActive ? 'active' : 'inactive'),
+                              if (drug.isControlled) const InventoryStatus('controlled'),
+                            ]),
+                            if (local) TextButton(
+                              onPressed: enabled ? () => _manage(drug) : null,
+                              child: Text(actor.role.trim().toLowerCase() == 'admin'
+                                ? (drug.isActive ? 'Deactivate' : 'Activate') : 'Edit')),
+                          ]),
+                        );
+                      })),
+                if (page != null && actor != null) ...[
+                  const Divider(height: 1),
+                  InventoryPager(page: page.page, caption: '${page.total} server records',
+                    previous: !_busy && page.page > 1 ? () => _load(page.page-1) : null,
+                    next: !_busy && page.hasNext ? () => _load(page.page+1) : null),
+                ],
+              ]),
+            )),
+          ],
+        ))),
+      ));
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('Drug catalogue management')),
       body: ListView(
