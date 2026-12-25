@@ -218,7 +218,9 @@ void main() {
     final guard = SessionNavigationGuard()..markSessionAvailable();
     addTearDown(guard.dispose);
     final opened = <String>[];
-    var session = _ready('admin');
+    expect(_ids('admin'), isNot(contains('billing')));
+    expect(_ids('accountant'), contains('billing'));
+    var session = _ready('accountant');
     var sessionReads = 0;
     await tester.pumpWidget(
       MaterialApp(

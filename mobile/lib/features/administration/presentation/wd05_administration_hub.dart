@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/core/networking/role_gap_workforce_policy.dart';
+import 'package:clinic_system_pro/features/administration/presentation/hr_workspace_layout.dart';
 import 'dart:async';
 
 import 'package:clinic_system_pro/core/session/rel01_role_policy.dart';
@@ -339,11 +341,13 @@ class Wd05AdministrationHub extends StatefulWidget {
     required this.loadSession,
     required this.sessionNavigationGuard,
     required this.onOpen,
+    this.onOpenWorkforce,
   });
 
   final Future<AuthSessionState> Function() loadSession;
   final SessionNavigationGuard sessionNavigationGuard;
   final ValueChanged<String> onOpen;
+  final VoidCallback? onOpenWorkforce;
 
   @override
   State<Wd05AdministrationHub> createState() => _Wd05AdministrationHubState();
@@ -479,6 +483,31 @@ class _Wd05AdministrationHubState extends State<Wd05AdministrationHub> {
         )) {
       return;
     }
+    await _openVerified(current, revision, () => widget.onOpen(link.path));
+  }
+
+  bool _workforceAvailable(AuthTokenResponse actor) =>
+      hrWorkspaceStaged && roleGapWorkforceStaged &&
+      widget.onOpenWorkforce != null &&
+      actor.role.trim().toLowerCase() == 'admin' &&
+      (actor.clinicContextId ?? 0) > 0 &&
+      (actor.tenantId?.trim().isNotEmpty ?? false);
+
+  Future<void> _openWorkforce() async {
+    final current = _session;
+    final revision = _verifiedRevision;
+    if (_opening || _loading || current == null || revision == null ||
+        !_workforceAvailable(current) ||
+        !widget.sessionNavigationGuard.canAccessProtectedRoutes ||
+        widget.sessionNavigationGuard.revision != revision) {
+      return;
+    }
+    await _openVerified(current, revision, () {
+      if (_workforceAvailable(current)) widget.onOpenWorkforce?.call();
+    });
+  }
+
+  Future<void> _openVerified(AuthTokenResponse current, int revision, VoidCallback open) async {
     final generation = _generation;
     setState(() => _opening = true);
     try {
@@ -491,7 +520,7 @@ class _Wd05AdministrationHubState extends State<Wd05AdministrationHub> {
           !widget.sessionNavigationGuard.canAccessProtectedRoutes) {
         return;
       }
-      widget.onOpen(link.path);
+      open();
     } on Object {
       // A failed session restore is never permission to open an admin screen.
     } finally {
@@ -523,6 +552,48 @@ class _Wd05AdministrationHubState extends State<Wd05AdministrationHub> {
       role: session.role,
       clinicContextId: session.clinicContextId,
     );
+    if (hrWorkspaceStaged && session.role.trim().toLowerCase() == 'admin' &&
+        (session.clinicContextId ?? 0) > 0) {
+      const hrIds = {'staff', 'departments', 'clinic_workspace', 'operations'};
+      Widget linkTile(Wd05AdministrationLink link) => HrRecordTile(
+        key: ValueKey('wd05-admin-${link.id}'),
+        title: link.title,
+        subtitle: link.description,
+        icon: link.icon,
+        onTap: _opening ? null : () => unawaited(_open(link)),
+      );
+      return HrWorkspaceLayout(
+        key: const ValueKey('hr-administration-entry'),
+        title: 'Hospital administration',
+        subtitle: 'Selected clinic · server-authorized navigation',
+        primaryTitle: 'Human resources',
+        secondaryTitle: 'Other hospital administration',
+        primary: [
+          for (final link in links.where((link) => hrIds.contains(link.id)))
+            linkTile(link),
+          if (_workforceAvailable(session))
+            HrRecordTile(
+              key: const ValueKey('hr-open-workforce'),
+              title: 'Workforce & attendance',
+              subtitle: 'Shift schedule, attendance review and payroll evidence',
+              icon: Icons.calendar_today_outlined,
+              onTap: _opening ? null : () => unawaited(_openWorkforce()),
+            ),
+        ],
+        secondary: [
+          for (final link in links.where((link) => !hrIds.contains(link.id)))
+            linkTile(link),
+          ExpansionTile(
+            title: const Text('Windows workflows pending verification'),
+            children: [
+              for (final item in wd05PendingAdministrationCapabilities)
+                ListTile(leading: const Icon(Icons.lock_outline),
+                  title: Text(item), enabled: false),
+            ],
+          ),
+        ],
+      );
+    }
     return ListView(
       key: const ValueKey('wd05-admin-workspace'),
       padding: const EdgeInsets.all(20),

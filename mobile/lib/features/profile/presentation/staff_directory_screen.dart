@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
+import 'package:clinic_system_pro/features/administration/presentation/hr_workspace_layout.dart';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
+
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -355,19 +358,28 @@ class _StaffDirectoryScreenState extends State<StaffDirectoryScreen> {
       .map((p) => p.isEmpty ? p : '${p[0].toUpperCase()}${p.substring(1)}')
       .join(' ');
 
-  // Workspace-local visual treatment; do not override clinic-wide branding.
+  // Stage semantic colors only; preserve legacy tokens with the gate off.
   bool get _dark => Theme.of(context).brightness == Brightness.dark;
-  Color get _canvas =>
+  ColorScheme get _colors => premiumWorkspaceColorScheme(Theme.of(context).colorScheme);
+  Color get _canvas => hrWorkspaceStaged ? _colors.surfaceContainerLowest :
       _dark ? const Color(0xff101b25) : const Color(0xffeef3f7);
-  Color get _panel => _dark ? const Color(0xff192a38) : Colors.white;
-  Color get _outline =>
+  Color get _panel => hrWorkspaceStaged ? _colors.surfaceContainer :
+      _dark ? const Color(0xff192a38) : Colors.white;
+  Color get _outline => hrWorkspaceStaged ? _colors.outlineVariant :
       _dark ? const Color(0xff3b5363) : const Color(0xffc8d9e2);
-  Color get _ink => _dark ? const Color(0xffeff7fa) : const Color(0xff183548);
-  Color get _muted => _dark ? const Color(0xffb6cad5) : const Color(0xff486174);
-  Color get _accent =>
+  Color get _ink => hrWorkspaceStaged ? _colors.onSurface :
+      _dark ? const Color(0xffeff7fa) : const Color(0xff183548);
+  Color get _muted => hrWorkspaceStaged ? _colors.onSurfaceVariant :
+      _dark ? const Color(0xffb6cad5) : const Color(0xff486174);
+  Color get _accent => hrWorkspaceStaged ? _colors.primary :
       _dark ? const Color(0xff80ded2) : const Color(0xff086b70);
-  Color get _selection =>
+  Color get _selection => hrWorkspaceStaged ? _colors.primaryContainer :
       _dark ? const Color(0xff204c50) : const Color(0xffd8efed);
+  Color get _hero => hrWorkspaceStaged ? _panel : const Color(0xff14374d);
+  Color get _heroInk => hrWorkspaceStaged ? _ink : Colors.white;
+  Color get _heroMuted => hrWorkspaceStaged ? _muted : const Color(0xffd1eeef);
+  Gradient? get _heroGradient => hrWorkspaceStaged ? null :
+      const LinearGradient(colors: [Color(0xff14374d), Color(0xff12666b)]);
 
   Widget _statusPill(String status) {
     final active = status == 'active';
@@ -425,15 +437,15 @@ class _StaffDirectoryScreenState extends State<StaffDirectoryScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(14),
-              gradient: const LinearGradient(
-                colors: [Color(0xff14374d), Color(0xff12666b)],
-              ),
+              color: _hero,
+              gradient: _heroGradient,
+              border: hrWorkspaceStaged ? Border.all(color: _outline) : null,
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.groups_outlined,
-                  color: Color(0xffb4f2e9),
+                  color: hrWorkspaceStaged ? _accent : const Color(0xffb4f2e9),
                   size: 30,
                 ),
                 const SizedBox(width: 12),
@@ -444,14 +456,14 @@ class _StaffDirectoryScreenState extends State<StaffDirectoryScreen> {
                       Text(
                         'Clinic colleagues',
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          color: Colors.white,
+                          color: _heroInk,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const Text(
+                      Text(
                         'Verified professional profiles · selected clinic only',
                         style: TextStyle(
-                          color: Color(0xffd1eeef),
+                          color: _heroMuted,
                           fontSize: 12,
                         ),
                       ),
@@ -569,9 +581,8 @@ class _StaffDirectoryScreenState extends State<StaffDirectoryScreen> {
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         leading: CircleAvatar(
-          backgroundColor: _dark
-              ? const Color(0xff2d535d)
-              : const Color(0xffd5e9ef),
+          backgroundColor: hrWorkspaceStaged ? _colors.surfaceContainerHighest :
+              _dark ? const Color(0xff2d535d) : const Color(0xffd5e9ef),
           foregroundColor: _ink,
           child: Text(
             e.initials,
@@ -680,8 +691,8 @@ class _StaffDirectoryScreenState extends State<StaffDirectoryScreen> {
     final photo = _avatar;
     final canAct = _ready && !_detailLoading && !_saving && !_uncertain;
     final primaryAction = FilledButton.styleFrom(
-      backgroundColor: const Color(0xff086b70),
-      foregroundColor: Colors.white,
+      backgroundColor: hrWorkspaceStaged ? _colors.primary : const Color(0xff086b70),
+      foregroundColor: hrWorkspaceStaged ? _colors.onPrimary : Colors.white,
     );
     final secondaryAction = OutlinedButton.styleFrom(
       foregroundColor: _accent,
@@ -701,15 +712,16 @@ class _StaffDirectoryScreenState extends State<StaffDirectoryScreen> {
             ),
           ),
         Card(
-          color: const Color(0xff14374d),
+          color: _hero,
           elevation: 0,
           clipBehavior: Clip.antiAlias,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
           ),
           child: DecoratedBox(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
+            decoration: BoxDecoration(
+              color: hrWorkspaceStaged ? _hero : null,
+              gradient: hrWorkspaceStaged ? null : const LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [Color(0xff14374d), Color(0xff12666b)],
@@ -735,14 +747,14 @@ class _StaffDirectoryScreenState extends State<StaffDirectoryScreen> {
                   else
                     CircleAvatar(
                       radius: 44,
-                      backgroundColor: const Color(0xffd5efef),
-                      foregroundColor: const Color(0xff14374d),
+                      backgroundColor: hrWorkspaceStaged ? _colors.primaryContainer : const Color(0xffd5efef),
+                      foregroundColor: hrWorkspaceStaged ? _colors.onPrimaryContainer : const Color(0xff14374d),
                       child: Text(
                         entry.initials,
                         style: Theme.of(context).textTheme.headlineMedium
                             ?.copyWith(
                               fontWeight: FontWeight.w700,
-                              color: const Color(0xff14374d),
+                              color: hrWorkspaceStaged ? _colors.onPrimaryContainer : const Color(0xff14374d),
                             ),
                       ),
                     ),
@@ -750,15 +762,15 @@ class _StaffDirectoryScreenState extends State<StaffDirectoryScreen> {
                   Text(
                     entry.name,
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      color: Colors.white,
+                      color: _heroInk,
                       fontWeight: FontWeight.w700,
                     ),
                     textAlign: TextAlign.center,
                   ),
                   Text(
                     '${_label(entry.role)} · Staff #${entry.id}',
-                    style: const TextStyle(
-                      color: Color(0xffd1eeef),
+                    style: TextStyle(
+                      color: _heroMuted,
                       fontWeight: FontWeight.w500,
                     ),
                     textAlign: TextAlign.center,
@@ -949,11 +961,11 @@ class _StaffDirectoryScreenState extends State<StaffDirectoryScreen> {
         body: Center(child: Text(_notice ?? 'Staff session unavailable.')),
       );
     }
-    return Scaffold(
+    final screen = Scaffold(
       backgroundColor: _canvas,
       appBar: AppBar(
-        backgroundColor: const Color(0xff14374d),
-        foregroundColor: Colors.white,
+        backgroundColor: _hero,
+        foregroundColor: _heroInk,
         title: const Text('Staff directory'),
       ),
       body: _session == null
@@ -995,5 +1007,8 @@ class _StaffDirectoryScreenState extends State<StaffDirectoryScreen> {
               ),
             ),
     );
+    return hrWorkspaceStaged
+        ? Theme(data: applyPremiumWorkspaceTheme(Theme.of(context)), child: screen)
+        : screen;
   }
 }

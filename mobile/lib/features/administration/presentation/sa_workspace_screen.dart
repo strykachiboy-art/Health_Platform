@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/features/administration/presentation/hr_workspace_layout.dart';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 import 'package:clinic_system_pro/features/administration/presentation/admin_record_picker.dart';
 import 'package:clinic_system_pro/features/administration/data/payroll_batch_draft.dart';
 import 'package:clinic_system_pro/features/administration/presentation/operational_picker.dart';
@@ -50,6 +52,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
   final _salaryLabels = <int, String>{};
   SaReview? _review;
   SaResult? _result;
+  Map<String, String>? _hrReadQuery;
   String? _error;
   bool _busy = true;
   int _generation = 0;
@@ -104,6 +107,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       _session = null;
       _review = null;
       _result = null;
+      _hrReadQuery = null;
       _error = null;
       _busy = false;
     });
@@ -138,6 +142,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       _busy = true;
       _session = null;
       _result = null;
+      _hrReadQuery = null;
       _review = null;
       _error = null;
     });
@@ -180,6 +185,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     setState(() {
       _operation = next;
       _result = null;
+      _hrReadQuery = null;
       _error = null;
     });
   }
@@ -227,6 +233,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       _busy = true;
       _error = null;
       _result = null;
+      _hrReadQuery = null;
       _review = null;
     });
     try {
@@ -235,7 +242,12 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
         if (_valid(g, s)) setState(() => _review = r);
       } else {
         final r = await widget.source.read(s, op, fields);
-        if (_valid(g, s)) setState(() => _result = r);
+        if (_valid(g, s)) {
+          setState(() {
+            _result = r;
+            _hrReadQuery = _hrEnabled && _hrOperation(op) ? fields : null;
+          });
+        }
       }
     } on FormatException catch (e) {
       if (_valid(g, s)) setState(() => _error = e.message);
@@ -261,6 +273,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       _busy = true;
       _review = null;
       _result = null;
+      _hrReadQuery = null;
       _error = null;
     });
     try {
@@ -282,7 +295,46 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     }
   }
 
-  Widget _record(Map<String, dynamic> data) => Card(
+  String _recordValue(Object? value) => value == null ? '—' :
+      value is Map || value is List ? _encoder.convert(value) : value.toString();
+
+  Widget _record(Map<String, dynamic> data) {
+    if (_hrEnabled && _hrOperation(_operation)) {
+      return Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final theme = Theme.of(context);
+              final width = constraints.maxWidth >= 480 ?
+                  (constraints.maxWidth - 16) / 2 : constraints.maxWidth;
+              return Wrap(
+                spacing: 16, runSpacing: 12,
+                children: [
+                  for (final e in data.entries)
+                    SizedBox(
+                      width: width,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(e.key.replaceAll('_', ' '),
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            )),
+                          const SizedBox(height: 3),
+                          Text(_recordValue(e.value)),
+                        ],
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+    }
+    return Card(
     child: Padding(
       padding: const EdgeInsets.all(12),
       child: Column(
@@ -302,7 +354,8 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
         ],
       ),
     ),
-  );
+    );
+  }
   void _clearDependent(String key) {
     if (key == 'patient_id' && adminPatientChildOperation(_operation)) {
       _fields['id']?.clear();
@@ -367,6 +420,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             _fields['lookup_page']!.text = '${selected.sourcePage}';
           }
           _result = null;
+      _hrReadQuery = null;
           _error = null;
         });
       });
@@ -405,6 +459,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
         _salaryLabels[selected.id] = selected.label;
         _error = null;
         _result = null;
+      _hrReadQuery = null;
       });
     } on FormatException {
       setState(() => _error = 'Choose a distinct active staff member; maximum 100.');
@@ -536,6 +591,8 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       onChanged: (_) {
         if (const {'item_id', 'staff_id', 'ward_id', 'patient_id'}.contains(f.key)) {
           setState(() => _clearDependent(f.key));
+        } else if (_hrEnabled && _hrOperation(_operation)) {
+          setState(() {});
         }
       },
       decoration: InputDecoration(
@@ -549,6 +606,59 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
           : TextInputType.text,
     );
   }
+
+  bool get _hrEnabled => hrWorkspaceStaged && widget.source.adminMode &&
+      !widget.source.doctorMode &&
+      _session?.actor.role.trim().toLowerCase() == 'admin';
+
+  bool _hrOperation(SaOperation op) => const {
+    SaOperation.staffMemberships, SaOperation.departmentMembers,
+    SaOperation.assignMembership, SaOperation.primaryMembership, SaOperation.endMembership,
+    SaOperation.excuses, SaOperation.excuseDetail, SaOperation.myExcuses,
+    SaOperation.excuseCreate, SaOperation.excuseApprove, SaOperation.excuseReject,
+    SaOperation.leaves, SaOperation.leaveDetail, SaOperation.leaveApprove,
+    SaOperation.leaveReject, SaOperation.payroll, SaOperation.payrollDetail,
+    SaOperation.payrollGenerate,
+  }.contains(op);
+
+  bool _canPage(SaResult result) {
+    final query = _hrReadQuery;
+    final current = _values();
+    return !_busy && _review == null && identical(_result, result) &&
+        widget.entryOperation == null && !_operation.writes &&
+        _session != null && widget.source.current(_session!) &&
+        query != null && query.length == current.length &&
+        query.entries.every((entry) => current[entry.key] == entry.value) &&
+        result.page != null && result.perPage != null && result.total != null;
+  }
+
+  void _pageHr(SaResult result, int page) {
+    if (!_canPage(result) || page < 1 || page > 1000000 || page == result.page) {
+      return;
+    }
+    final controller = _fields['page'];
+    if (controller == null) {
+      return;
+    }
+    controller.text = '$page';
+    unawaited(_request());
+  }
+
+  List<Widget> _hrDesks(List<SaOperation> available) => [
+    for (final desk in const [
+      ('Memberships', SaOperation.staffMemberships, SaOperation.staffMemberships, SaOperation.endMembership),
+      ('Excuses', SaOperation.excuses, SaOperation.excuses, SaOperation.excuseReject),
+      ('Leave', SaOperation.leaves, SaOperation.leaves, SaOperation.leaveReject),
+      ('Payroll', SaOperation.payroll, SaOperation.payroll, SaOperation.payrollGenerate),
+    ])
+      if (available.contains(desk.$2))
+        ChoiceChip(
+          label: Text(desk.$1),
+          selected: _operation.index >= desk.$3.index && _operation.index <= desk.$4.index,
+          onSelected: _busy || _review != null || widget.entryOperation != null ? null :
+              (selected) { if (selected) { _select(desk.$2); } },
+        ),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -581,26 +691,8 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
         .toList();
     final review = _review;
     final result = _result;
-    return Scaffold(
-      appBar: AppBar(title: Text(_workspaceTitle), actions: [
-        if (widget.entryOperation == null && widget.source.adminMode &&
-            !widget.source.doctorMode && s.actor.role.trim().toLowerCase() == 'admin' &&
-            (s.clinic ?? 0) > 0)
-          IconButton(
-            tooltip: 'Storage intelligence',
-            key: const ValueKey('clinic-storage-intelligence'),
-            icon: const Icon(Icons.storage),
-            onPressed: _busy || review != null ? null : () {
-              unawaited(Navigator.of(context).push<void>(MaterialPageRoute<void>(
-                builder: (_) => StorageDashboard(remote: StorageObservationRemote(widget.source, s)),
-              )));
-            },
-          ),
-      ]),
-      body: ListView(
-        key: const ValueKey('sa-workspace'),
-        padding: const EdgeInsets.all(20),
-        children: [
+    final hr = _hrEnabled && _hrOperation(_operation);
+    final intro = <Widget>[
           Text(
             s.clinic == null
                 ? 'Platform scope — no clinic selected'
@@ -660,6 +752,8 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
               child: const Text('Configure clinic settings & chat policies'),
             ),
           const SizedBox(height: 16),
+    ];
+    final form = <Widget>[
           DropdownButton<SaOperation>(
             key: const ValueKey('sa-operation'),
             isExpanded: true,
@@ -699,7 +793,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             ),
           if (_operation == SaOperation.adminStockMovements && s.clinic != null)
             OutlinedButton.icon(onPressed: _busy || review != null ? null : _findMovement, icon: const Icon(Icons.search), label: const Text('Browse item movement references')),
-          if (widget.entryOperation == null && !_busy && review == null &&
+          if (!hr && widget.entryOperation == null && !_busy && review == null &&
               available.any((op) => op == SaOperation.adminBatchCreate))
             Wrap(spacing: 8, children: [
               for (final op in const [SaOperation.adminSuppliers, SaOperation.adminSupplierCreate,
@@ -720,6 +814,8 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
               onPressed: _busy ? null : () => unawaited(_request()),
               child: Text(_operation.writes ? 'Review change' : 'Load'),
             ),
+    ];
+    final feedback = <Widget>[
           if (_busy) const LinearProgressIndicator(),
           if (review != null) ...[
             const Divider(),
@@ -789,9 +885,66 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
                   ),
               ],
             ],
+            if (hr && result.page != null && result.perPage != null && result.total != null)
+              HrPageControls(
+                page: result.page!,
+                previousKey: const ValueKey('hr-sa-previous'),
+                nextKey: const ValueKey('hr-sa-next'),
+                onPrevious: !_canPage(result) || result.page! <= 1
+                    ? null : () => _pageHr(result, result.page! - 1),
+                onNext: !_canPage(result) || result.page! >= 1000000 ||
+                    result.page! * result.perPage! >= result.total!
+                    ? null : () => _pageHr(result, result.page! + 1),
+              ),
           ],
-        ],
-      ),
+    ];
+    final screen = Scaffold(
+      appBar: AppBar(title: Text(_workspaceTitle), actions: [
+        if (widget.entryOperation == null && widget.source.adminMode &&
+            !widget.source.doctorMode && s.actor.role.trim().toLowerCase() == 'admin' &&
+            (s.clinic ?? 0) > 0)
+          IconButton(
+            tooltip: 'Storage intelligence',
+            key: const ValueKey('clinic-storage-intelligence'),
+            icon: const Icon(Icons.storage),
+            onPressed: _busy || review != null ? null : () {
+              unawaited(Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                builder: (_) => StorageDashboard(remote: StorageObservationRemote(widget.source, s)),
+              )));
+            },
+          ),
+      ]),
+      body: hr
+          ? HrWorkspaceLayout(
+              key: const ValueKey('hr-sa-workspace'),
+              title: 'Human resources',
+              subtitle: 'Selected clinic #${s.clinic} · ${_operation.group}',
+              primaryTitle: _operation.writes ? 'Prepare change' : 'Record filters',
+              secondaryTitle: review != null ? 'Review and confirm' : 'Server records',
+              worklistFirst: _operation.writes,
+              toolbar: _hrDesks(available),
+              primary: [
+                ...form,
+                if (widget.entryOperation == null)
+                  ExpansionTile(
+                    title: const Text('Other clinic administration'),
+                    children: intro,
+                  ),
+              ],
+              secondary: [
+                if (!_busy && review == null && result == null && _error == null)
+                  const HrEmpty('Choose an operation and load verified records or prepare a change.'),
+                ...feedback,
+              ],
+            )
+          : ListView(
+              key: const ValueKey('sa-workspace'),
+              padding: const EdgeInsets.all(20),
+              children: [...intro, ...form, ...feedback],
+            ),
     );
+    return hr
+        ? Theme(data: applyPremiumWorkspaceTheme(Theme.of(context)), child: screen)
+        : screen;
   }
 }

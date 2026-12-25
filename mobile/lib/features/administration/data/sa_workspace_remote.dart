@@ -15,10 +15,11 @@ class SaUnavailable implements Exception {
 }
 
 class SaResult {
-  const SaResult(this.rows, {this.total, this.page, this.note = ''});
+  const SaResult(this.rows, {this.total, this.page, this.perPage, this.note = ''});
   final List<Map<String, dynamic>> rows;
   final int? total;
   final int? page;
+  final int? perPage;
   final String note;
 }
 
@@ -698,6 +699,7 @@ class SaWorkspaceRemote {
       rows,
       total: total as int,
       page: page as int,
+      perPage: per as int,
       note: 'Showing ${rows.length} records; server total $total.',
     );
   }

@@ -1,3 +1,6 @@
+import 'package:clinic_system_pro/features/administration/presentation/hr_workspace_layout.dart';
+import 'package:clinic_system_pro/core/networking/role_gap_workforce_policy.dart';
+import 'package:clinic_system_pro/features/staff/presentation/role_gap_workforce_workspace.dart';
 import 'package:clinic_system_pro/features/patients/presentation/prescription_entry_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/features/doctor_workspace/presentation/doctor_workspace_screen.dart';
@@ -2034,10 +2037,28 @@ GoRouter createAppRouter({
                   body: Center(child: Text('Administration unavailable.')),
                 );
               }
+              final dashboard = dashboardDataSource;
               return Wd05AdministrationHub(
                 loadSession: loader,
                 sessionNavigationGuard: guard,
                 onOpen: (path) => context.push<void>(path),
+                onOpenWorkforce: hrWorkspaceStaged && roleGapWorkforceStaged &&
+                    dashboard != null && identical(dashboard.sessionNavigationGuard, guard)
+                    ? () {
+                        if (!context.mounted || !guard.canAccessProtectedRoutes) {
+                          return;
+                        }
+                        Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                          builder: (_) => RoleGapWorkforceWorkspace(
+                            read: ClinicChatReadRemoteDataSource(
+                              apiClient: dashboard.apiClient,
+                              loadSession: loader,
+                              sessionNavigationGuard: guard,
+                            ),
+                          ),
+                        ));
+                      }
+                    : null,
               );
             },
           ),

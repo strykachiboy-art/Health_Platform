@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/administration/presentation/hr_workspace_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/operational_picker.dart';
 import 'package:clinic_system_pro/features/administration/data/operational_selection.dart';
 import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
@@ -393,6 +394,13 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
     );
   }
 
+  bool _hrAction(Wd09cfAction action) => const {
+    Wd09cfAction.staffCreate, Wd09cfAction.staffUpdate, Wd09cfAction.staffStatus,
+    Wd09cfAction.departmentCreate, Wd09cfAction.departmentUpdate,
+    Wd09cfAction.departmentStatus, Wd09cfAction.payrollCreate,
+    Wd09cfAction.payrollMarkPaid, Wd09cfAction.leaveRequest,
+  }.contains(action);
+
   @override
   Widget build(BuildContext context) {
     final actor = _actor;
@@ -402,18 +410,10 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
         : Wd09cfAction.values
               .where((op) => _inScope(op) && op.allowedFor(actor.role, actor.clinicContextId))
               .toList(growable: false);
-    final content = ListView(
-      key: const ValueKey('wd09cf-operations-workspace'),
-      padding: const EdgeInsets.all(20),
-      children: [
-        Text(
-          widget.inventoryOnly ? 'General inventory · Item management' : 'Hospital operations',
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Live Flask operations only. The selected clinic and role are verified on every request. No automatic retry, queue, or hidden privileges.',
-        ),
+    final hr = hrWorkspaceStaged && !widget.inventoryOnly &&
+        actor != null && action != null &&
+        options.contains(action) && _hrAction(action);
+    final form = <Widget>[
         if (_busy)
           const LinearProgressIndicator(key: ValueKey('wd09cf-loading')),
         if (actor == null && !_busy)
@@ -429,7 +429,7 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
               for (final op in options)
                 DropdownMenuItem<Wd09cfAction>(
                   value: op,
-                  child: Text(op.title),
+                  child: Text(op.title, overflow: hr ? TextOverflow.ellipsis : null),
                 ),
             ],
             onChanged: _busy
@@ -460,6 +460,8 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
             label: const Text('Review and confirm once'),
           ),
         ],
+    ];
+    final feedback = <Widget>[
         if (_message != null) ...[
           const SizedBox(height: 12),
           Text(_message!, key: const ValueKey('wd09cf-result')),
@@ -484,6 +486,50 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
           const Text(
             'The server receipt was verified. Refresh the relevant directory to inspect the latest state.',
           ),
+    ];
+    if (hr) {
+      return HrWorkspaceLayout(
+        key: const ValueKey('hr-authorized-operations'),
+        title: 'Human resources · authorized operations',
+        subtitle: 'Review exact clinic records before submitting a change.',
+        primaryTitle: 'Prepare action',
+        secondaryTitle: 'Server outcome',
+        toolbar: [
+          for (final desk in const [
+            ('Staff', Wd09cfAction.staffCreate, Wd09cfAction.staffUpdate, Wd09cfAction.staffStatus),
+            ('Departments', Wd09cfAction.departmentCreate, Wd09cfAction.departmentUpdate, Wd09cfAction.departmentStatus),
+            ('Payroll', Wd09cfAction.payrollCreate, Wd09cfAction.payrollMarkPaid, Wd09cfAction.payrollMarkPaid),
+            ('Leave', Wd09cfAction.leaveRequest, Wd09cfAction.leaveRequest, Wd09cfAction.leaveRequest),
+          ])
+            if (options.contains(desk.$2))
+              ChoiceChip(
+                label: Text(desk.$1),
+                selected: action == desk.$2 || action == desk.$3 || action == desk.$4,
+                onSelected: _busy ? null : (selected) { if (selected) { _select(desk.$2); } },
+              ),
+        ],
+        primary: form,
+        secondary: [
+          if (feedback.isEmpty)
+            const HrEmpty('No confirmed server outcome. Review the action and confirm once.'),
+          ...feedback,
+          const Text('No automatic retry, queue, or hidden privileges. A payroll receipt is not a bank transfer.'),
+        ],
+      );
+    }
+    final content = ListView(
+      key: const ValueKey('wd09cf-operations-workspace'),
+      padding: const EdgeInsets.all(20),
+      children: [
+        Text(
+          widget.inventoryOnly ? 'General inventory · Item management' : 'Hospital operations',
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Live Flask operations only. The selected clinic and role are verified on every request. No automatic retry, queue, or hidden privileges.',
+        ),
+        ...form, ...feedback,
       ],
     );
     if (widget.inventoryOnly && inventoryWorkspaceStaged) {
