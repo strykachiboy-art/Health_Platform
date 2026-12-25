@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/administration/presentation/facilities_workspace_layout.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_workforce_policy.dart';
 import 'package:clinic_system_pro/features/administration/presentation/hr_workspace_layout.dart';
 import 'dart:async';
@@ -192,6 +193,15 @@ List<Wd05AdministrationLink> wd05AdministrationLinks({
           icon: Icons.palette_outlined,
         ),
       );
+    }
+    if (facilitiesWorkspaceStaged) {
+      links.add(const Wd05AdministrationLink(
+        id: 'facilities',
+        title: 'Hospital facilities & assets',
+        path: '/administration/clinic-workspace?scope=facilities',
+        description: 'Assets, maintenance, wards, theatres, suppliers and patient administration',
+        icon: Icons.domain_outlined,
+      ));
     }
     links.add(
       const Wd05AdministrationLink(

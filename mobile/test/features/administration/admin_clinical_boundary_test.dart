@@ -290,7 +290,8 @@ void main() {
         role: 'admin',
         clinicContextId: 7,
       ).map((e) => e.id).toSet();
-      expect(home, containsAll(['patients', 'appointments', 'administration']));
+      expect(home, containsAll(['patients', 'administration']));
+      expect(home, isNot(contains('appointments')));
       expect(home, isNot(contains('clinical_orders')));
       expect(home, isNot(contains('consultations')));
       expect(home, isNot(contains('radiology')));

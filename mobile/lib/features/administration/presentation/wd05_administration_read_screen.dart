@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/administration/presentation/facilities_workspace_layout.dart';
 import 'dart:async';
 import 'package:clinic_system_pro/features/administration/presentation/hr_workspace_layout.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
@@ -13,10 +14,12 @@ class Wd05AdministrationReadScreen extends StatefulWidget {
     super.key,
     required this.section,
     required this.source,
+    this.facilitiesMode = false,
   });
 
   final Wd05AdministrationSection section;
   final Wd05AdministrationReadRemoteDataSource source;
+  final bool facilitiesMode;
 
   @override
   State<Wd05AdministrationReadScreen> createState() =>
@@ -101,7 +104,8 @@ class _Wd05AdministrationReadScreenState
     final generation = ++_generation;
     setState(() { _selectedItem = null; _loading = true; _error = null; });
     try {
-      final result = await source.detail(widget.section, item.id);
+      final result = await source.detail(widget.section, item.id,
+        assetDetail: facilitiesWorkspaceStaged && widget.facilitiesMode);
       if (_current(generation, source, revision)) {
         setState(() => _selectedItem = result);
       }
@@ -179,6 +183,57 @@ class _Wd05AdministrationReadScreenState
     final page = _page;
     final active =
         widget.source.sessionNavigationGuard.canAccessProtectedRoutes;
+    if (facilitiesWorkspaceStaged && widget.facilitiesMode &&
+        widget.section == Wd05AdministrationSection.assets) {
+      final selected = _selectedItem;
+      return FacilitiesLayout(
+        key: const ValueKey('facilities-asset-register'),
+        title: 'Asset register',
+        subtitle: 'Current clinic · equipment, devices and vehicles',
+        primaryTitle: 'Assets & equipment',
+        secondaryTitle: 'Selected asset',
+        toolbar: [
+          OutlinedButton.icon(
+            key: const ValueKey('wd05-admin-read-refresh'),
+            onPressed: active && !_loading ? () => unawaited(_load()) : null,
+            icon: const Icon(Icons.refresh), label: const Text('Refresh'),
+          ),
+        ],
+        primary: [
+          if (_loading) const LinearProgressIndicator(),
+          if (_error != null) Text(_error!, key: const ValueKey('wd05-admin-read-error')),
+          if (page != null) ...[
+            Text('${page.items.length} records on this page · ${page.total} total'),
+            if (page.items.isEmpty) const FacilitiesEmpty('No assets returned.'),
+            for (final item in page.items)
+              FacilitiesRow(
+                key: ValueKey('wd05-admin-read-item-${item.id}'),
+                title: item.title, subtitle: item.assetCategory == null ? item.description : '${item.description} · ${item.assetCategory}',
+                reference: '#${item.id}', selected: selected?.id == item.id,
+                onTap: active && !_loading ? () => unawaited(_detail(item)) : null,
+              ),
+          ],
+        ],
+        footer: page == null ? null : HrPageControls(
+          page: page.page,
+          previousKey: const ValueKey('wd05-admin-read-previous'),
+          nextKey: const ValueKey('wd05-admin-read-next'),
+          onPrevious: active && !_loading && page.page > 1 ? () => unawaited(_load(page: page.page - 1)) : null,
+          onNext: active && !_loading && page.hasNext ? () => unawaited(_load(page: page.page + 1)) : null,
+        ),
+        secondary: [
+          if (selected == null) const FacilitiesEmpty('Select an asset to read its verified record.')
+          else ...[
+            Text(selected.title, style: Theme.of(context).textTheme.titleLarge),
+            Text('Asset #${selected.id}'),
+            Text(selected.description),
+            if (selected.assetCategory != null) Text('Category: ${selected.assetCategory}'),
+            if (selected.assetLocation != null) Text('Location: ${selected.assetLocation}'),
+            const Text('Use Asset actions to prepare a change with the verified asset selector.'),
+          ],
+        ],
+      );
+    }
     if (hrWorkspaceStaged &&
         (widget.section == Wd05AdministrationSection.staff ||
          widget.section == Wd05AdministrationSection.departments)) {

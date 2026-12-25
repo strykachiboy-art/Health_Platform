@@ -66,10 +66,12 @@ class Wd05AdministrationItem {
     required this.id,
     required this.title,
     required this.description,
+    this.assetCategory, this.assetLocation,
   });
   final int id;
   final String title;
   final String description;
+  final String? assetCategory, assetLocation;
 }
 
 class Wd05AdministrationReadPage {
@@ -155,6 +157,9 @@ class Wd05AdministrationReadRemoteDataSource {
     return value;
   }
 
+  static String? _optionalText(Object? value) =>
+      value is String && value.trim().isNotEmpty && value.length <= 300 ? value : null;
+
   static Map<String, dynamic> _object(Object? raw) {
     if (raw is! Map<String, dynamic>) {
       throw const FormatException('Invalid administration record.');
@@ -197,6 +202,8 @@ class Wd05AdministrationReadRemoteDataSource {
       id: id,
       title: title,
       description: description,
+      assetCategory: section == Wd05AdministrationSection.assets ? _optionalText(json['category']) : null,
+      assetLocation: section == Wd05AdministrationSection.assets ? _optionalText(json['location']) : null,
     );
   }
 
@@ -296,18 +303,25 @@ class Wd05AdministrationReadRemoteDataSource {
     );
   }
 
-  Future<Wd05AdministrationItem> detail(Wd05AdministrationSection section, int id) async {
+  Future<Wd05AdministrationItem> detail(Wd05AdministrationSection section, int id, {bool assetDetail = false}) async {
     _id(id);
-    if (section != Wd05AdministrationSection.staff && section != Wd05AdministrationSection.departments) {
+    if (section != Wd05AdministrationSection.staff && section != Wd05AdministrationSection.departments &&
+        !(assetDetail && section == Wd05AdministrationSection.assets)) {
       throw const Wd05AdministrationReadUnavailable();
     }
     final revision = sessionNavigationGuard.revision;
     final before = await _authorized(section, revision);
+    if (section == Wd05AdministrationSection.assets && before.role.trim().toLowerCase() != 'admin') {
+      throw const Wd05AdministrationReadUnavailable();
+    }
     final raw = await apiClient.getJson('${section.path}/$id', bearerToken: before.accessToken);
     if (!_same(before, await _authorized(section, revision)) || !_current(revision)) {
       throw const Wd05AdministrationReadUnavailable();
     }
-    final row = _parseItem(section, raw['data'], before.clinicContextId!);
+    if (section == Wd05AdministrationSection.assets && raw['success'] != true) {
+      throw const FormatException('Invalid asset detail envelope.');
+    }
+    final row = _parseItem(section, raw[section == Wd05AdministrationSection.assets ? 'asset' : 'data'], before.clinicContextId!);
     if (row.id != id) {
       throw const FormatException('Administration detail identity mismatch.');
     }

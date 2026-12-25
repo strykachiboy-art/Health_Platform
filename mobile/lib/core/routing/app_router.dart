@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/features/administration/presentation/facilities_workspace_screen.dart';
+import 'package:clinic_system_pro/features/administration/presentation/facilities_workspace_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/hr_workspace_layout.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_workforce_policy.dart';
 import 'package:clinic_system_pro/features/staff/presentation/role_gap_workforce_workspace.dart';
@@ -1945,8 +1947,7 @@ GoRouter createAppRouter({
                   body: Center(child: Text('Administration unavailable.')),
                 );
               }
-              return SaWorkspaceScreen(
-                source: SaWorkspaceRemote(
+              final source = SaWorkspaceRemote(
                   apiClient: dashboard.apiClient,
                   loadSession: dashboard.loadSession,
                   guard: guard,
@@ -1956,8 +1957,13 @@ GoRouter createAppRouter({
                     'CSP_ADMIN_STAGING_WRITES',
                     defaultValue: true,
                   ),
-                ),
-              );
+                );
+              if (state.uri.queryParameters['scope'] == 'facilities') {
+                return facilitiesWorkspaceStaged
+                    ? FacilitiesWorkspaceScreen(source: source)
+                    : const Scaffold(body: Center(child: Text('Facilities workspace unavailable.')));
+              }
+              return SaWorkspaceScreen(source: source);
             },
           ),
           GoRoute(

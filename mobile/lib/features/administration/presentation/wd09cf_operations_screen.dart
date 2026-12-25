@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/administration/presentation/facilities_workspace_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/hr_workspace_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/operational_picker.dart';
 import 'package:clinic_system_pro/features/administration/data/operational_selection.dart';
@@ -20,8 +21,10 @@ import 'package:clinic_system_pro/features/administration/data/wd09cf_operations
 /// One online action at a time. Never automatically submits or replays writes.
 /// Every action requires an explicit human confirmation and Flask authority.
 class Wd09cfOperationsScreen extends StatefulWidget {
-  const Wd09cfOperationsScreen({super.key, required this.source, this.inventoryOnly = false});
+  const Wd09cfOperationsScreen({super.key, required this.source, this.inventoryOnly = false, this.facilitiesAssetsOnly = false, this.onWritePending});
   final bool inventoryOnly;
+  final bool facilitiesAssetsOnly;
+  final ValueChanged<bool>? onWritePending;
   final Wd09cfOperationsRemoteDataSource source;
 
   @override
@@ -39,8 +42,13 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
   String? _message;
   Wd09cfReceipt? _receipt;
 
-  bool _inScope(Wd09cfAction action) => !widget.inventoryOnly ||
-      action == Wd09cfAction.inventoryCreate || action == Wd09cfAction.inventoryUpdate;
+  bool _inScope(Wd09cfAction action) {
+    if (widget.facilitiesAssetsOnly) {
+      return facilitiesWorkspaceStaged && facilitiesAssetActions.contains(action);
+    }
+    return !widget.inventoryOnly || action == Wd09cfAction.inventoryCreate ||
+        action == Wd09cfAction.inventoryUpdate;
+  }
 
   @override
   void initState() {
@@ -116,6 +124,9 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
     });
     try {
       final actor = await source.authorizedSession();
+      if (widget.facilitiesAssetsOnly && actor.role.trim().toLowerCase() != 'admin') {
+        throw const Wd09cfUnavailable();
+      }
       if (!_current(generation, revision, source)) {
         return;
       }
@@ -263,6 +274,7 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
     if (confirmed != true || !_current(generation, revision, source)) {
       return;
     }
+    widget.onWritePending?.call(true);
     setState(() {
       _busy = true;
       _receipt = null;
@@ -292,6 +304,8 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
         _receipt = null;
         _message = _errorMessage(error);
       });
+    } finally {
+      if (_current(generation, revision, source)) widget.onWritePending?.call(false);
     }
   }
 
@@ -487,6 +501,21 @@ class _Wd09cfOperationsScreenState extends State<Wd09cfOperationsScreen> {
             'The server receipt was verified. Refresh the relevant directory to inspect the latest state.',
           ),
     ];
+    if (widget.facilitiesAssetsOnly && facilitiesWorkspaceStaged) {
+      return FacilitiesLayout(
+        key: const ValueKey('facilities-asset-actions'),
+        title: 'Asset lifecycle',
+        subtitle: 'Registration, assignment, return, retirement and disposal',
+        primaryTitle: 'Prepare an authorized action',
+        secondaryTitle: 'Server outcome',
+        primary: form,
+        secondary: [
+          if (feedback.isEmpty) const FacilitiesEmpty('No confirmed server outcome.'),
+          ...feedback,
+          const Text('Verify the exact asset and confirm once. No automatic retry.'),
+        ],
+      );
+    }
     if (hr) {
       return HrWorkspaceLayout(
         key: const ValueKey('hr-authorized-operations'),
