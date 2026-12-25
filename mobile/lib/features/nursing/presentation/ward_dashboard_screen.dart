@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'nursing_care_workspace_layout.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 import 'package:go_router/go_router.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
@@ -419,6 +420,254 @@ class _WardDashboardScreenState extends State<WardDashboardScreen> {
           ? const Center(
               key: ValueKey('p23e-b-unavailable'),
               child: Text('Ward session unavailable.'),
+            )
+          : nursingCareWorkspaceUiStaged
+          ? NursingCarePage(
+              key: const ValueKey('ui17-ward-operations'),
+              title: 'Ward operations',
+              scope: const [],
+              children: [
+                NursingPanel(title: 'Ward workflows', children: [
+                const Text('Online ward and bed status'),
+                if (_canManage(SaOperation.adminWardCreate))
+                  OutlinedButton.icon(
+                    key: const ValueKey('win07-create-ward'),
+                    onPressed: () => unawaited(_manage(SaOperation.adminWardCreate, const {})),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Create ward'),
+                  ),
+                ListTile(
+                  key: const ValueKey('p23e-f-open'),
+                  leading: const Icon(Icons.groups_outlined),
+                  title: const Text('Nursing handoffs & care team'),
+                  subtitle: const Text(
+                    'Active admission · live responsibility & shift transfer',
+                  ),
+                  onTap: () => _openWorkflow(
+                    MaterialPageRoute<void>(
+                      builder: (_) => NursingHandoffsCareTeamScreen(
+                        dataSource: NursingHandoffCareTeamRemoteDataSource(
+                          apiClient: widget.dataSource.apiClient,
+                          loadSession: widget.dataSource.loadSession,
+                          sessionNavigationGuard:
+                              widget.dataSource.sessionNavigationGuard,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                ListTile(
+                  key: const ValueKey('p23e-e-open'),
+                  leading: const Icon(Icons.note_alt_outlined),
+                  title: const Text('Nursing notes'),
+                  subtitle: const Text(
+                    'Drafts, signing & auditable amendments · online only',
+                  ),
+                  onTap: () => _openWorkflow(
+                    MaterialPageRoute<void>(
+                      builder: (_) => NursingNotesScreen(
+                        dataSource: NursingNoteWorkflowRemoteDataSource(
+                          apiClient: widget.dataSource.apiClient,
+                          loadSession: widget.dataSource.loadSession,
+                          sessionNavigationGuard:
+                              widget.dataSource.sessionNavigationGuard,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                ListTile(
+                  key: const ValueKey('p23e-d-open'),
+                  leading: const Icon(Icons.assignment_turned_in_outlined),
+                  title: const Text('Nursing care plans & tasks'),
+                  subtitle: const Text(
+                    'Active admission · online nursing care',
+                  ),
+                  onTap: () => _openWorkflow(
+                    MaterialPageRoute<void>(
+                      builder: (_) => NursingCarePlansTasksScreen(
+                        problemSource: widget.problemSource,
+                        dataSource: NursingCarePlanTaskRemoteDataSource(
+                          apiClient: widget.dataSource.apiClient,
+                          loadSession: widget.dataSource.loadSession,
+                          sessionNavigationGuard:
+                              widget.dataSource.sessionNavigationGuard,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                ListTile(
+                  key: const ValueKey('p23e-c-open'),
+                  leading: const Icon(Icons.move_up_outlined),
+                  title: const Text('Admissions & transfers'),
+                  subtitle: const Text(
+                    'Online clinical actions · confirmation required',
+                  ),
+                  onTap: () => _openWorkflow(
+                    MaterialPageRoute<void>(
+                      builder: (_) => WardAdmissionsTransfersScreen(
+                        problemSource: widget.problemSource,
+                        dataSource: _clinicalSource,
+                      ),
+                    ),
+                  ),
+                ),
+
+                ]),
+                NursingAdaptiveColumns(
+                  leading: NursingPanel(title: 'Ward directory', children: [
+                if (_loadingWards)
+                  const LinearProgressIndicator(
+                    key: ValueKey('p23e-b-loading-wards'),
+                  ),
+                if (_wardError != null)
+                  Text(_wardError!, key: const ValueKey('p23e-b-ward-error')),
+                if (!_loadingWards && wards != null && wards.items.isEmpty)
+                  const Text('No wards returned for this clinic.'),
+                if (wards != null) ...[
+                  for (final ward in wards.items)
+                    ListTile(
+                      key: ValueKey('p23e-b-ward-${ward.id}'),
+                      title: Text(ward.name),
+                      subtitle: Text(
+                        'Ward ID: ${ward.id} · ${_kind(ward.kind)} · Capacity ${ward.capacity}',
+                      ),
+                      selected: _selected?.id == ward.id,
+                      onTap: () => _selectWard(ward),
+                    ),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text('Wards: page ${wards.page} · total ${wards.total}'),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            key: const ValueKey('p23e-b-wards-prev'),
+                            tooltip: 'Previous wards',
+                            onPressed: wards.hasPrevious
+                                ? () => _loadWards(page: wards.page - 1)
+                                : null,
+                            icon: const Icon(Icons.chevron_left),
+                          ),
+                          IconButton(
+                            key: const ValueKey('p23e-b-wards-next'),
+                            tooltip: 'Next wards',
+                            onPressed: wards.hasNext
+                                ? () => _loadWards(page: wards.page + 1)
+                                : null,
+                            icon: const Icon(Icons.chevron_right),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ],
+
+                  ]),
+                  detail: NursingPanel(title: 'Ward & bed details', children: [
+                    if (_selected == null)
+                      const Text('Select an exact ward to review its configured beds and occupancy.'),
+                    if (_selected != null) ...[
+                  Text(
+                    'Selected: ${_selected!.name}',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  if (_canManage(SaOperation.adminWardUpdate) && !_loadingDetail && occupancy != null)
+                    OutlinedButton(
+                      key: const ValueKey('win07-update-ward'),
+                      onPressed: () => unawaited(_manage(SaOperation.adminWardUpdate, {'id': '${_selected!.id}'})),
+                      child: const Text('Update selected ward'),
+                    ),
+                  if (_canManage(SaOperation.adminBedCreate) && !_loadingDetail && occupancy != null)
+                    OutlinedButton(
+                      key: const ValueKey('win07-add-bed'),
+                      onPressed: () => unawaited(_manage(SaOperation.adminBedCreate, {'ward_id': '${_selected!.id}'})),
+                      child: const Text('Add bed to selected ward'),
+                    ),
+                  if (_loadingDetail)
+                    const LinearProgressIndicator(
+                      key: ValueKey('p23e-b-loading-beds'),
+                    ),
+                  if (_detailError != null) ...[
+                    Text(
+                      _detailError!,
+                      key: const ValueKey('p23e-b-bed-error'),
+                    ),
+                    TextButton(
+                      key: const ValueKey('p23e-b-retry-beds'),
+                      onPressed: () => _selectWard(_selected!),
+                      child: const Text('Retry bed read'),
+                    ),
+                  ],
+                  if (occupancy != null) ...[
+                    Text('Beds configured: ${occupancy.totalBeds}'),
+                    Text('Available: ${occupancy.available}'),
+                    Text('Occupied: ${occupancy.occupied}'),
+                    Text('Reserved: ${occupancy.reserved}'),
+                    Text('Maintenance: ${occupancy.maintenance}'),
+                  ],
+                  if (beds != null) ...[
+                    if (beds.items.isEmpty) const Text('No beds on this page.'),
+                    for (final bed in beds.items)
+                      ListTile(
+                        key: ValueKey('p23e-b-bed-${bed.id}'),
+                        title: Text('Bed ${bed.number}'),
+                        subtitle: Text('Bed ID: ${bed.id} · ${_bedLabel(bed.status)}'),
+                        trailing: _canManage(SaOperation.adminBedMaintenance) &&
+                                (bed.status == WardBedStatus.available || bed.status == WardBedStatus.maintenance)
+                            ? IconButton(
+                                key: ValueKey('win07-bed-maintenance-${bed.id}'),
+                                tooltip: 'Manage bed maintenance',
+                                icon: const Icon(Icons.build_outlined),
+                                onPressed: () => unawaited(_manage(SaOperation.adminBedMaintenance, {
+                                  'id': '${bed.id}', 'ward_id': '${bed.wardId}',
+                                })),
+                              )
+                            : null,
+                      ),
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text('Beds: page ${beds.page} · total ${beds.total}'),
+                        Row(
+                          children: [
+                            IconButton(
+                              key: const ValueKey('p23e-b-beds-prev'),
+                              tooltip: 'Previous beds',
+                              onPressed: beds.hasPrevious
+                                  ? () => _selectWard(
+                                      _selected!,
+                                      bedPage: beds.page - 1,
+                                    )
+                                  : null,
+                              icon: const Icon(Icons.chevron_left),
+                            ),
+                            IconButton(
+                              key: const ValueKey('p23e-b-beds-next'),
+                              tooltip: 'Next beds',
+                              onPressed: beds.hasNext
+                                  ? () => _selectWard(
+                                      _selected!,
+                                      bedPage: beds.page + 1,
+                                    )
+                                  : null,
+                              icon: const Icon(Icons.chevron_right),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+
+                    ],
+                  ]),
+                ),
+
+              ],
             )
           : ListView(
               key: const ValueKey('p23e-b-ward-list'),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'nursing_care_workspace_layout.dart';
 
 import 'clinical_resource_picker.dart';
 import 'administrative_nursing_summary_card.dart';
@@ -105,6 +106,15 @@ class _NursingCarePlansTasksScreenState
       _generation++;
       _review = null;
       _taskPlan = null;
+      if (nursingCareWorkspaceUiStaged) {
+        _title.clear();
+        _problem.clear();
+        _goal.clear();
+        _description.clear();
+        _instructions.clear();
+        _cancelReason.clear();
+        _priority = NursingTaskPriority.routine;
+      }
       _message = 'Patient ID changed. Review live admission again.';
     });
   }
@@ -280,6 +290,290 @@ class _NursingCarePlansTasksScreenState
           ? const Center(
               key: ValueKey('p23e-d-unavailable'),
               child: Text('Nursing session unavailable.'),
+            )
+          : nursingCareWorkspaceUiStaged
+          ? NursingCarePage(
+              key: const ValueKey('ui17-care'),
+              title: 'Care plans & tasks',
+              scope: [
+                const Text('Online nursing care · no queued clinical writes'),
+                NursingScopeControls(controls: [
+                TextField(
+                  key: const ValueKey('p23e-d-patient'),
+                  controller: _patient,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Patient ID'),
+                  onChanged: _patientChanged,
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('win07-pick-patient'),
+                  onPressed: locked || _busy ? null : _pickPatient,
+                  icon: const Icon(Icons.search),
+                  label: const Text('Find patient'),
+                ),
+                FilledButton(
+                  key: const ValueKey('p23e-d-review'),
+                  onPressed: !_busy ? _inspect : null,
+                  child: const Text('Review active admission and nursing care'),
+                ),
+                ]),
+                if (_busy)
+                  const LinearProgressIndicator(
+                    key: ValueKey('p23e-d-loading'),
+                  ),
+                if (_message != null)
+                  Text(_message!, key: const ValueKey('p23e-d-message')),
+                if (locked)
+                  const Text(
+                    'Writes locked for this screen session. Reopen after reconciliation.',
+                    key: ValueKey('p23e-d-write-locked'),
+                  ),
+
+              ],
+              children: [
+                if (review != null) ...[
+                  NursingPanel(title: 'Verified admission', children: [
+                    Text('Patient ${review.admission.patientId} · Admission ${review.admission.id}'),
+                    if (!review.mayWrite && review.administrativeSummary == null)
+                      const Text('Read only: nursing mutations require nurse role.'),
+                  ]),
+                  if (review.administrativeSummary != null)
+                    AdministrativeNursingSummaryCard(summary: review.administrativeSummary!)
+                  else ...[
+                    if (widget.problemSource != null)
+                      ProblemContextCard(key: ValueKey('problem-nursing-${review.admission.id}'),
+                        source: widget.problemSource!, patientId: review.admission.patientId,
+                        resourceId: review.admission.id, medication: false),
+                    NursingRecordBrowser<NursingCarePlan>(
+                      key: ValueKey((review, 'plans')),
+                      title: 'Care plans',
+                      records: review.plans,
+                      identity: (plan) => plan.id,
+                      onSelect: () => setState(() {
+                        _taskPlan = null;
+                        _description.clear();
+                        _instructions.clear();
+                        _priority = NursingTaskPriority.routine;
+                      }),
+                      label: (plan) => 'Plan ${plan.id} ${plan.title} ${plan.status.name}',
+                      enabled: !_busy && !locked,
+                      row: (context, plan, selected, select) =>
+                    ListTile(
+                      key: ValueKey('p23e-d-plan-${plan.id}'),
+                      title: Text(plan.title),
+                      selected: selected,
+                      onTap: select,
+                      subtitle: Text(
+                        'Plan ${plan.id} · ${plan.status.name} · '
+                        'version ${plan.version}',
+                      ),
+                    ),
+                      detail: (context, plan) => [
+                        Text(plan.title, style: Theme.of(context).textTheme.titleLarge),
+                        Text('Plan ${plan.id} · ${plan.status.name} · version ${plan.version}'),
+                    Text('Problem: ${plan.problem}'),
+                    Text('Goal: ${plan.goal}'),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final action in NursingPlanAction.values)
+                          OutlinedButton(
+                            key: ValueKey(
+                              'p23e-d-plan-${plan.id}-${action.name}',
+                            ),
+                            onPressed: canWrite && plan.allows(action)
+                                ? () => _perform(
+                                    _planAction(action),
+                                    (s) => widget.dataSource.changePlan(
+                                      reviewed: s,
+                                      selected: plan,
+                                      action: action,
+                                    ),
+                                  )
+                                : null,
+                            child: Text(_planAction(action)),
+                          ),
+                        OutlinedButton(
+                          key: ValueKey('p23e-d-task-for-${plan.id}'),
+                          onPressed:
+                              canWrite &&
+                                  plan.status == NursingPlanStatus.active
+                              ? () => setState(() => _taskPlan = plan)
+                              : null,
+                          child: const Text('Add task to plan'),
+                        ),
+                      ],
+                    ),
+
+                        Text('Linked tasks (${review.tasks.where((task) => task.carePlanId == plan.id).length})',
+                          style: Theme.of(context).textTheme.titleMedium),
+                        for (final task in review.tasks.where((task) => task.carePlanId == plan.id))
+                          Text('${task.description} · ${task.priority.name} · ${task.status.name}'),
+                        if (_taskPlan?.id == plan.id) ...[
+                    const Divider(),
+                    Text('New task for plan ${_taskPlan!.id}'),
+                    TextField(
+                      key: const ValueKey('p23e-d-task-description'),
+                      controller: _description,
+                      enabled: canWrite,
+                      maxLength: 10000,
+                      decoration: const InputDecoration(
+                        labelText: 'Task description',
+                      ),
+                    ),
+                    TextField(
+                      key: const ValueKey('p23e-d-task-instructions'),
+                      controller: _instructions,
+                      enabled: canWrite,
+                      maxLength: 10000,
+                      decoration: const InputDecoration(
+                        labelText: 'Instructions (optional)',
+                      ),
+                    ),
+                    DropdownButton<NursingTaskPriority>(
+                      isExpanded: true,
+                      key: const ValueKey('p23e-d-task-priority'),
+                      value: _priority,
+                      onChanged: canWrite
+                          ? (value) {
+                              if (value != null) {
+                                setState(() => _priority = value);
+                              }
+                            }
+                          : null,
+                      items: [
+                        for (final choice in NursingTaskPriority.values)
+                          DropdownMenuItem(
+                            value: choice,
+                            child: Text(choice.name),
+                          ),
+                      ],
+                    ),
+                    FilledButton(
+                      key: const ValueKey('p23e-d-create-task'),
+                      onPressed: canWrite
+                          ? () => _perform(
+                              'create task',
+                              (s) => widget.dataSource.createTask(
+                                reviewed: s,
+                                selectedPlan: _taskPlan!,
+                                description: _description.text,
+                                instructions: _instructions.text,
+                                priority: _priority,
+                              ),
+                            )
+                          : null,
+                      child: const Text('Create care task'),
+                    ),
+                        ],
+                      ],
+                      extra: NursingPanel(title: 'Create care plan', children: [
+                  TextField(
+                    key: const ValueKey('p23e-d-title'),
+                    controller: _title,
+                    enabled: canWrite,
+                    maxLength: 200,
+                    decoration: const InputDecoration(labelText: 'Title'),
+                  ),
+                  TextField(
+                    key: const ValueKey('p23e-d-problem'),
+                    controller: _problem,
+                    enabled: canWrite,
+                    maxLength: 10000,
+                    decoration: const InputDecoration(labelText: 'Problem'),
+                  ),
+                  TextField(
+                    key: const ValueKey('p23e-d-goal'),
+                    controller: _goal,
+                    enabled: canWrite,
+                    maxLength: 10000,
+                    decoration: const InputDecoration(labelText: 'Goal'),
+                  ),
+                  FilledButton(
+                    key: const ValueKey('p23e-d-create-plan'),
+                    onPressed: canWrite
+                        ? () => _perform(
+                            'create care plan',
+                            (s) => widget.dataSource.createPlan(
+                              reviewed: s,
+                              title: _title.text,
+                              problem: _problem.text,
+                              goal: _goal.text,
+                            ),
+                          )
+                        : null,
+                    child: const Text('Create care plan'),
+                  ),
+
+                      ]),
+                    ),
+                    NursingRecordBrowser<NursingCareTask>(
+                      key: ValueKey((review, 'tasks')),
+                      title: 'Care tasks',
+                      records: review.tasks,
+                      identity: (task) => task.id,
+                      onSelect: _cancelReason.clear,
+                      label: (task) => 'Task ${task.id} ${task.description} ${task.status.name} ${task.priority.name}',
+                      enabled: !_busy && !locked,
+                      row: (context, task, selected, select) =>
+                    ListTile(
+                      key: ValueKey('p23e-d-task-${task.id}'),
+                      title: Text(task.description),
+                      selected: selected,
+                      onTap: select,
+                      subtitle: Text(
+                        'Plan ${task.carePlanId} · ${task.priority.name} '
+                        '· ${task.status.name} · version ${task.version}',
+                      ),
+                    ),
+                      detail: (context, task) => [
+                        Text(task.description, style: Theme.of(context).textTheme.titleLarge),
+                        Text('Task ${task.id} · plan ${task.carePlanId} · ${task.priority.name} · ${task.status.name} · v${task.version}'),
+                        if (task.instructions != null) Text(task.instructions!),
+                  TextField(
+                    key: const ValueKey('p23e-d-cancel-reason'),
+                    controller: _cancelReason,
+                    enabled: canWrite,
+                    maxLength: 10000,
+                    decoration: const InputDecoration(
+                      labelText:
+                          'Task cancellation reason (required to cancel)',
+                    ),
+                  ),
+
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final action in NursingTaskAction.values)
+                          OutlinedButton(
+                            key: ValueKey(
+                              'p23e-d-task-${task.id}-${action.name}',
+                            ),
+                            onPressed: canWrite && task.allows(action)
+                                ? () => _perform(
+                                    _taskAction(action),
+                                    (s) => widget.dataSource.changeTask(
+                                      reviewed: s,
+                                      selected: task,
+                                      action: action,
+                                      cancellationReason: _cancelReason.text,
+                                    ),
+                                  )
+                                : null,
+                            child: Text(_taskAction(action)),
+                          ),
+                      ],
+                    ),
+
+                      ],
+                    ),
+                  ],
+                ] else if (!_busy)
+                  const NursingPanel(title: 'Care plans & tasks', children: [
+                    Text('Find a patient and review their active admission.'),
+                  ]),
+
+              ],
             )
           : ListView(
               key: const ValueKey('p23e-d-screen'),

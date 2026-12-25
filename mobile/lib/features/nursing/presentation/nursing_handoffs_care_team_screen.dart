@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'nursing_care_workspace_layout.dart';
 
 import 'clinical_resource_picker.dart';
 import 'administrative_nursing_summary_card.dart';
@@ -488,6 +489,372 @@ class _NursingHandoffsCareTeamScreenState
           ? const Center(
               key: ValueKey('p23e-f-unavailable'),
               child: Text('Nursing session unavailable.'),
+            )
+          : nursingCareWorkspaceUiStaged
+          ? NursingCarePage(
+              key: const ValueKey('ui17-handoffs'),
+              title: 'Handoffs & care team',
+              scope: [
+                const Text(
+                  'Admission-scoped clinical handoffs and primary responsibility',
+                ),
+                NursingScopeControls(controls: [
+                _clinicalField(
+                  'Patient ID',
+                  _patient,
+                  keyName: 'p23e-f-patient',
+                  onChanged: _patientChanged,
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('win07-pick-patient'),
+                  onPressed: locked || _busy ? null : _pickPatient,
+                  icon: const Icon(Icons.search),
+                  label: const Text('Find patient'),
+                ),
+                FilledButton(
+                  key: const ValueKey('p23e-f-load'),
+                  onPressed: _busy || locked ? null : _inspect,
+                  child: const Text('Load active admission'),
+                ),
+                ]),
+                if (_busy) const LinearProgressIndicator(),
+                if (_notice != null)
+                  Text(_notice!, key: const ValueKey('p23e-f-notice')),
+                if (locked)
+                  const Text(
+                    'One clinical mutation attempted. Further writes disabled.',
+                  ),
+
+              ],
+              children: [
+                if (review != null) ...[
+                  NursingPanel(title: 'Verified admission', children: [
+                    Text('Admission ${review.admission.id} · patient ${review.admission.patientId}'),
+                  ]),
+                  NursingPanel(title: 'Care team', children: [
+                  const Text('Authoritative primary care team'),
+                  if (review.administrativeSummary == null)
+                  OutlinedButton.icon(
+                    key: const ValueKey('chat-e-open-case'),
+                    onPressed: !_busy && !locked ? _openCaseChat : null,
+                    icon: const Icon(Icons.forum_outlined),
+                    label: const Text('Open admission case chat'),
+                  ),
+                  if (_notice != null &&
+                      _notice!.startsWith('Case conversation unavailable'))
+                    Text(_notice!, key: const ValueKey('chat-e-denied')),
+                  Text(
+                    'Doctor: ${review.careTeam.primaryDoctor?.displayName ?? 'Unassigned'}',
+                  ),
+                  Text(
+                    'Nurse: ${review.careTeam.primaryNurse?.displayName ?? 'Unassigned'}',
+                  ),
+                  Text(
+                    'Both confirmed: ${review.careTeam.confirmed ? 'Yes' : 'No'}',
+                  ),
+                  Text(
+                    'Assignment history: ${review.assignmentHistory.length} record(s)',
+                  ),
+                  for (final entry in review.assignmentHistory)
+                    Text(
+                      '${primaryKindWire(entry.kind)} · ${entry.displayName} · '
+                      '${entry.current ? 'current' : 'ended'}',
+                    ),
+
+                  ]),
+                  if (review.administrativeSummary != null) ...[
+                    AdministrativeNursingSummaryCard(summary: review.administrativeSummary!),
+                    if (review.mayTeamWrite)
+                      NursingPanel(title: 'Existing primary assignment management', children: [
+                  const Text('Admin-only primary assignment management'),
+                  DropdownButton<PrimaryClinicianKind>(
+                      isExpanded: true,
+                    key: const ValueKey('p23e-f-kind'),
+                    value: _assignmentKind,
+                    onChanged: admin
+                        ? (value) {
+                            if (value != null) {
+                              setState(() { _assignmentKind = value; _staff.clear(); });
+                            }
+                          }
+                        : null,
+                    items: [
+                      for (final kind in PrimaryClinicianKind.values)
+                        DropdownMenuItem(
+                          value: kind,
+                          child: Text(primaryKindWire(kind)),
+                        ),
+                    ],
+                  ),
+                  Text('Current: ${current?.displayName ?? 'Unassigned'}'),
+                  _clinicalField(
+                    'Verified staff ID',
+                    _staff,
+                    enabled: admin,
+                    keyName: 'p23e-f-staff',
+                    suffixIcon: IconButton(tooltip: 'Find eligible clinician', icon: const Icon(Icons.search),
+                      onPressed: admin ? () => _pickStaff(incoming: false) : null),
+                  ),
+                  _clinicalField(
+                    'Assignment/end reason',
+                    _reason,
+                    enabled: admin,
+                    keyName: 'p23e-f-reason',
+                  ),
+                  FilledButton(
+                    key: const ValueKey('p23e-f-assign'),
+                    onPressed:
+                        admin &&
+                            staffId != null &&
+                            staffId > 0 &&
+                            _reason.text.trim().isNotEmpty
+                        ? () => _perform(
+                            'assign primary clinician',
+                            (s) => widget.dataSource.assignPrimary(
+                              reviewed: s,
+                              kind: _assignmentKind,
+                              staffId: int.parse(_staff.text.trim()),
+                              reason: _reason.text,
+                            ),
+                            admin: true,
+                          )
+                        : null,
+                    child: const Text('Assign / replace primary clinician'),
+                  ),
+                  OutlinedButton(
+                    key: const ValueKey('p23e-f-end-assignment'),
+                    onPressed:
+                        admin &&
+                            current != null &&
+                            _reason.text.trim().isNotEmpty
+                        ? () => _perform(
+                            'end primary assignment',
+                            (s) => widget.dataSource.endPrimary(
+                              reviewed: s,
+                              kind: _assignmentKind,
+                              reason: _reason.text,
+                            ),
+                            admin: true,
+                          )
+                        : null,
+                    child: const Text('End current primary assignment'),
+                  ),
+
+                      ]),
+                  ] else
+                    NursingAdaptiveColumns(
+                      leading: NursingPanel(title: 'Shift handoffs', children: [
+                        NursingLocalList<NursingHandoffEntry>(
+                          key: ObjectKey(review),
+                          records: review.handoffs,
+                          noun: 'handoffs',
+                          label: (handoff) => 'Handoff ${handoff.id} ${handoff.status.name} ${handoff.incomingStaffId ?? ''}',
+                          enabled: !_busy && !locked,
+                          row: (context, handoff) =>
+                    ListTile(
+                      key: ValueKey('p23e-f-handoff-${handoff.id}'),
+                      title: Text(
+                        'Handoff ${handoff.id} · ${handoff.status.name}',
+                      ),
+                      subtitle: Text(
+                        'Incoming nurse ${handoff.incomingStaffId ?? 'unassigned'}',
+                      ),
+                      selected: selected?.id == handoff.id,
+                      onTap: locked || _busy ? null : () => _select(handoff),
+                    ),
+                        ),
+                  OutlinedButton(
+                    key: const ValueKey('p23e-f-new'),
+                    onPressed: nurse ? () => _select(null) : null,
+                    child: const Text('Prepare new handoff'),
+                  ),
+
+                      ]),
+                      detail: NursingPanel(title: 'Handoff documentation', children: [
+                  Text(
+                    selected == null
+                        ? 'New shift handoff'
+                        : 'Handoff ${selected.id}',
+                  ),
+                  _clinicalField(
+                    'Incoming nurse staff ID',
+                    _incoming,
+                    enabled: canEdit,
+                    keyName: 'p23e-f-incoming',
+                    suffixIcon: IconButton(tooltip: 'Find incoming nurse', icon: const Icon(Icons.search),
+                      onPressed: canEdit ? () => _pickStaff(incoming: true) : null),
+                  ),
+                  _clinicalField(
+                    'Shift start ISO 8601',
+                    _start,
+                    enabled: canEdit,
+                    keyName: 'p23e-f-shift-start',
+                  ),
+                  _clinicalField(
+                    'Shift end ISO 8601',
+                    _end,
+                    enabled: canEdit,
+                    keyName: 'p23e-f-shift-end',
+                  ),
+                  _clinicalField(
+                    'Situation',
+                    _situation,
+                    enabled: canEdit,
+                    lines: 2,
+                    keyName: 'p23e-f-situation',
+                  ),
+                  _clinicalField(
+                    'Background',
+                    _background,
+                    enabled: canEdit,
+                    lines: 2,
+                  ),
+                  _clinicalField(
+                    'Assessment',
+                    _assessment,
+                    enabled: canEdit,
+                    lines: 2,
+                    keyName: 'p23e-f-assessment',
+                  ),
+                  _clinicalField(
+                    'Recommendation',
+                    _recommendation,
+                    enabled: canEdit,
+                    lines: 2,
+                    keyName: 'p23e-f-recommendation',
+                  ),
+                  _clinicalField(
+                    'Safety concerns',
+                    _safety,
+                    enabled: canEdit,
+                    lines: 2,
+                  ),
+                  _clinicalField(
+                    'Pending actions',
+                    _pending,
+                    enabled: canEdit,
+                    lines: 2,
+                  ),
+                  if (selected == null)
+                    FilledButton(
+                      key: const ValueKey('p23e-f-create'),
+                      onPressed: canEdit && handoffFormReady
+                          ? () => _perform(
+                              'create handoff draft',
+                              (s) => widget.dataSource.createHandoff(
+                                reviewed: s,
+                                incomingStaffId: int.parse(
+                                  _incoming.text.trim(),
+                                ),
+                                shiftStart: DateTime.parse(_start.text.trim()),
+                                shiftEnd: DateTime.parse(_end.text.trim()),
+                                situation: _situation.text,
+                                assessment: _assessment.text,
+                                recommendation: _recommendation.text,
+                                background: _background.text,
+                                safetyConcerns: _safety.text,
+                                pendingActions: _pending.text,
+                              ),
+                              admin: false,
+                            )
+                          : null,
+                      child: const Text('Create handoff draft'),
+                    ),
+                  if (selected != null) ...[
+                    OutlinedButton(
+                      key: const ValueKey('p23e-f-summary'),
+                      onPressed: _busy ? null : () => _preview(selected),
+                      child: const Text('Review live handoff summary'),
+                    ),
+                    if (_summary != null && _summary!.handoffId == selected.id)
+                      Text(
+                        'Clinical summary: ${_summary!.criticalAlerts} critical alerts · '
+                        '${_summary!.dueAdministrations} due administrations · '
+                        '${_summary!.pendingLabOrders} pending labs · '
+                        '${_summary!.tasks} tasks',
+                      ),
+                    if (selected.mayEdit)
+                      OutlinedButton(
+                        key: const ValueKey('p23e-f-edit'),
+                        onPressed: nurse && handoffFormReady
+                            ? () => _perform(
+                                'edit handoff draft',
+                                (s) => widget.dataSource.editHandoff(
+                                  reviewed: s,
+                                  selected: selected,
+                                  incomingStaffId: int.parse(
+                                    _incoming.text.trim(),
+                                  ),
+                                  situation: _situation.text,
+                                  assessment: _assessment.text,
+                                  recommendation: _recommendation.text,
+                                  background: _background.text,
+                                  safetyConcerns: _safety.text,
+                                  pendingActions: _pending.text,
+                                ),
+                                admin: false,
+                              )
+                            : null,
+                        child: const Text('Save handoff draft'),
+                      ),
+                    if (selected.mayReady)
+                      FilledButton(
+                        key: const ValueKey('p23e-f-ready'),
+                        onPressed: nurse
+                            ? () => _perform(
+                                'mark handoff ready',
+                                (s) => widget.dataSource.transitionHandoff(
+                                  reviewed: s,
+                                  selected: selected,
+                                  action: HandoffLife.ready,
+                                ),
+                                admin: false,
+                              )
+                            : null,
+                        child: const Text('Mark ready'),
+                      ),
+                    if (selected.mayAcknowledge)
+                      FilledButton(
+                        key: const ValueKey('p23e-f-ack'),
+                        onPressed: nurse && _summary?.handoffId == selected.id
+                            ? () => _perform(
+                                'acknowledge and transfer primary nurse',
+                                (s) => widget.dataSource.transitionHandoff(
+                                  reviewed: s,
+                                  selected: selected,
+                                  action: HandoffLife.acknowledged,
+                                ),
+                                admin: false,
+                              )
+                            : null,
+                        child: const Text('Acknowledge handoff'),
+                      ),
+                    if (selected.mayCancel)
+                      OutlinedButton(
+                        key: const ValueKey('p23e-f-cancel'),
+                        onPressed: nurse
+                            ? () => _perform(
+                                'cancel handoff',
+                                (s) => widget.dataSource.transitionHandoff(
+                                  reviewed: s,
+                                  selected: selected,
+                                  action: HandoffLife.cancelled,
+                                ),
+                                admin: false,
+                              )
+                            : null,
+                        child: const Text('Cancel handoff'),
+                      ),
+
+                        ],
+                      ]),
+                    ),
+                ] else if (!_busy)
+                  const NursingPanel(title: 'Shift handoffs', children: [
+                    Text('Find a patient and load their active admission to review the care team.'),
+                  ]),
+
+              ],
             )
           : ListView(
               key: const ValueKey('p23e-f-screen'),

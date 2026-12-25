@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'nursing_care_workspace_layout.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 
 import 'clinical_resource_picker.dart';
@@ -477,6 +478,124 @@ class _WardAdmissionsTransfersScreenState
           ? const Center(
               key: ValueKey('p23e-c-unavailable'),
               child: Text('Ward clinical session unavailable.'),
+            )
+          : nursingCareWorkspaceUiStaged
+          ? NursingCarePage(
+              key: const ValueKey('ui17-admissions'),
+              title: 'Admissions & transfers',
+              scope: const [],
+              children: [
+                NursingAdaptiveColumns(
+                  leading: NursingPanel(title: 'Patient and destination', children: [
+                const Text(
+                  'Online only · no automatic retries or queued writes.',
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const ValueKey('p23e-c-patient'),
+                  controller: _patient,
+                  enabled: !terminal && !_busy,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Patient ID'),
+                  onChanged: (_) { _bed.clear(); _invalidateReview(); },
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('win07-pick-patient'),
+                  onPressed: terminal || _busy ? null : _pickPatient,
+                  icon: const Icon(Icons.search),
+                  label: const Text('Find patient'),
+                ),
+                TextField(
+                  key: const ValueKey('p23e-c-bed'),
+                  controller: _bed,
+                  enabled: !terminal && !_busy,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Destination bed ID',
+                  ),
+                  onChanged: (_) => _invalidateReview(),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('win07-pick-bed'),
+                  onPressed: terminal || _busy ? null : _pickBed,
+                  icon: const Icon(Icons.search),
+                  label: const Text('Find ward and bed'),
+                ),
+                TextField(
+                  key: const ValueKey('p23e-c-reason'),
+                  controller: _reason,
+                  enabled: !terminal && !_busy,
+                  maxLength: 255,
+                  decoration: const InputDecoration(
+                    labelText: 'Reason (optional)',
+                  ),
+                ),
+                FilledButton(
+                  key: const ValueKey('p23e-c-review'),
+                  onPressed: !_busy && !terminal ? _inspect : null,
+                  child: const Text('Review live admission and bed status'),
+                ),
+
+                  ]),
+                  detail: NursingPanel(title: 'Live admission review', children: [
+                if (_busy)
+                  const LinearProgressIndicator(
+                    key: ValueKey('p23e-c-loading'),
+                  ),
+                if (_message != null)
+                  Text(_message!, key: const ValueKey('p23e-c-message')),
+                if (terminal)
+                  const Text(
+                    'Further writes are locked for this screen session.',
+                    key: ValueKey('p23e-c-write-locked'),
+                  ),
+                if (_receipt != null)
+                  Text(
+                    'Server-confirmed ${_actionLabel(_receipt!.action)} '
+                    '(reference ${_receipt!.referenceId}).',
+                    key: const ValueKey('p23e-c-confirmed'),
+                  ),
+
+                    if (review == null && !_busy && _receipt == null)
+                      const Text('Select the exact patient and destination bed, then review live status.'),
+                    if (review != null) ...[
+                  Text('Patient ${review.patientId} · ${review.ward.name}'),
+                  Text('Bed ${review.bed.number}: ${review.bed.status.name}'),
+                  Text(
+                    'Active admission: ${review.activeAdmission?.id ?? 'none'}',
+                  ),
+                  Text(
+                    'Active reservation: ${review.activeReservation?.id ?? 'none'}',
+                  ),
+                  if (widget.problemSource != null && review.activeAdmission != null)
+                    ProblemContextCard(key: ValueKey('problem-ward-${review.activeAdmission!.id}'),
+                      source: widget.problemSource!, patientId: review.patientId,
+                      resourceId: review.activeAdmission!.id, medication: false),
+                  if (!review.mayWrite)
+                    const Text(
+                      'Viewing only: an authorized clinician is required.',
+                    ),
+                  if (!review.canStartNew &&
+                      !review.canAdmitReservation &&
+                      !review.canTransfer)
+                    const Text(
+                      'No admission or transfer is currently eligible. '
+                      'Refresh and review server status.',
+                    ),
+                  for (final action in WardAdmissionAction.values)
+                    OutlinedButton(
+                      key: ValueKey('p23e-c-action-${action.name}'),
+                      onPressed: !_busy && !terminal && review.allows(action)
+                          ? () => _perform(action)
+                          : null,
+                      child: Text(_actionLabel(action)),
+                    ),
+
+                    ],
+                  ]),
+                ),
+
+              ],
             )
           : ListView(
               key: const ValueKey('p23e-c-screen'),
