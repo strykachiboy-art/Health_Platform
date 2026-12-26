@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'communication_workspace_layout.dart';
+
 import 'package:clinic_system_pro/features/chat/data/clinic_chat_read_remote_data_source.dart';
 import 'package:clinic_system_pro/features/chat/data/models/clinic_chat_read_models.dart';
 
@@ -277,7 +279,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
       margin: const EdgeInsets.symmetric(vertical: 2),
       decoration: isSelected
           ? BoxDecoration(
-              color: colorScheme.primaryContainer.withValues(alpha: 0.35),
+              color: colorScheme.primaryContainer.withValues(alpha: communicationWorkspaceStaged ? 1 : 0.35),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: colorScheme.primary.withValues(alpha: 0.4)),
             )
@@ -313,7 +315,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
                 ),
                 child: Text(
                   convo.kind.name.toUpperCase(),
-                  style: TextStyle(fontSize: 10, color: colorScheme.onSurfaceVariant),
+                  style: TextStyle(fontSize: communicationWorkspaceStaged ? 12 : 10, color: colorScheme.onSurfaceVariant),
                 ),
               ),
               const SizedBox(width: 6),
@@ -353,10 +355,9 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
 
   Widget _buildSidebar(BuildContext context, bool allowed, bool isDesktop) {
     final page = _page;
-    return ListView(
-      key: const ValueKey('chat-b-inbox'),
-      padding: const EdgeInsets.all(16),
-      children: [
+    final header = <Widget>[
+        if (communicationWorkspaceStaged)
+          const CommunicationSectionTitle('Conversations'),
         if (chatFStaged) ...[
           ElevatedButton.icon(
             key: const ValueKey('chat-b-new-convo'),
@@ -427,11 +428,15 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
             padding: EdgeInsets.all(16.0),
             child: Center(child: Text('No authorized conversations found.')),
           ),
-        if (page != null) ...[
-          for (final convo in page.items)
-            _buildConversationTile(convo, isDesktop),
-          const SizedBox(height: 8),
-          Row(
+      ];
+    final rows = <Widget>[
+      if (page != null)
+        for (final convo in page.items) _buildConversationTile(convo, isDesktop),
+    ];
+    final footer = <Widget>[
+      if (page != null) ...[
+        const SizedBox(height: 8),
+        Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               IconButton(
@@ -468,20 +473,45 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
             ],
           ),
         ],
-      ],
-    );
+      ];
+    return LayoutBuilder(builder: (context, constraints) {
+      if (communicationWorkspaceStaged && isDesktop && constraints.maxHeight >= 620 && MediaQuery.textScalerOf(context).scale(1) <= 1.3) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: header)),
+            const Divider(height: 1),
+            Expanded(child: ListView(
+              key: const ValueKey('chat-b-inbox'),
+              padding: const EdgeInsets.all(8), children: rows,
+            )),
+            if (footer.isNotEmpty) ...[
+              const Divider(height: 1),
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Column(children: footer)),
+            ],
+          ],
+        );
+      }
+      return ListView(
+        key: const ValueKey('chat-b-inbox'),
+        padding: const EdgeInsets.all(16),
+        children: [...header, ...rows, ...footer],
+      );
+    });
   }
 
   Widget _buildDesktopWorkspace(BuildContext context) {
     final selectedId = _selectedConversationId;
-    if (selectedId == null) {
+    if (selectedId == null || (communicationWorkspaceStaged &&
+        (_loading || _error != null || _page?.items.any((item) => item.id == selectedId) != true))) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
               Icons.mark_chat_read_outlined,
-              size: 64,
+              size: communicationWorkspaceStaged ? 40 : 64,
               color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.5),
             ),
             const SizedBox(height: 16),
@@ -492,7 +522,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
             const SizedBox(height: 8),
             Text(
               'Clinic-authorized messaging and collaboration',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: communicationWorkspaceStaged ? Theme.of(context).colorScheme.onSurfaceVariant : Colors.grey),
             ),
           ],
         ),
@@ -511,7 +541,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
     final allowed =
         widget.dataSource.sessionNavigationGuard.canAccessProtectedRoutes;
     final page = _page;
-    return Scaffold(
+    return communicationWorkspaceFrame(context, Scaffold(
       appBar: AppBar(
         title: const Text('Clinic Connect'),
         actions: [
@@ -549,7 +579,7 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
                 return Row(
                   children: [
                     SizedBox(
-                      width: constraints.maxWidth < 980 ? 278 : 320,
+                      width: constraints.maxWidth < 980 ? 278 : communicationWorkspaceStaged ? 344 : 320,
                       child: Container(
                         decoration: BoxDecoration(
                           border: Border(
@@ -568,6 +598,6 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
                 );
               },
             ),
-    );
+    ));
   }
 }

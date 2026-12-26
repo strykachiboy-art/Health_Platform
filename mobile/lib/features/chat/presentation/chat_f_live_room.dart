@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import 'communication_workspace_layout.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../data/chat_f_scoped_client.dart';
@@ -419,7 +421,7 @@ class _ChatFLiveRoomState extends State<ChatFLiveRoom>
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => communicationWorkspaceFrame(context, Scaffold(
     appBar: AppBar(
       title: Text(
         widget.video ? 'Protected video session' : 'Protected audio session',
@@ -428,6 +430,8 @@ class _ChatFLiveRoomState extends State<ChatFLiveRoom>
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (communicationWorkspaceStaged)
+          const CommunicationSectionTitle('Session readiness'),
         MediaConnectionPanel(video: widget.video, started: _started, stopped: _stopped,
           busy: _busy, connected: _connected, notice: _notice),
         const SizedBox(height: 16),
@@ -454,6 +458,8 @@ class _ChatFLiveRoomState extends State<ChatFLiveRoom>
           }),
           const SizedBox(height: 16),
         ],
+        if (communicationWorkspaceStaged)
+          const CommunicationSectionTitle('Media controls'),
         CommunicationPanel(child: Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -497,5 +503,5 @@ class _ChatFLiveRoomState extends State<ChatFLiveRoom>
         )),
       ],
     ),
-  );
+  ));
 }

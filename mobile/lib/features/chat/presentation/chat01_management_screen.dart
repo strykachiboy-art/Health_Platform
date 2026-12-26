@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'communication_workspace_layout.dart';
+
 import '../data/chat_f_scoped_client.dart';
 import '../data/clinic_chat_read_remote_data_source.dart';
 import 'chat_f_screen_protection.dart';
@@ -250,9 +252,11 @@ class _Chat01ManagementScreenState extends State<Chat01ManagementScreen> with Wi
   Widget build(BuildContext context) {
     final g = _group;
     final allowed = _current && !_busy;
-    return Scaffold(
+    return communicationWorkspaceFrame(context, Scaffold(
       appBar: AppBar(title: Text(_policy ? 'Chat settings' : 'Group members')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
+        if (communicationWorkspaceStaged)
+          CommunicationSectionTitle(_policy ? 'Clinic group policy' : 'Membership management'),
         if (_busy) const LinearProgressIndicator(),
         if (_notice != null) Text(_notice!),
         TextButton.icon(onPressed: allowed ? _load : null, icon: const Icon(Icons.refresh), label: const Text('Refresh')),
@@ -288,6 +292,6 @@ class _Chat01ManagementScreenState extends State<Chat01ManagementScreen> with Wi
           Row(children: [if (_page > 1) TextButton(onPressed: allowed ? () { _page--; unawaited(_load()); } : null, child: const Text('Previous')), if (_hasNext) TextButton(onPressed: allowed ? () { _page++; unawaited(_load()); } : null, child: const Text('Next page'))]),
         ],
       ]),
-    );
+    ));
   }
 }

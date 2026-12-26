@@ -4,6 +4,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'communication_workspace_layout.dart';
+
 import 'chat_lazy_list.dart';
 import 'package:uuid/uuid.dart';
 
@@ -62,6 +64,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
   bool _busy = false, _locked = false;
   int _generation = 0, _page = 1;
   int? _cursor, _nextCursor, _acceptedCall;
+  final _priorCursors = <int?>[];
   bool _nextPage = false;
   int? _user, _clinic;
   String? _role, _notice;
@@ -118,6 +121,13 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
         _rows = [];
         _selected = null;
         _acceptedCall = null;
+        _priorCursors.clear();
+        if (communicationWorkspaceStaged) {
+          _page = 1;
+          _cursor = null;
+          _nextCursor = null;
+          _nextPage = false;
+        }
         _chosen.clear();
         _groupLimit = null;
         _contactSearch.clear();
@@ -315,6 +325,10 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
     setState(() {
       _busy = true;
       _rows = [];
+      if (communicationWorkspaceStaged) {
+        _nextCursor = null;
+        _nextPage = false;
+      }
       _selected = null;
       if (_section != 'contacts' || !preserveContacts) _chosen.clear();
       _groupLimit = null;
@@ -431,6 +445,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
       _contactQuery = '';
       _page = 1;
       _cursor = null;
+      _priorCursors.clear();
       _nextCursor = null;
       _nextPage = false;
       _title.clear();
@@ -938,12 +953,81 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
     );
   }
 
-  Widget _list({bool includeDetails = false}) => ChatLazyList(
+  bool get _pagedCollaboration => _section != 'sessions' || widget.conversationId != null;
+
+  Widget _pageControls() => Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          OutlinedButton(
+            onPressed: _canAct
+                ? () {
+                    setState(() {
+                      _page = 1;
+                      _cursor = null;
+                      _priorCursors.clear();
+                    });
+                    unawaited(_load(preserveContacts: _section == 'contacts'));
+                  }
+                : null,
+            child: const Text('First / refresh'),
+          ),
+          if (communicationWorkspaceStaged && _pagedCollaboration)
+            OutlinedButton(
+              onPressed: _canAct && _page > 1 && _priorCursors.isNotEmpty ? () {
+                setState(() {
+                  _page--;
+                  _cursor = _priorCursors.removeLast();
+                });
+                unawaited(_load(preserveContacts: _section == 'contacts'));
+              } : null,
+              child: const Text('Previous page'),
+            ),
+          if (communicationWorkspaceStaged && _pagedCollaboration)
+            Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text('Page $_page')),
+          if (!communicationWorkspaceStaged || _pagedCollaboration)
+          OutlinedButton(
+            onPressed: _canAct && (_nextPage || _nextCursor != null)
+                ? () {
+                    setState(() {
+                      if (communicationWorkspaceStaged) {
+                        _priorCursors.add(_cursor);
+                      }
+                      _page++;
+                      _cursor = _nextCursor;
+                    });
+                    unawaited(_load(preserveContacts: _section == 'contacts'));
+                  }
+                : null,
+            child: const Text('Next page'),
+          ),
+          if (_selected != null)
+            TextButton(
+              onPressed: _canAct
+                  ? () => setState(() {
+                      _generation++;
+                      _consultationDetailRevision = null;
+                      _selected = null;
+                    })
+                  : null,
+              child: const Text('Clear selection'),
+            ),
+        ],
+      );
+
+  Widget _list({bool includeDetails = false, bool fixedPager = false}) => ChatLazyList(
     scrollKey: ValueKey('chat-perf-workspace-$_section-$_page'),
     header: [
+      if (communicationWorkspaceStaged)
+        CommunicationSectionTitle(switch (_section) {
+          'contacts' => 'Eligible staff',
+          'invitations' => 'Conversation invitations',
+          'patient' => 'Consultation schedule',
+          _ => 'Calls and meetings',
+        }, subtitle: 'Authorized records · ${_rows.length} loaded'),
       if (_section == 'contacts') ...[
-        TextField(controller: _contactSearch, enabled: _canAct, maxLength: 100, decoration: const InputDecoration(labelText: 'Search eligible staff'), onSubmitted: (_) { if (_canAct) { _page = 1; _contactQuery = _contactSearch.text.trim(); unawaited(_load(preserveContacts: true)); } }),
-        OutlinedButton(onPressed: _canAct ? () { _page = 1; _contactQuery = _contactSearch.text.trim(); unawaited(_load(preserveContacts: true)); } : null, child: const Text('Search staff')),
+        TextField(controller: _contactSearch, enabled: _canAct, maxLength: 100, decoration: const InputDecoration(labelText: 'Search eligible staff'), onSubmitted: (_) { if (_canAct) { _page = 1; _priorCursors.clear(); _contactQuery = _contactSearch.text.trim(); unawaited(_load(preserveContacts: true)); } }),
+        OutlinedButton(onPressed: _canAct ? () { _page = 1; _priorCursors.clear(); _contactQuery = _contactSearch.text.trim(); unawaited(_load(preserveContacts: true)); } : null, child: const Text('Search staff')),
       ],
     ],
     rowIds: [
@@ -995,62 +1079,24 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
     },
     footer: [
       const SizedBox(height: 12),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          OutlinedButton(
-            onPressed: _canAct
-                ? () {
-                    setState(() {
-                      _page = 1;
-                      _cursor = null;
-                    });
-                    unawaited(_load(preserveContacts: _section == 'contacts'));
-                  }
-                : null,
-            child: const Text('First / refresh'),
-          ),
-          OutlinedButton(
-            onPressed: _canAct && (_nextPage || _nextCursor != null)
-                ? () {
-                    setState(() {
-                      _page++;
-                      _cursor = _nextCursor;
-                    });
-                    unawaited(_load(preserveContacts: _section == 'contacts'));
-                  }
-                : null,
-            child: const Text('Next page'),
-          ),
-          if (_selected != null)
-            TextButton(
-              onPressed: _canAct
-                  ? () => setState(() {
-                      _generation++;
-                      _consultationDetailRevision = null;
-                      _selected = null;
-                    })
-                  : null,
-              child: const Text('Clear selection'),
-            ),
-        ],
-      ),
+      if (!fixedPager) _pageControls(),
       if (includeDetails) ...[
         const SizedBox(height: 16),
+        if (communicationWorkspaceStaged)
+          CommunicationSectionTitle(_section == 'contacts' ? 'Conversation setup' : 'Session details'),
         CommunicationPanel(child: _details()),
       ],
     ],
   );
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => communicationWorkspaceFrame(context, Scaffold(
     appBar: AppBar(
       title: Text(
         widget.patientOnly ? 'My consultations' : switch (widget.fixedSection) {
           'sessions' => 'Calls and meetings',
           'invitations' => 'Invitations',
           'patient' => 'Patient consultations',
-          _ => 'Communication center',
+          _ => communicationWorkspaceStaged ? 'Communication & telemedicine' : 'Communication center',
         },
       ),
       actions: [
@@ -1102,7 +1148,7 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
                         ));
                         if (_current) await _load();
                       } : null,
-                      child: const Text('Ambulance communications'),
+                      child: Text(communicationWorkspaceStaged ? 'Open ambulance workspace' : 'Ambulance communications'),
                     ),
                   if (_busy) const LinearProgressIndicator(),
                   if (_notice != null)
@@ -1123,14 +1169,24 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
                                 width: constraints.maxWidth * 0.37,
                                 child: Padding(
                                   padding: const EdgeInsets.all(12),
-                                  child: CommunicationPanel(child: _list()),
+                                  child: CommunicationPanel(child: communicationWorkspaceStaged && constraints.maxHeight >= 620
+                                    ? Column(children: [
+                                        Expanded(child: _list(fixedPager: true)),
+                                        const Divider(height: 1),
+                                        _pageControls(),
+                                      ])
+                                    : _list()),
                                 ),
                               ),
                               const VerticalDivider(),
                               Expanded(
                                 child: SingleChildScrollView(
                                   padding: const EdgeInsets.all(16),
-                                  child: CommunicationPanel(child: _details()),
+                                  child: CommunicationPanel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                                    if (communicationWorkspaceStaged)
+                                      CommunicationSectionTitle(_section == 'contacts' ? 'Conversation setup' : 'Session details'),
+                                    _details(),
+                                  ])),
                                 ),
                               ),
                             ],
@@ -1144,5 +1200,5 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
               );
             },
           ),
-  );
+  ));
 }

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'communication_workspace_layout.dart';
+
 import 'package:clinic_system_pro/features/chat/data/clinic_chat_read_state_remote_data_source.dart';
 
 /// P24G.S01: an explicit read-only view, not an automatic mark-as-read.
@@ -91,13 +93,15 @@ class _ClinicChatReadStateScreenState extends State<ClinicChatReadStateScreen> {
     final allowed =
         widget.source.read.sessionNavigationGuard.canAccessProtectedRoutes;
     final value = allowed ? _value : null;
-    return Scaffold(
+    return communicationWorkspaceFrame(context, Scaffold(
       key: const ValueKey('p24g-read-state-screen'),
       appBar: AppBar(title: const Text('Conversation read state')),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
+            if (communicationWorkspaceStaged)
+              const CommunicationSectionTitle('Acknowledgement record'),
             const Text(
               'The server owns each participant’s read marker. '
               'This view does not acknowledge messages or change read state.',
@@ -139,6 +143,6 @@ class _ClinicChatReadStateScreenState extends State<ClinicChatReadStateScreen> {
           ],
         ),
       ),
-    );
+    ));
   }
 }

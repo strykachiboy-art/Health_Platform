@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'communication_workspace_layout.dart';
+
 import 'package:clinic_system_pro/features/chat/data/clinic_chat_read_remote_data_source.dart';
 import 'package:clinic_system_pro/features/chat/data/models/clinic_chat_read_models.dart';
 
@@ -140,7 +142,7 @@ class _ClinicChatConversationScreenState
         widget.dataSource.sessionNavigationGuard.canAccessProtectedRoutes;
     final conversation = _conversation;
     final page = _messages;
-    return Scaffold(
+    return communicationWorkspaceFrame(context, Scaffold(
       appBar: AppBar(
         title: const Text('Conversation'),
         actions: [
@@ -216,6 +218,6 @@ class _ClinicChatConversationScreenState
                 ],
               ],
             ),
-    );
+    ));
   }
 }

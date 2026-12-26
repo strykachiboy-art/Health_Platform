@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'communication_workspace_layout.dart';
+
 import 'chat_lazy_list.dart';
 
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
@@ -729,16 +731,7 @@ class _ClinicChatTextConversationScreenState
         ? 'You'
         : 'Staff #${item.senderId}';
 
-    return Container(
-      key: ValueKey('chat-c-message-${item.id}'),
-      margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-      child: Column(
-        crossAxisAlignment:
-            isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+    final senderDetails = <Widget>[
               Text(
                 senderLabel,
                 style: TextStyle(
@@ -751,8 +744,8 @@ class _ClinicChatTextConversationScreenState
               Text(
                 _formatTime(item.createdAt),
                 style: TextStyle(
-                  fontSize: 11,
-                  color: colorScheme.onSurface.withValues(alpha: 0.5),
+                  fontSize: communicationWorkspaceStaged ? 12 : 11,
+                  color: communicationWorkspaceStaged ? colorScheme.onSurfaceVariant : colorScheme.onSurface.withValues(alpha: 0.5),
                 ),
               ),
               if (item.priority != ClinicMessagePriority.normal) ...[
@@ -775,8 +768,18 @@ class _ClinicChatTextConversationScreenState
                   ),
                 ),
               ],
-            ],
-          ),
+                ];
+    return Container(
+      key: ValueKey('chat-c-message-${item.id}'),
+      margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+      child: Column(
+        crossAxisAlignment:
+            isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        children: [
+          if (communicationWorkspaceStaged)
+            Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: senderDetails)
+          else
+            Row(mainAxisSize: MainAxisSize.min, children: senderDetails),
           const SizedBox(height: 4),
           Container(
             constraints: const BoxConstraints(maxWidth: 520),
@@ -789,7 +792,9 @@ class _ClinicChatTextConversationScreenState
                 bottomLeft: Radius.circular(isMe ? 16 : 4),
                 bottomRight: Radius.circular(isMe ? 4 : 16),
               ),
+              border: communicationWorkspaceStaged ? Border.all(color: colorScheme.outlineVariant) : null,
               boxShadow: [
+                if (!communicationWorkspaceStaged)
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.04),
                   blurRadius: 4,
@@ -854,20 +859,20 @@ class _ClinicChatTextConversationScreenState
                     onPressed: !_uncertain ? () => _openFinalEngagement(item.id) : null,
                     style: TextButton.styleFrom(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      minimumSize: Size.zero,
+                      minimumSize: communicationWorkspaceStaged ? const Size(44, 36) : Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                    child: const Text('Read / react / mention', style: TextStyle(fontSize: 11)),
+                    child: const Text('Read / react / mention', style: TextStyle(fontSize: communicationWorkspaceStaged ? 12 : 11)),
                   ),
                   TextButton(
                     key: ValueKey('chat-c-reply-${item.id}'),
                     onPressed: () => _reply(item),
                     style: TextButton.styleFrom(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      minimumSize: Size.zero,
+                      minimumSize: communicationWorkspaceStaged ? const Size(44, 36) : Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                    child: const Text('Reply', style: TextStyle(fontSize: 11)),
+                    child: const Text('Reply', style: TextStyle(fontSize: communicationWorkspaceStaged ? 12 : 11)),
                   ),
                   if (item.kind == ClinicMessageKind.text && item.senderId == _currentUserIdHint)
                     TextButton(
@@ -875,10 +880,10 @@ class _ClinicChatTextConversationScreenState
                       onPressed: () => _edit(item),
                       style: TextButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        minimumSize: Size.zero,
+                        minimumSize: communicationWorkspaceStaged ? const Size(44, 36) : Size.zero,
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
-                      child: const Text('Edit', style: TextStyle(fontSize: 11)),
+                      child: const Text('Edit', style: TextStyle(fontSize: communicationWorkspaceStaged ? 12 : 11)),
                     ),
                   if (item.kind == ClinicMessageKind.text && item.senderId == _currentUserIdHint)
                     TextButton(
@@ -886,10 +891,10 @@ class _ClinicChatTextConversationScreenState
                       onPressed: () => _delete(item),
                       style: TextButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        minimumSize: Size.zero,
+                        minimumSize: communicationWorkspaceStaged ? const Size(44, 36) : Size.zero,
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
-                      child: const Text('Delete', style: TextStyle(fontSize: 11, color: Colors.redAccent)),
+                      child: const Text('Delete', style: TextStyle(fontSize: communicationWorkspaceStaged ? 12 : 11, color: Colors.redAccent)),
                     ),
                 ],
               ),
@@ -913,14 +918,7 @@ class _ClinicChatTextConversationScreenState
     final routineRefresh = _live?.showVerifiedDuringRefresh == true && !_uncertain && !_media.outcomeUnconfirmed;
     final editor = _editing;
     final replying = _replying;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          conversation != null ? conversation.displayTitle : 'Clinic conversation',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [
+    final actions = <Widget>[
           if (chatFStaged && conversation?.kind == ClinicChatKind.group && conversation?.patientId == null)
             IconButton(key: const ValueKey('chat01-members'), icon: const Icon(Icons.group_add_outlined, semanticLabel: 'Group members'), onPressed: allowed && enabled ? () async {
               await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => Chat01ManagementScreen(read: widget.dataSource, conversationId: widget.conversationId)));
@@ -985,9 +983,8 @@ class _ClinicChatTextConversationScreenState
                 : null,
             icon: const Icon(Icons.refresh_outlined),
           ),
-        ],
-      ),
-      body: !allowed
+    ];
+    final history = !allowed
           ? const Center(
               key: ValueKey('chat-c-locked'),
               child: Text('Conversation access unavailable.'),
@@ -1006,7 +1003,7 @@ class _ClinicChatTextConversationScreenState
                       : widget.mediaEnabled
                       ? 'Server-authorized chat media · online only'
                       : 'Online text messaging · no media or realtime delivery',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey.shade600),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: communicationWorkspaceStaged ? Theme.of(context).colorScheme.onSurfaceVariant : Colors.grey.shade600),
                 ),
                 if (_loading)
                   const LinearProgressIndicator(
@@ -1073,7 +1070,7 @@ class _ClinicChatTextConversationScreenState
                             }
                           } : null,
                           icon: const Icon(Icons.arrow_upward, size: 16),
-                          label: Text('Load older messages (${page.total - page.items.length} remaining)'),
+                          label: Text(communicationWorkspaceStaged ? 'Older messages · page ${page.page + 1}' : 'Load older messages (${page.total - page.items.length} remaining)'),
                         ),
                       ),
                     ),
@@ -1125,13 +1122,57 @@ class _ClinicChatTextConversationScreenState
                             }
                           } : null,
                           icon: const Icon(Icons.arrow_downward, size: 16),
-                          label: const Text('Load newer messages'),
+                          label: Text(communicationWorkspaceStaged ? 'Newer messages · page ${page.page - 1}' : 'Load newer messages'),
                         ),
                       ),
                     ),
                 ],
               ],
-            ),
+            );
+    return communicationWorkspaceFrame(context, LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = communicationWorkspaceStaged && constraints.maxWidth < 680;
+        final inspector = communicationWorkspaceStaged && constraints.maxWidth >= 960 &&
+            allowed &&
+            (!widget.realtimeEnabled || _live?.isReady == true || routineRefresh);
+        return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          conversation != null ? conversation.displayTitle : 'Clinic conversation',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        actions: compact ? null : actions,
+      ),
+      body: compact || (inspector && conversation != null)
+          ? Column(children: [
+              if (compact)
+                Material(
+                  color: Theme.of(context).colorScheme.surfaceContainerLow,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(children: actions),
+                  ),
+                ),
+              Expanded(child: inspector && conversation != null
+                  ? Row(children: [
+                      Expanded(child: history),
+                      const VerticalDivider(width: 1),
+                      SizedBox(width: 236, child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          const CommunicationSectionTitle('Conversation details'),
+                          CommunicationContextField('Conversation ID', '#${conversation.id}'),
+                          const Divider(),
+                          CommunicationContextField('Type', conversation.kind.name),
+                          CommunicationContextField('Status', conversation.status.name),
+                          CommunicationContextField('History', page == null ? 'Not loaded' : 'Page ${page.page} · ${page.total} messages'),
+                        ]),
+                      )),
+                    ])
+                  : history),
+            ])
+          : history,
       bottomNavigationBar:
           !allowed || (widget.realtimeEnabled && _live?.isReady != true && !routineRefresh)
           ? null
@@ -1214,7 +1255,7 @@ class _ClinicChatTextConversationScreenState
                             : 'Write text message',
                         counterText: '',
                         filled: true,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(communicationWorkspaceStaged ? 8 : 18)),
                       ),
                     ),
                     Row(
@@ -1258,7 +1299,9 @@ class _ClinicChatTextConversationScreenState
                 ),
               ),
             ),
-    );
+        );
+      },
+    ));
   }
 
   // The server enforces authorization; this is only a UI hint.

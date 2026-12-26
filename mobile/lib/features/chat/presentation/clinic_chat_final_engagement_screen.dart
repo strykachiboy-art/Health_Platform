@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'communication_workspace_layout.dart';
+
 import 'package:clinic_system_pro/features/chat/data/clinic_chat_final_engagement_remote_data_source.dart';
 import 'package:clinic_system_pro/features/chat/data/clinic_chat_read_remote_data_source.dart';
 
@@ -157,13 +159,15 @@ class _ClinicChatFinalEngagementScreenState
         !_source.writeLocked &&
         _unread != null;
     final message = widget.messageId;
-    return Scaffold(
+    return communicationWorkspaceFrame(context, Scaffold(
       key: const ValueKey('p24g-final-engagement'),
       appBar: AppBar(title: const Text('Chat server state')),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (communicationWorkspaceStaged)
+              const CommunicationSectionTitle('Verified message engagement'),
             const Text(
               'Unread counts and message engagement are verified by '
               'the backend. Opening a message does not mark it read.',
@@ -307,6 +311,6 @@ class _ClinicChatFinalEngagementScreenState
           ],
         ),
       ),
-    );
+    ));
   }
 }

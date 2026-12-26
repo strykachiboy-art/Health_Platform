@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+
+import 'communication_workspace_layout.dart';
 import 'package:flutter/foundation.dart' as platform show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:printing/printing.dart';
@@ -506,7 +508,7 @@ class _ClinicChatMediaComposerState extends State<ClinicChatMediaComposer>
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Private attachments', style: Theme.of(context).textTheme.titleSmall),
+        Text('Private attachments', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: communicationWorkspaceStaged ? FontWeight.w600 : null)),
         Wrap(
           spacing: 8,
           children: [
@@ -859,8 +861,10 @@ class _ClinicChatMediaAttachmentTileState
   }
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) {
+    final content = Column(
     mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: communicationWorkspaceStaged ? CrossAxisAlignment.start : CrossAxisAlignment.center,
     children: [
       Text(widget.attachment.fileName ??
           (widget.attachment.mimeType.startsWith('audio/') ? 'Voice note' : 'Private attachment'),
@@ -918,5 +922,9 @@ class _ClinicChatMediaAttachmentTileState
         ),
       if (_notice != null) Text(_notice!),
     ],
-  );
+    );
+    return communicationWorkspaceStaged
+        ? CommunicationPanel(padding: const EdgeInsets.all(10), child: content)
+        : content;
+  }
 }

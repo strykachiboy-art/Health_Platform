@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'communication_workspace_layout.dart';
+
 import '../data/patient_waiting_state.dart';
 import '../data/consultation_sync.dart';
 
@@ -18,7 +20,7 @@ class CommunicationPanel extends StatelessWidget {
       child: Material(
         color: colors.surfaceContainerLow,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(communicationWorkspaceStaged ? 8 : 16),
           side: BorderSide(color: colors.outlineVariant),
         ),
         clipBehavior: Clip.antiAlias,
@@ -42,14 +44,14 @@ class CommunicationHeading extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         DecoratedBox(
-          decoration: BoxDecoration(color: colors.primaryContainer, borderRadius: BorderRadius.circular(12)),
+          decoration: BoxDecoration(color: communicationWorkspaceStaged ? colors.surfaceContainerHighest : colors.primaryContainer, borderRadius: BorderRadius.circular(communicationWorkspaceStaged ? 8 : 12)),
           child: Padding(padding: const EdgeInsets.all(12), child: Icon(icon, color: colors.onPrimaryContainer)),
         ),
         const SizedBox(width: 12),
         Expanded(child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: theme.textTheme.titleLarge),
+            Text(title, style: communicationWorkspaceStaged ? theme.textTheme.titleMedium : theme.textTheme.titleLarge),
             const SizedBox(height: 4),
             Text(subtitle, style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant)),
           ],
@@ -103,11 +105,16 @@ class PatientWaitingPanel extends StatelessWidget {
         ]),
         const SizedBox(height: 8),
         Text(state.description),
+        if (communicationWorkspaceStaged) ...[
+          const Divider(height: 24),
+          CommunicationContextField('Admission', state.canRequestAdmission ? 'Request permitted by server' : 'Not verified as eligible'),
+          const CommunicationContextField('Media', 'Not connected'),
+        ],
         const SizedBox(height: 16),
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
+          decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(communicationWorkspaceStaged ? 8 : 12)),
           child: const Column(children: [
             Icon(Icons.videocam_off_outlined, size: 32),
             SizedBox(height: 8),
