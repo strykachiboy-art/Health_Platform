@@ -1,3 +1,4 @@
+import '../../administration/presentation/clinic_governance_layout.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -308,6 +309,7 @@ class _ClinicSettingsScreenState extends State<ClinicSettingsScreen> {
         if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         if (_message != null) Text(_message!, style: TextStyle(color: Theme.of(context).colorScheme.primary)),
         if (_busy) const LinearProgressIndicator(),
+        GovernanceColumns(breakpoint: clinicGovernanceStaged ? 900 : double.infinity, primary: [
         _section('Communication permissions', 'Clinic policy only; server security and authorization still apply.', [
           for (final entry in chatFlagLabels.entries) SwitchListTile(key: ValueKey('win10-chat-${entry.key}'), title: Text(entry.value), value: _flags[entry.key]!, onChanged: _editable ? (value) => _edit(() => _flags[entry.key] = value) : null),
         ]),
@@ -317,6 +319,7 @@ class _ClinicSettingsScreenState extends State<ClinicSettingsScreen> {
           for (final type in chatAttachmentTypes) CheckboxListTile(title: Text('${type[0].toUpperCase()}${type.substring(1)} attachments'), value: _attachments.contains(type), onChanged: _editable ? (value) => _edit(() { if (value == true) { _attachments.add(type); } else { _attachments.remove(type); } }) : null),
         ]),
         _section('Message management', 'Retention and editing/deletion windows are enforced by the backend.', [_limit('message_edit_window_seconds'), _limit('message_delete_window_seconds'), _limit('retention_days')]),
+        ], secondary: [
         _section('Department restrictions', 'Choose from verified departments in the current clinic.', [
           SwitchListTile(title: const Text('Restrict department conversations'), value: _restricted, onChanged: _editable ? (value) => _edit(() => _restricted = value) : null),
           if (_restricted || _departmentIds.isNotEmpty) _departmentChoices(),
@@ -327,6 +330,7 @@ class _ClinicSettingsScreenState extends State<ClinicSettingsScreen> {
         ]),
         _section('Deployment-controlled capabilities', 'Read-only. This editor cannot certify or activate runtime capabilities.', [
           for (final title in ['Protected image import', 'Clinical still capture', 'Live audio/video collaboration']) ListTile(leading: const Icon(Icons.lock_outline), title: Text(title), subtitle: const Text('Server gated • Runtime availability not verified')),
+        ]),
         ]),
         const SizedBox(height: 12),
         FilledButton.icon(key: const ValueKey('win10-chat-review'), onPressed: _editable ? _save : null, icon: const Icon(Icons.fact_check_outlined), label: const Text('Review policy changes')),

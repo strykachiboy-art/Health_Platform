@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/features/administration/presentation/clinic_governance_screen.dart';
+import 'package:clinic_system_pro/features/administration/presentation/clinic_governance_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/facilities_workspace_screen.dart';
 import 'package:clinic_system_pro/features/administration/presentation/facilities_workspace_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/hr_workspace_layout.dart';
@@ -1958,6 +1960,13 @@ GoRouter createAppRouter({
                     defaultValue: true,
                   ),
                 );
+              if (state.uri.queryParameters['scope'] == 'governance') {
+                return clinicGovernanceStaged
+                    ? ClinicGovernanceScreen(source: source, onOpen: (path) async {
+                        if (context.mounted && guard.canAccessProtectedRoutes) await context.push<void>(path);
+                      })
+                    : const Scaffold(body: Center(child: Text('Clinic configuration unavailable.')));
+              }
               if (state.uri.queryParameters['scope'] == 'facilities') {
                 return facilitiesWorkspaceStaged
                     ? FacilitiesWorkspaceScreen(source: source)

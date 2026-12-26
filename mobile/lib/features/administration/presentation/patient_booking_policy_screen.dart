@@ -1,3 +1,4 @@
+import 'clinic_governance_layout.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -142,6 +143,8 @@ class _PatientBookingPolicyScreenState extends State<PatientBookingPolicyScreen>
         if (policy != null) ...[
           Text('Settings version: ${policy.version}'),
           if (!policy.enabled) const Text('Clinic settings are disabled. Editing is unavailable.'),
+          GovernanceColumns(breakpoint: clinicGovernanceStaged ? 850 : double.infinity, primary: [
+            GovernancePanel(title: 'Selection', children: [
           for (final role in SaWorkspaceRemote.bookingRoles) ...[
             Text('Selected $role staff IDs'),
             if (_draft[role]!.isEmpty) const Text('None'),
@@ -152,6 +155,9 @@ class _PatientBookingPolicyScreenState extends State<PatientBookingPolicyScreen>
               ),
             ]),
           ],
+            ]),
+          ], secondary: [
+            GovernancePanel(title: 'Candidate directory', children: [
           Text('Verified candidates — page ${policy.page}'),
           for (final item in policy.candidates) CheckboxListTile(
             key: ValueKey('booking-staff-${item.id}'),
@@ -171,9 +177,11 @@ class _PatientBookingPolicyScreenState extends State<PatientBookingPolicyScreen>
               }
             }) : null,
           ),
-          Row(children: [
+          Wrap(children: [
             TextButton(onPressed: _busy || policy.page == 1 ? null : () => unawaited(_load(page: policy.page - 1, preserve: true)), child: const Text('Previous page')),
             TextButton(onPressed: _busy || !policy.hasNext ? null : () => unawaited(_load(page: policy.page + 1, preserve: true)), child: const Text('Next page')),
+          ]),
+            ]),
           ]),
           FilledButton(onPressed: editable && jsonEncode(_selection()) != jsonEncode(policy.staff) ? () => unawaited(_save()) : null, child: const Text('Review eligibility changes')),
         ],

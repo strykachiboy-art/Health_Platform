@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/administration/presentation/clinic_governance_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/facilities_workspace_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/hr_workspace_layout.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
@@ -36,6 +37,7 @@ class SaWorkspaceScreen extends StatefulWidget {
     this.entrySession,
     this.entryFields = const {},
     this.facilitiesDesk,
+    this.governanceDesk,
     this.onWritePending,
   });
   final SaWorkspaceRemote source;
@@ -43,6 +45,7 @@ class SaWorkspaceScreen extends StatefulWidget {
   final SaSession? entrySession;
   final Map<String, String> entryFields;
   final FacilitiesDesk? facilitiesDesk;
+  final GovernanceDesk? governanceDesk;
   final ValueChanged<bool>? onWritePending;
   @override
   State<SaWorkspaceScreen> createState() => _SaWorkspaceScreenState();
@@ -163,6 +166,13 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
            !widget.facilitiesDesk!.operations.any((op) => widget.source.allows(s, op)))) {
         throw const SaUnavailable();
       }
+      if (widget.governanceDesk != null &&
+          (!clinicGovernanceStaged || !widget.source.adminMode || widget.source.doctorMode ||
+           widget.facilitiesDesk != null || widget.entryOperation != null ||
+           s.actor.role.trim().toLowerCase() != 'admin' ||
+           !widget.governanceDesk!.operations.any((op) => widget.source.allows(s, op)))) {
+        throw const SaUnavailable();
+      }
       if (!_entryMatches(s)) {
         throw const SaUnavailable();
       }
@@ -171,7 +181,8 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       }
       setState(() {
         _session = s;
-        _operation = widget.facilitiesDesk?.operations.firstWhere((op) => widget.source.allows(s, op)) ?? widget.entryOperation ??
+        _operation = widget.governanceDesk?.operations.firstWhere((op) => widget.source.allows(s, op)) ??
+            widget.facilitiesDesk?.operations.firstWhere((op) => widget.source.allows(s, op)) ?? widget.entryOperation ??
             ((widget.source.adminMode || widget.source.doctorMode)
                 ? SaOperation.staffMemberships
                 : SaOperation.operations);
@@ -193,7 +204,8 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
 
   void _select(SaOperation? next) {
     if (next == null || _busy || _review != null || widget.entryOperation != null ||
-        (widget.facilitiesDesk != null && !widget.facilitiesDesk!.operations.contains(next))) {
+        (widget.facilitiesDesk != null && !widget.facilitiesDesk!.operations.contains(next)) ||
+        (widget.governanceDesk != null && !widget.governanceDesk!.operations.contains(next))) {
       return;
     }
     _clearFields();
@@ -206,11 +218,11 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     });
   }
 
-  String get _workspaceTitle => widget.source.doctorMode
+  String get _workspaceTitle => widget.governanceDesk?.label ?? (widget.source.doctorMode
       ? 'Doctor clinic resources and personal records'
       : widget.source.adminMode
       ? 'Clinic administration workspace'
-      : 'Super Admin workspace';
+      : 'Super Admin workspace');
 
   String _title(SaOperation op) {
     if (!widget.source.doctorMode) return op.title;
@@ -262,7 +274,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
         if (_valid(g, s)) {
           setState(() {
             _result = r;
-            _hrReadQuery = (_hrEnabled && _hrOperation(op)) || widget.facilitiesDesk != null ? fields : null;
+            _hrReadQuery = (_hrEnabled && _hrOperation(op)) || widget.facilitiesDesk != null || widget.governanceDesk != null ? fields : null;
           });
         }
       }
@@ -321,7 +333,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       value is Map || value is List ? _encoder.convert(value) : value.toString();
 
   Widget _record(Map<String, dynamic> data) {
-    if ((_hrEnabled && _hrOperation(_operation)) || widget.facilitiesDesk != null) {
+    if ((_hrEnabled && _hrOperation(_operation)) || widget.facilitiesDesk != null || widget.governanceDesk != null) {
       return Card(
         margin: const EdgeInsets.only(bottom: 8),
         child: Padding(
@@ -554,6 +566,17 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
     setState(() => _fields.putIfAbsent('id', TextEditingController.new).text = '$id');
   }
 
+  void _governanceAction(SaOperation next, String field, String value) {
+    final s = _session;
+    if (widget.governanceDesk == null || !widget.governanceDesk!.operations.contains(next) ||
+        s == null || !widget.source.current(s) || !widget.source.allows(s, next) ||
+        _busy || _review != null || _facilitiesSelected == null) {
+      return;
+    }
+    _select(next);
+    setState(() => _fields.putIfAbsent(field, TextEditingController.new).text = value);
+  }
+
   Widget _field(SaField f) {
     final enabled = !_busy && _review == null;
     if (f.kind == SaKind.salaries) {
@@ -616,7 +639,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       onChanged: (_) {
         if (const {'item_id', 'staff_id', 'ward_id', 'patient_id'}.contains(f.key)) {
           setState(() => _clearDependent(f.key));
-        } else if ((_hrEnabled && _hrOperation(_operation)) || widget.facilitiesDesk != null) {
+        } else if ((_hrEnabled && _hrOperation(_operation)) || widget.facilitiesDesk != null || widget.governanceDesk != null) {
           setState(() {});
         }
       },
@@ -711,13 +734,15 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       );
     }
     final facilities = widget.facilitiesDesk;
+    final governance = widget.governanceDesk;
     final available = SaOperation.values
-        .where((op) => (facilities == null || facilities.operations.contains(op)) && widget.source.allows(s, op) &&
+        .where((op) => (facilities == null || facilities.operations.contains(op)) &&
+            (governance == null || governance.operations.contains(op)) && widget.source.allows(s, op) &&
             (widget.entryOperation == null || op == widget.entryOperation))
         .toList();
     final review = _review;
     final result = _result;
-    final hr = facilities == null && _hrEnabled && _hrOperation(_operation);
+    final hr = facilities == null && governance == null && _hrEnabled && _hrOperation(_operation);
     final intro = <Widget>[
           Text(
             s.clinic == null
@@ -819,7 +844,7 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             ),
           if (_operation == SaOperation.adminStockMovements && s.clinic != null)
             OutlinedButton.icon(onPressed: _busy || review != null ? null : _findMovement, icon: const Icon(Icons.search), label: const Text('Browse item movement references')),
-          if (facilities == null && !hr && widget.entryOperation == null && !_busy && review == null &&
+          if (facilities == null && governance == null && !hr && widget.entryOperation == null && !_busy && review == null &&
               available.any((op) => op == SaOperation.adminBatchCreate))
             Wrap(spacing: 8, children: [
               for (final op in const [SaOperation.adminSuppliers, SaOperation.adminSupplierCreate,
@@ -924,19 +949,25 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
               ),
           ],
     ];
-    if (facilities != null) {
+    if (facilities != null || governance != null) {
       final selected = _facilitiesSelected;
       final isRead = !_operation.writes;
       final related = _relatedDetail(_operation);
       final resultCurrent = result != null && _hrReadQuery != null &&
           _values().entries.every((e) => _hrReadQuery![e.key] == e.value);
       return FacilitiesLayout(
-        key: const ValueKey('facilities-contract-workspace'),
-        title: facilities.label,
+        key: ValueKey(governance == null ? 'facilities-contract-workspace' : 'governance-contract-workspace'),
+        title: governance?.label ?? facilities!.label,
         subtitle: 'Clinic #${s.clinic} · ${_operation.group}',
         primaryTitle: isRead ? 'Worklist & filters' : 'Prepare change',
         secondaryTitle: review != null ? 'Review and confirm' : isRead ? 'Record inspector' : 'Server outcome',
         primary: [
+          if (governance == GovernanceDesk.settings)
+            const Text('Choose registry or lifecycle operations. Updates require the existing server review.'),
+          if (governance == GovernanceDesk.integrations)
+            const Text('Metadata only. Secrets are excluded; provider setup remains in its separately gated workflow.'),
+          if (governance == GovernanceDesk.lab)
+            const Text('Search for a clinic-owned lab test, then enter the exact price. The server rechecks the selected record.'),
           if (facilities == FacilitiesDesk.theatres)
             const Text('Register a theatre room. The current Admin contract does not expose a theatre list or clinical bookings.'),
           ...form,
@@ -949,7 +980,8 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             if (result.rows.isEmpty) const FacilitiesEmpty('No matching records returned.'),
             for (final row in result.rows)
               FacilitiesRow(
-                title: facilitiesRecordTitle(row), subtitle: facilitiesRecordSummary(row),
+                title: governance == GovernanceDesk.integrations && row['provider'] is String ? row['provider'] as String : facilitiesRecordTitle(row),
+                subtitle: governance == GovernanceDesk.integrations && row['is_enabled'] is bool ? (row['is_enabled'] == true ? 'Enabled' : 'Disabled') : facilitiesRecordSummary(row),
                 reference: row['id'] == null ? '—' : '#${row['id']}',
                 selected: identical(row, selected) && resultCurrent,
                 onTap: !_busy && resultCurrent ? () => setState(() => _facilitiesSelected = row) : null,
@@ -969,6 +1001,16 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             const FacilitiesEmpty('Select a returned record to inspect its fields.')
           else ...[
             _record(selected),
+            if (governance == GovernanceDesk.settings && selected['id'] is int)
+              for (final op in const [SaOperation.adminClinicDetail, SaOperation.adminClinicBranches, SaOperation.adminClinicProfile])
+                if (available.contains(op) && op != _operation)
+                  OutlinedButton(onPressed: _busy ? null : () => _governanceAction(op, 'id', selected['id'].toString()), child: Text(op.title)),
+            if (governance == GovernanceDesk.integrations && selected['provider'] is String)
+              for (final op in [SaOperation.adminIntegrationDetail,
+                if (selected['is_enabled'] == false) SaOperation.adminIntegrationEnable,
+                if (selected['is_enabled'] == true) SaOperation.adminIntegrationDisable])
+                if (available.contains(op) && op != _operation)
+                  OutlinedButton(onPressed: _busy ? null : () => _governanceAction(op, 'provider', selected['provider'] as String), child: Text(op.title)),
             if (related != null && available.contains(related) && selected['id'] is int)
               OutlinedButton.icon(
                 onPressed: _busy ? null : () => _openRelated(related, selected),

@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/administration/presentation/clinic_governance_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/facilities_workspace_layout.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_workforce_policy.dart';
 import 'package:clinic_system_pro/features/administration/presentation/hr_workspace_layout.dart';
@@ -193,6 +194,15 @@ List<Wd05AdministrationLink> wd05AdministrationLinks({
           icon: Icons.palette_outlined,
         ),
       );
+    }
+    if (clinicGovernanceStaged) {
+      links.add(const Wd05AdministrationLink(
+        id: 'clinic_governance',
+        title: 'Clinic configuration & governance',
+        path: '/administration/clinic-workspace?scope=governance',
+        description: 'Clinic settings, branding, communication, integration metadata, storage, reports and lab prices',
+        icon: Icons.tune_outlined,
+      ));
     }
     if (facilitiesWorkspaceStaged) {
       links.add(const Wd05AdministrationLink(

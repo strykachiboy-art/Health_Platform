@@ -1,3 +1,4 @@
+import '../../administration/presentation/clinic_governance_layout.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../data/storage_observation.dart';
@@ -5,7 +6,8 @@ import '../data/storage_observation_remote.dart';
 import 'storage_usage_charts.dart';
 
 class StorageDashboard extends StatefulWidget {
-  const StorageDashboard({super.key, required this.remote});
+  const StorageDashboard({super.key, required this.remote, this.embedded = false});
+  final bool embedded;
   final StorageObservationRemote remote;
   @override
   State<StorageDashboard> createState() => _StorageDashboardState();
@@ -91,10 +93,14 @@ class _StorageDashboardState extends State<StorageDashboard> {
     final period=widget.remote.current?_period:null;
     final data = widget.remote.current ? (_previous && period!=null?period.previous.overview:_data) : null;
     return Scaffold(
-      appBar: AppBar(title: const Text('Storage intelligence'), actions: [
+      appBar: widget.embedded ? null : AppBar(title: const Text('Storage intelligence'), actions: [
         IconButton(tooltip: 'Refresh storage history', onPressed: _loading || !widget.remote.current ? null : () => unawaited(_load()), icon: const Icon(Icons.refresh)),
       ]),
       body: Column(children:[
+        if (widget.embedded) Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Row(children: [
+          Expanded(child: Text('Storage intelligence', style: Theme.of(context).textTheme.titleLarge)),
+          IconButton(tooltip: 'Refresh storage history', onPressed: _loading || !widget.remote.current ? null : () => unawaited(_load()), icon: const Icon(Icons.refresh)),
+        ])),
         if(widget.remote.current) Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:8),child:
           DropdownButton<String>(isExpanded:true,value:_preset,
             items:[const DropdownMenuItem(value:'latest',child:Text('Latest observations')),
@@ -157,7 +163,7 @@ class _StorageOverviewViewState extends State<StorageOverviewView> {
     final data = widget.data;
     final rows = data.observations;
     final row = rows.isEmpty ? null : rows[_index];
-    return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1120), child: ListView(
+    return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: clinicGovernanceStaged ? 1480 : 1120), child: ListView(
       key: const ValueKey('storage-overview'),
       padding: const EdgeInsets.all(16),
       children: [
@@ -188,25 +194,32 @@ class _StorageOverviewViewState extends State<StorageOverviewView> {
                 : Row(crossAxisAlignment: CrossAxisAlignment.start,children: [Expanded(child: measured),const SizedBox(width: 12),Expanded(child: allocation)]);
           }),
           const SizedBox(height: 12),
-          _QuotaCard(quota: row.quota),
+          if (clinicGovernanceStaged) StorageUsageCharts(observations: rows, selected: row),
           const SizedBox(height: 12),
+          GovernanceColumns(breakpoint: clinicGovernanceStaged ? 850 : double.infinity, primary: [
+          _QuotaCard(quota: row.quota),
+          ], secondary: [
           _Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Coverage & reconciliation', style: theme.textTheme.titleMedium),
             Text('${row.categories.values.where((c) => c.measuredBytes != null).length} / ${row.categories.length} categories have measured bytes.'),
             Text(storageReviewLabel(row)),
             const Text('This is a recorded snapshot. Review incomplete sources before interpreting growth or available capacity.'),
           ])),
+          ]),
           const SizedBox(height: 12),
-          _Surface(child: StorageUsageCharts(observations: rows, selected: row)),
+          if (!clinicGovernanceStaged) _Surface(child: StorageUsageCharts(observations: rows, selected: row)),
           const SizedBox(height: 12),
+          GovernanceColumns(breakpoint: clinicGovernanceStaged ? 850 : double.infinity, primary: [
           _Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start,children: [
             Text('Observation history',style: theme.textTheme.titleMedium),
             const Text('Recorded lower bounds. Changes may reflect measurement coverage, not actual growth.'),
             const SizedBox(height: 12),
-            for (final item in rows.take(10).toList().reversed) _HistoryBar(item: item,maximum: rows.fold<int>(0,(max,r) => r.knownBytes > max ? r.knownBytes : max)),
-            if (rows.length > 10) const Text('Showing the latest 10 bars; all returned observations can be selected above.'),
+            for (final item in rows.take(10).toList().reversed)
+              if (clinicGovernanceStaged) ListTile(dense: true, title: Text(_stamp(item.observedAt)), subtitle: Text(storageBytes(item.knownBytes)), selected: item.id == row.id, onTap: () => setState(() => _index = rows.indexOf(item)))
+              else _HistoryBar(item: item,maximum: rows.fold<int>(0,(max,r) => r.knownBytes > max ? r.knownBytes : max)),
+            if (rows.length > 10) Text(clinicGovernanceStaged ? 'Showing the latest 10 observations; all returned observations can be selected above.' : 'Showing the latest 10 bars; all returned observations can be selected above.'),
           ])),
-          const SizedBox(height: 12),
+          ], secondary: [
           _Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start,children: [
             Text('Storage breakdown & reconciliation',style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
@@ -217,6 +230,7 @@ class _StorageOverviewViewState extends State<StorageOverviewView> {
             const SizedBox(height: 8),
             const Text('Unmeasured sources (including PACS, shared profile images and other clinical documents) are not included in known measured storage.'),
           ])),
+          ]),
         ],
       ],
     )));

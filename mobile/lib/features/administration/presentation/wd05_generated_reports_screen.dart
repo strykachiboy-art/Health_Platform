@@ -1,3 +1,4 @@
+import 'clinic_governance_layout.dart';
 import 'dart:async';
 
 import '../data/rel01_report_save_stub.dart' if (dart.library.io) '../data/rel01_report_save_io.dart';
@@ -239,6 +240,8 @@ class _Wd05GeneratedReportsScreenState
           key: ValueKey('wd05-report-scope-notice'),
         ),
         const SizedBox(height: 16),
+        GovernanceColumns(breakpoint: clinicGovernanceStaged ? 900 : double.infinity, primary: [
+          GovernancePanel(title: 'Report filters & generation', children: [
         const Text('Choose a category and format to generate. Date filters refer to report data when generating, and to creation dates when browsing history.'),
         DropdownButton<String>(
           key: const ValueKey('wd05-report-type-filter'),
@@ -302,6 +305,9 @@ class _Wd05GeneratedReportsScreenState
           Text('${_selectedReport!.type} / ${_selectedReport!.format} · ${_selectedReport!.createdUtc.toIso8601String()}'),
           if (_selectedReport!.downloadAvailable) OutlinedButton.icon(onPressed: _loading ? null : () => unawaited(_download(_selectedReport!)), icon: const Icon(Icons.download), label: const Text('Save authorized report')),
         ],
+          ]),
+        ], secondary: [
+          GovernancePanel(title: 'Generated report history', children: [
         if (snapshot != null) ...[
           Text(
             'Reports on page ${snapshot.page}: ${snapshot.items.length} of ${snapshot.total}',
@@ -341,6 +347,8 @@ class _Wd05GeneratedReportsScreenState
             ],
           ),
         ],
+          ]),
+        ]),
       ],
     );
   }

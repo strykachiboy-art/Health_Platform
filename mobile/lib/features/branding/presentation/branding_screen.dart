@@ -1,3 +1,4 @@
+import '../../administration/presentation/clinic_governance_layout.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -848,7 +849,9 @@ class _BrandingScreenState extends State<BrandingScreen> {
           ? const Center(
               child: Text('Branding is locked pending release certification.'),
             )
-          : ListView(
+          : Center(child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: clinicGovernanceStaged && !widget.platform ? 1440 : double.infinity),
+              child: ListView(
               padding: const EdgeInsets.all(20),
               children: [
                 const Text(
@@ -1097,7 +1100,7 @@ class _BrandingScreenState extends State<BrandingScreen> {
                   ],
                 ],
               ],
-            ),
+            ))),
     );
   }
 }
