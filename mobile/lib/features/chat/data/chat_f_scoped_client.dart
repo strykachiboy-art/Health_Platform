@@ -261,9 +261,28 @@ class ChatFScopedClient {
       }
       final parsed = jsonDecode(utf8.decode(buffer.takeBytes()));
       await check();
-      if (parsed is! Map<String, dynamic> ||
-          parsed['success'] != true ||
-          parsed['data'] is! Map<String, dynamic>) {
+      if (parsed is! Map<String, dynamic> || parsed['success'] != true) {
+        throw const FormatException('Invalid server reply');
+      }
+      // The accepted-parent member selector uses the existing paginated
+      // participant endpoint (array plus pagination envelope). No other
+      // protected operation accepts this response shape.
+      final meetingMembers = RegExp(
+        r'^api/v1/chat/conversations/[1-9][0-9]*/participants\?page=[1-9][0-9]*&per_page=50&status=accepted$',
+      ).hasMatch(path);
+      if (meetingMembers) {
+        if (body != null || patch || put || bytes != null ||
+            grant != null || parsed['data'] is! List) {
+          throw const FormatException('Invalid meeting membership reply');
+        }
+        return {
+          'items': parsed['data'],
+          'page': parsed['page'],
+          'per_page': parsed['per_page'],
+          'has_next': parsed['has_next'],
+        };
+      }
+      if (parsed['data'] is! Map<String, dynamic>) {
         throw const FormatException('Invalid server reply');
       }
       final data = parsed['data'] as Map<String, dynamic>;

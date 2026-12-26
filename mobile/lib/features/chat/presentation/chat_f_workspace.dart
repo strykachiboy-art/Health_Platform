@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'communication_workspace_layout.dart';
+import 'case_meeting_workspace.dart';
 
 import 'chat_lazy_list.dart';
 import 'package:uuid/uuid.dart';
@@ -929,6 +930,16 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
             ),
           ],
         ),
+        if (communicationWorkspaceStaged && !patient &&
+            row['kind'] == 'meeting' && row['my_status'] == 'accepted')
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: OutlinedButton.icon(
+              onPressed: _canAct ? () => _openMeeting(row['id'] as int) : null,
+              icon: const Icon(Icons.groups_outlined),
+              label: const Text('Open meeting workspace'),
+            ),
+          ),
         if (!patient &&
             row['kind'] == 'meeting' &&
             row['creator_id'] == _user &&
@@ -951,6 +962,18 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
         ],
       ],
     );
+  }
+
+  Future<void> _openMeeting([int? id]) async {
+    if (!_canAct || !chatFStaged || !communicationWorkspaceStaged || widget.patientOnly) {
+      return;
+    }
+    await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+      builder: (_) => CaseMeetingWorkspace(read: widget.read, meetingId: id),
+    ));
+    if (_current) {
+      await _load();
+    }
   }
 
   bool get _pagedCollaboration => _section != 'sessions' || widget.conversationId != null;
@@ -1100,6 +1123,14 @@ class _ChatFWorkspaceState extends State<ChatFWorkspace> with WidgetsBindingObse
         },
       ),
       actions: [
+        if (chatFStaged && communicationWorkspaceStaged && !widget.patientOnly &&
+            widget.conversationId == null && _section == 'sessions' &&
+            widget.initialStaffId == null)
+          TextButton.icon(
+            onPressed: _canAct ? () => _openMeeting() : null,
+            icon: const Icon(Icons.event_available_outlined),
+            label: const Text('Meeting invitations'),
+          ),
         if (chatFStaged && !widget.patientOnly && widget.conversationId == null && _role == 'admin')
           TextButton.icon(onPressed: _canAct ? () async {
             await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => Chat01ManagementScreen(read: widget.read)));
