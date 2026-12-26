@@ -94,6 +94,7 @@ import 'package:clinic_system_pro/features/appointments/data/models/appointment_
 import 'package:clinic_system_pro/features/patients/data/patient_remote_data_source.dart';
 import 'package:clinic_system_pro/features/patient_portal/data/patient_portal_remote_data_source.dart';
 import 'package:clinic_system_pro/features/patient_portal/presentation/patient_portal_screen.dart';
+import 'package:clinic_system_pro/features/patient_portal/presentation/patient_portal_layout.dart';
 import 'package:clinic_system_pro/features/patient_portal/presentation/patient_section_screen.dart';
 import 'package:clinic_system_pro/features/patients/data/patient_allergy_remote_data_source.dart';
 import 'package:clinic_system_pro/features/patients/data/doctor_observation_source.dart';
@@ -983,6 +984,28 @@ GoRouter createAppRouter({
               }
               return PatientPortalScreen(
                 source: source,
+                onOpenNotifications: patientPortalWorkspaceStaged &&
+                    notificationSource != null && notificationActions != null
+                    ? () { if (context.mounted && sessionNavigationGuard?.canAccessProtectedRoutes == true) { context.push<void>('/notifications'); } }
+                    : null,
+                onOpenAccount: patientPortalWorkspaceStaged
+                    ? () { if (context.mounted && sessionNavigationGuard?.canAccessProtectedRoutes == true) { context.push<void>('/account'); } }
+                    : null,
+                onOpenAppHome: patientPortalWorkspaceStaged
+                    ? () { if (context.mounted && sessionNavigationGuard?.canAccessProtectedRoutes == true) { context.go('/home'); } }
+                    : null,
+                onOpenSession: patientPortalWorkspaceStaged
+                    ? () { if (context.mounted && sessionNavigationGuard?.canAccessProtectedRoutes == true) { context.go('/login?session=1'); } }
+                    : null,
+                onOpenIntegratedRadiology: patientPortalWorkspaceStaged &&
+                    rad01F3Staged && rad01F1Source != null
+                    ? () async {
+                        if (context.mounted && sessionNavigationGuard?.canAccessProtectedRoutes == true &&
+                            rad01F1Source.guard.canAccessProtectedRoutes) {
+                          await context.push<void>('/rad01-f3/copies');
+                        }
+                      }
+                    : null,
                 transfusionSource: bbSource,
                 onOpenTransfusions: bbSource == null ? null : () async {
                   await context.push<void>('/blood-bank');

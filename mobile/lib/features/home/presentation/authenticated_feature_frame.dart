@@ -9,6 +9,7 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 import 'package:clinic_system_pro/features/home/presentation/authenticated_home_screen.dart';
 import 'package:clinic_system_pro/features/home/presentation/windows_workstation_shortcuts.dart';
 import 'package:clinic_system_pro/features/home/presentation/global_navigation_shell.dart';
+import 'package:clinic_system_pro/features/patient_portal/presentation/patient_portal_layout.dart';
 
 /// Shared navigation around existing feature routes. It never authenticates a
 /// request or grants role/clinic permission; the backend checks every request.
@@ -167,6 +168,17 @@ class _AuthenticatedFeatureFrameState extends State<AuthenticatedFeatureFrame> {
           widget.location == destination.path ||
           widget.location.startsWith('${destination.path}/'),
     );
+    // The portal renders its own patient navigation. The frame continues to
+    // own session verification and destroys the child on session invalidation.
+    if (patientPortalWorkspaceStaged &&
+        available &&
+        role.trim().toLowerCase() == 'patient' &&
+        widget.location == '/patient-portal') {
+      return KeyedSubtree(
+        key: ValueKey('wd02-workspace-$_workspaceEpoch'),
+        child: widget.child,
+      );
+    }
     if (globalNavigationStaged) {
       final notifications = destinations.where((d) => d.id == 'notifications');
       final notification = notifications.isEmpty ? null : notifications.first;

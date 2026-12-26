@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'patient_portal_layout.dart';
 import 'package:clinic_system_pro/features/patient_portal/data/patient_portal_remote_data_source.dart';
 
 /// Each view reads only the server-owned, enrolled Patient's records.
@@ -52,6 +53,39 @@ class _PatientPrescriptionDetailPageState
     }
   }
 
+  Widget _prescriptionWorkspace(Map<String, dynamic> details,
+      List<Map<String, dynamic>> items) => LayoutBuilder(builder: (context, bounds) {
+    final medicines = PatientCarePanel(title: 'Medication instructions', children: [
+      if (items.isEmpty) const Text('No medicine items returned for this prescription.'),
+      for (final item in items) ...[
+        Text('${item['medicine'] ?? 'Medicine unavailable'}',
+          style: Theme.of(context).textTheme.titleMedium),
+        Text('Strength: ${item['strength'] ?? 'Not specified'}'),
+        Text('Dosage: ${item['dosage'] ?? 'Not specified'}'),
+        Text('Frequency: ${item['frequency'] ?? 'Not specified'}'),
+        Text('Duration: ${item['duration'] ?? 'Not specified'}'),
+        Text('Route: ${item['route'] ?? 'Not specified'}'),
+        Text('Quantity: ${item['quantity'] ?? 'Not specified'}'),
+        Text('Instructions: ${item['instructions'] ?? 'Not specified'}'),
+        const Divider(),
+      ],
+    ]);
+    return ListView(padding: EdgeInsets.all(bounds.maxWidth < 600 ? 14 : 24), children: [
+      Text('Prescription #${details['id']}', style: Theme.of(context).textTheme.headlineSmall),
+      const SizedBox(height: 16),
+      PatientCareColumns(
+        primary: medicines,
+        secondary: PatientCarePanel(title: 'Prescription record', children: [
+          Text('Status: ${details['status']}'),
+          Text('Issued: ${details['issued_at'] ?? 'Not specified'}'),
+          Text('Expires: ${details['expires_at'] ?? 'Not specified'}'),
+          const SizedBox(height: 12),
+          const Text('Follow your prescribing clinician’s instructions. This view does not change a medication order.'),
+        ]),
+      ),
+    ]);
+  });
+
   @override
   Widget build(BuildContext context) {
     final details = _data;
@@ -69,6 +103,8 @@ class _PatientPrescriptionDetailPageState
                 'Prescription details unavailable. Refresh your session.',
               ),
             )
+          : patientPortalWorkspaceStaged
+          ? _prescriptionWorkspace(details, items)
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -241,6 +277,85 @@ class _PatientInvoiceDetailPageState extends State<PatientInvoiceDetailPage> {
     }
   }
 
+  List<Widget> _paymentActions(Map<String, dynamic> data) => [
+                if (data['sandbox_checkout_available'] == true)
+                  FilledButton(
+                    onPressed: _checkoutAttempted || _saving ? null : _checkout,
+                    child: const Text('Paystack TEST checkout'),
+                  )
+                else
+                  const Text(
+                    'Online payment is unavailable until the clinic enables verified sandbox checkout.',
+                  ),
+                if (_notice != null) Text(_notice!),
+                if (_checkoutUrl != null) ...[
+                  const SizedBox(height: 8),
+                  SelectableText(
+                    _checkoutUrl!,
+                    key: const ValueKey('s13-checkout-link'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        Clipboard.setData(ClipboardData(text: _checkoutUrl!)),
+                    icon: const Icon(Icons.copy_outlined),
+                    label: const Text('Copy test checkout link'),
+                  ),
+                ],
+  ];
+
+  Widget _invoiceWorkspace(Map<String, dynamic> data,
+      List<Map<String, dynamic>> items, List<Map<String, dynamic>> payments) {
+    final currency = data['currency'] ?? '';
+    return LayoutBuilder(builder: (context, bounds) => ListView(
+      padding: EdgeInsets.all(bounds.maxWidth < 600 ? 14 : 24),
+      children: [
+        Text('Invoice ${data['invoice_number']}',
+          style: Theme.of(context).textTheme.headlineSmall),
+        Text('Status: ${data['status']}'),
+        const SizedBox(height: 16),
+        PatientCareColumns(
+          primary: PatientCareStack(children: [
+            PatientCarePanel(title: 'Balance summary', children: [
+              _fact(context, 'Outstanding', '${data['outstanding_balance']} $currency', emphasized: true),
+              const Divider(),
+              _fact(context, 'Total', '${data['total_amount']} $currency'),
+              _fact(context, 'Paid', '${data['amount_paid']} $currency'),
+            ]),
+            PatientCarePanel(title: 'Services charged', children: [
+              if (items.isEmpty) const Text('No invoice line items returned.'),
+              for (final item in items) ...[
+                ListTile(contentPadding: EdgeInsets.zero,
+                  title: Text('${item['description']}'),
+                  subtitle: Text('Quantity ${item['quantity']} · Unit price ${item['unit_price']}'),
+                  trailing: Text('${item['subtotal']} $currency')),
+                const Divider(height: 1),
+              ],
+            ]),
+          ]),
+          secondary: PatientCareStack(children: [
+            PatientCarePanel(title: 'Payment history', children: [
+              if (payments.isEmpty) const Text('No payments recorded for this invoice.'),
+              for (final payment in payments)
+                ListTile(contentPadding: EdgeInsets.zero,
+                  title: Text('${payment['amount']} ${payment['currency'] ?? ''}'),
+                  subtitle: Text('${payment['method']} · ${payment['status']}')),
+            ]),
+            PatientCarePanel(title: 'Payment options', children: _paymentActions(data)),
+          ]),
+        ),
+      ],
+    ));
+  }
+
+  Widget _fact(BuildContext context, String label, String value, {bool emphasized = false}) =>
+    Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: Text(label)),
+        Flexible(child: Text(value, textAlign: TextAlign.end,
+          style: emphasized ? Theme.of(context).textTheme.titleLarge : Theme.of(context).textTheme.titleSmall)),
+      ],
+    ));
+
   @override
   Widget build(BuildContext context) {
     final data = _data;
@@ -258,6 +373,8 @@ class _PatientInvoiceDetailPageState extends State<PatientInvoiceDetailPage> {
           ? const Center(
               child: Text('Invoice details unavailable. Refresh your session.'),
             )
+          : patientPortalWorkspaceStaged
+          ? _invoiceWorkspace(data, items, payments)
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -305,29 +422,7 @@ class _PatientInvoiceDetailPageState extends State<PatientInvoiceDetailPage> {
                     ),
                   ),
                 const SizedBox(height: 12),
-                if (data['sandbox_checkout_available'] == true)
-                  FilledButton(
-                    onPressed: _checkoutAttempted || _saving ? null : _checkout,
-                    child: const Text('Paystack TEST checkout'),
-                  )
-                else
-                  const Text(
-                    'Online payment is unavailable until the clinic enables verified sandbox checkout.',
-                  ),
-                if (_notice != null) Text(_notice!),
-                if (_checkoutUrl != null) ...[
-                  const SizedBox(height: 8),
-                  SelectableText(
-                    _checkoutUrl!,
-                    key: const ValueKey('s13-checkout-link'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        Clipboard.setData(ClipboardData(text: _checkoutUrl!)),
-                    icon: const Icon(Icons.copy_outlined),
-                    label: const Text('Copy test checkout link'),
-                  ),
-                ],
+                ..._paymentActions(data),
               ],
             ),
     );
@@ -335,8 +430,10 @@ class _PatientInvoiceDetailPageState extends State<PatientInvoiceDetailPage> {
 }
 
 class PatientCareMessagesPage extends StatefulWidget {
-  const PatientCareMessagesPage({super.key, required this.actions});
+  const PatientCareMessagesPage({super.key, required this.actions, this.embedded = false, this.attemptedConversationIds});
   final PatientPortalServiceActions actions;
+  final bool embedded;
+  final Set<int>? attemptedConversationIds;
 
   @override
   State<PatientCareMessagesPage> createState() =>
@@ -345,6 +442,9 @@ class PatientCareMessagesPage extends StatefulWidget {
 
 class _PatientCareMessagesPageState extends State<PatientCareMessagesPage> {
   List<Map<String, dynamic>>? _conversations;
+  int? _selectedId;
+  bool _failed = false;
+  late final _attempted = widget.attemptedConversationIds ?? <int>{};
   @override
   void initState() {
     super.initState();
@@ -357,19 +457,89 @@ class _PatientCareMessagesPageState extends State<PatientCareMessagesPage> {
       if (mounted) {
         setState(() {
           _conversations = result;
+          _failed = false;
         });
       }
     } on Object {
       if (mounted) {
         setState(() {
           _conversations = const [];
+          _failed = true;
         });
       }
     }
   }
 
+  Widget _embeddedInbox() => LayoutBuilder(builder: (context, bounds) {
+    if (_conversations == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_failed) {
+      return Center(child: Padding(padding: const EdgeInsets.all(20),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Care messages unavailable. Check your connection and session.'),
+          TextButton(onPressed: () => unawaited(_load()), child: const Text('Retry')),
+        ])));
+    }
+    final selected = _selectedId;
+    final wide = bounds.maxWidth >= 900;
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: EdgeInsets.all(wide ? 24 : 12),
+      child: Row(children: [
+        Visibility(
+          visible: wide || selected == null,
+          maintainState: true,
+          child: SizedBox(
+            width: wide ? 345 : bounds.maxWidth - 24,
+            child: Material(
+              color: scheme.surface,
+              borderRadius: BorderRadius.circular(10),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Padding(padding: const EdgeInsets.all(16),
+                  child: Text('Care messages', style: Theme.of(context).textTheme.titleLarge)),
+                const Divider(height: 1),
+                Expanded(child: _conversations!.isEmpty
+                  ? const Center(child: Padding(padding: EdgeInsets.all(16),
+                    child: Text('No approved patient-care conversation is available.')))
+                  : ListView(children: [
+                    for (final item in _conversations!)
+                      ListTile(
+                        key: ValueKey('s13-care-conversation-${item['id']}'),
+                        leading: const Icon(Icons.forum_outlined),
+                        title: Text('${item['title']}'),
+                        selected: item['id'] is int && item['id'] == selected,
+                        selectedTileColor: scheme.primaryContainer,
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: item['id'] is int && (item['id'] as int) > 0
+                          ? () => setState(() => _selectedId = item['id'] as int)
+                          : null,
+                      ),
+                  ])),
+              ]),
+            ),
+          ),
+        ),
+        SizedBox(width: wide ? 16 : 0),
+        if (wide || selected != null)
+          Expanded(child: selected == null
+            ? const Center(child: Text('Select a conversation'))
+            : _CareThread(
+                key: ValueKey('ui22-thread-$selected'),
+                actions: widget.actions, id: selected, embedded: true,
+                onBack: () => setState(() => _selectedId = null),
+                previousAttempt: _attempted.contains(selected),
+                onAttempt: () => _attempted.add(selected),
+              )),
+      ]),
+    );
+  });
+
   @override
   Widget build(BuildContext context) {
+    if (widget.embedded) {
+      return _embeddedInbox();
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('My care messages')),
       body: _conversations == null
@@ -410,9 +580,12 @@ class _PatientCareMessagesPageState extends State<PatientCareMessagesPage> {
 }
 
 class _CareThread extends StatefulWidget {
-  const _CareThread({required this.actions, required this.id});
+  const _CareThread({super.key, required this.actions, required this.id,
+    this.embedded = false, this.onBack, this.previousAttempt = false, this.onAttempt});
   final PatientPortalServiceActions actions;
   final int id;
+  final bool embedded, previousAttempt;
+  final VoidCallback? onBack, onAttempt;
   @override
   State<_CareThread> createState() => _CareThreadState();
 }
@@ -421,7 +594,7 @@ class _CareThreadState extends State<_CareThread> {
   final _draft = TextEditingController();
   List<Map<String, dynamic>>? _items;
   bool _sending = false;
-  bool _sendAttempted = false;
+  late bool _sendAttempted = widget.previousAttempt;
   String? _notice;
 
   @override
@@ -462,6 +635,7 @@ class _CareThreadState extends State<_CareThread> {
     if (content.isEmpty || content.length > 2000) {
       return;
     }
+    widget.onAttempt?.call();
     setState(() {
       _sendAttempted = true;
       _sending = true;
@@ -490,11 +664,13 @@ class _CareThreadState extends State<_CareThread> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Care conversation')),
-    body: Column(
+  Widget _threadBody() => Column(
       children: [
+        if (widget.embedded) ListTile(
+          leading: IconButton(onPressed: _sending ? null : widget.onBack,
+            tooltip: 'Back to messages', icon: const Icon(Icons.arrow_back)),
+          title: const Text('Care conversation'),
+        ),
         Expanded(
           child: _items == null
               ? const Center(child: CircularProgressIndicator())
@@ -536,6 +712,14 @@ class _CareThreadState extends State<_CareThread> {
           ),
         ),
       ],
-    ),
-  );
+    );
+
+  @override
+  Widget build(BuildContext context) => widget.embedded
+    ? Material(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(10),
+        child: _threadBody(),
+      )
+    : Scaffold(appBar: AppBar(title: const Text('Care conversation')), body: _threadBody());
 }
