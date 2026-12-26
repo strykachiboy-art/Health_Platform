@@ -9,6 +9,7 @@ import '../../auth/data/auth_session_coordinator.dart';
 import 'role_gap_fleet_workspace.dart';
 import 'role_gap_operations_workspace.dart';
 import 'operational_ambulance_workspace.dart';
+import '../data/operational_ambulance_client.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_operations_policy.dart';
 import '../data/ambulance_lifecycle_remote_data_source.dart';
 import 'ambulance_lifecycle_screen.dart';
@@ -396,7 +397,7 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
                 source: AmbulanceLifecycleRemoteDataSource(reader: source), driverOnly: true)));
               if (mounted) { await _load(); }
             }, child: const Text('Authorized trip lifecycle')),
-            if (ambulanceOperationalStaged && const {'admin','ambulance_coordinator','ambulance_dispatcher','paramedic','emt'}.contains(_verifiedRole))
+            if (!ambulanceOperationalUiStaged && ambulanceOperationalStaged && const {'admin','ambulance_coordinator','ambulance_dispatcher','paramedic','emt'}.contains(_verifiedRole))
               OutlinedButton(onPressed: () async {
                 final id = _tripDetail!.id;
                 final source = widget.dataSource;
@@ -406,6 +407,30 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
                 if (mounted) { await _load(); }
               }, child: const Text('Crew, receiving team and milestones')),
           ],
+          if (ambulanceOperationalUiStaged && allowed && _opsReady && !_busy &&
+              _tripDetail != null && operationalRoles.contains(_verifiedRole) &&
+              operationalActiveStatuses.contains(_tripDetail!.status))
+            OutlinedButton.icon(
+              key: const ValueKey('ui20b-trip-operational'),
+              icon: const Icon(Icons.groups_outlined, size: 18),
+              label: const Text('Receiving team and handover'),
+              onPressed: () async {
+                final id = _tripDetail?.id;
+                final source = widget.dataSource;
+                final generation = _generation;
+                final revision = source.sessionNavigationGuard.revision;
+                if (id == null || !_current(source, generation, revision) || !_opsReady) return;
+                await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                  builder: (_) => OperationalAmbulanceWorkspace(
+                    tripId: id,
+                    read: ClinicChatReadRemoteDataSource(
+                      apiClient: source.apiClient, loadSession: source.loadSession,
+                      sessionNavigationGuard: source.sessionNavigationGuard),
+                  ),
+                ));
+                if (_current(source, generation, revision) && _opsReady) await _detail(id);
+              },
+            ),
           if (ambulanceGpsStaged && allowed && _opsReady && !_busy && _tripDetail != null &&
               const {'dispatched','en_route_to_pickup','at_pickup','patient_on_board','en_route_to_destination'}.contains(_tripDetail!.status))
             OutlinedButton(
@@ -422,7 +447,7 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
               },
               child: const Text('GPS tracking (staged)'),
             ),
-          if (chatFStaged && allowed && _opsReady && !_busy && _tripDetail != null)
+          if (!ambulanceOperationalUiStaged && chatFStaged && allowed && _opsReady && !_busy && _tripDetail != null)
             OutlinedButton(
               key: const ValueKey('ambulance-communications-entry'),
               onPressed: () async {

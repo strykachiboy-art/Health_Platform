@@ -26,6 +26,8 @@ import 'package:clinic_system_pro/features/ambulance/data/ambulance_lifecycle_re
 import 'package:clinic_system_pro/features/ambulance/data/ambulance_invoice_link_remote_data_source.dart';
 import 'package:clinic_system_pro/features/ambulance/presentation/ambulance_read_screen.dart';
 import 'package:clinic_system_pro/features/ambulance/presentation/ambulance_workspace_layout.dart';
+import 'package:clinic_system_pro/features/ambulance/presentation/operational_ambulance_workspace.dart';
+import 'package:clinic_system_pro/features/ambulance/data/operational_ambulance_client.dart';
 import 'package:clinic_system_pro/features/ambulance/data/models/ambulance_read.dart';
 import 'package:clinic_system_pro/features/ambulance/presentation/ambulance_dispatch_screen.dart';
 import 'package:clinic_system_pro/features/ambulance/presentation/ambulance_lifecycle_screen.dart';
@@ -456,6 +458,20 @@ class _P23IWorkspaceScreenState extends State<P23IWorkspaceScreen> {
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _open(AmbulanceLifecycleScreen(source: widget.lifecycleSource(),
                 driverOnly: _role == 'driver'))),
+            if (ambulanceOperationalUiStaged && operationalRoles.contains(_role))
+              ListTile(
+                key: const ValueKey('ui20b-hub-operational'),
+                leading: const Icon(Icons.groups_outlined),
+                title: const Text('Receiving team & duty roster'),
+                subtitle: const Text('Assigned trip teams, coverage and arrival handover'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  final source = widget.ambulanceReader;
+                  unawaited(_open(OperationalAmbulanceWorkspace(read: ClinicChatReadRemoteDataSource(
+                    apiClient: source.apiClient, loadSession: source.loadSession,
+                    sessionNavigationGuard: source.sessionNavigationGuard))));
+                },
+              ),
           ]),
           secondary: AmbulancePanel(title: 'Related workflow', children: [
             if (_role == 'admin')
