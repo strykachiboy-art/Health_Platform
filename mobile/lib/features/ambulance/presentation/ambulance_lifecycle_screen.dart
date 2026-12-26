@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'ambulance_workspace_layout.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_operations_policy.dart';
 import '../data/ambulance_selection.dart';
 import 'ambulance_selection_picker.dart';
@@ -31,6 +32,7 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
   AmbulanceLifecycleCommand? _command;
   bool _reviewed = false;
   bool _stationary = false;
+  bool get _stationaryRequired => roleGapOperationsStaged || (ambulanceWorkspaceStaged && widget.driverOnly);
   bool _busy = false;
   bool _locked = false;
   String? _message;
@@ -243,7 +245,7 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
   );
 
   Future<void> _inspect() async {
-    if (!_current || _busy || widget.source.writeAttempted || (roleGapOperationsStaged && !_stationary)) {
+    if (!_current || _busy || widget.source.writeAttempted || (_stationaryRequired && !_stationary)) {
       return;
     }
     late final AmbulanceLifecycleCommand command;
@@ -293,7 +295,7 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
     final inspection = _inspection;
     if (!_current ||
         _busy ||
-        (roleGapOperationsStaged && !_stationary) ||
+        (_stationaryRequired && !_stationary) ||
         !_reviewed ||
         command == null ||
         inspection == null ||
@@ -323,7 +325,7 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
         ],
       ),
     );
-    if (!_accept(generation) || approved != true || (roleGapOperationsStaged && !_stationary)) {
+    if (!_accept(generation) || approved != true || (_stationaryRequired && !_stationary)) {
       return;
     }
     setState(() {
@@ -375,19 +377,34 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
     final isTrip =
         _kind != AmbulanceLifecycleKind.vehicleStatus &&
         _kind != AmbulanceLifecycleKind.registerVehicle;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Ambulance operations')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
+    if (ambulanceWorkspaceStaged && widget.driverOnly && !_stationary) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Ambulance')),
+        body: AmbulanceDesk(title: 'Assigned trip lifecycle',
+          subtitle: 'Only interact when the vehicle is stationary.',
+          primary: AmbulancePanel(title: 'Safe interaction', children: [
+            CheckboxListTile(value: _stationary,
+              title: const Text('I confirm the vehicle is stationary and safe to interact with'),
+              onChanged: _current && !_busy ? (value) => setState(() {
+                _stationary = value == true;
+                _reviewed = false;
+              }) : null),
+          ])),
+      );
+    }
+    final form = <Widget>[
             const Text(
               'Online-only, server-owned ambulance operations. No automatic retries.',
             ),
-            if (roleGapOperationsStaged) CheckboxListTile(value: _stationary,
+            if (_stationaryRequired) CheckboxListTile(value: _stationary,
               title: const Text('I confirm the vehicle is stationary and safe to interact with'),
-              onChanged: _current && !_busy ? (value) => setState(() { _stationary = value == true; _reviewed = false; }) : null),
+              onChanged: _current && !_busy ? (value) {
+                setState(() { _stationary = value == true; _reviewed = false; });
+                if (ambulanceWorkspaceStaged && widget.driverOnly && !_stationary) {
+                  _clearSelections();
+                  _edited();
+                }
+              } : null),
             DropdownButton<AmbulanceLifecycleKind>(
               key: const ValueKey('p23i-s07-action'),
               value: _kind,
@@ -448,9 +465,11 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
               _field('p23i-s07-capacity', 'Vehicle capacity', _capacity),
             ],
             const SizedBox(height: 16),
+    ];
+    final review = <Widget>[
             OutlinedButton(
               key: const ValueKey('p23i-s07-inspect'),
-              onPressed: _current && !_busy && (!roleGapOperationsStaged || _stationary) && !widget.source.writeAttempted && (!_statusAction || _selectedStatus != null)
+              onPressed: _current && !_busy && (!_stationaryRequired || _stationary) && !widget.source.writeAttempted && (!_statusAction || _selectedStatus != null)
                   ? () => unawaited(_inspect())
                   : null,
               child: const Text('Inspect server evidence'),
@@ -476,7 +495,7 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
                   _current &&
                       !_busy &&
                       _reviewed &&
-                      (!roleGapOperationsStaged || _stationary) &&
+                      (!_stationaryRequired || _stationary) &&
                       _inspection != null &&
                       !widget.source.writeAttempted
                   ? () => unawaited(_apply())
@@ -491,6 +510,23 @@ class _AmbulanceLifecycleScreenState extends State<AmbulanceLifecycleScreen> {
                 '#${_confirmation!.trip?.id ?? _confirmation!.vehicle?.id}',
                 key: const ValueKey('p23i-s07-confirmed'),
               ),
+    ];
+    if (ambulanceWorkspaceStaged) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Ambulance')),
+        body: AmbulanceFormBody(title: 'Trip and vehicle operations', subtitle: 'Use freshly verified evidence for a single authorized change.',
+          form: form, review: review),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ambulance operations')),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            ...form,
+            ...review,
           ],
         ),
       ),

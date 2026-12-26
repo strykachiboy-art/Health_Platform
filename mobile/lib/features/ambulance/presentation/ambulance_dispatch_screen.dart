@@ -6,6 +6,7 @@ import '../data/ambulance_selection.dart';
 import 'ambulance_selection_picker.dart';
 
 import 'package:flutter/material.dart';
+import 'ambulance_workspace_layout.dart';
 import 'package:clinic_system_pro/features/ambulance/data/ambulance_dispatch_remote_data_source.dart';
 import 'package:clinic_system_pro/features/ambulance/data/models/ambulance_dispatch.dart';
 import 'package:clinic_system_pro/features/ambulance/data/models/ambulance_read.dart';
@@ -460,15 +461,11 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
         _reviewed &&
         _inspection != null &&
         !widget.source.dispatchWriteAttempted;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Ambulance request and dispatch')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: <Widget>[
+    final form = <Widget>[
           const Text(
             'Authorized dispatch management only. One-shot writes; backend owns all assignments and statuses.',
           ),
-          Row(
+          Wrap(spacing: 8, runSpacing: 8,
             children: <Widget>[
               OutlinedButton(
                 key: const ValueKey('p23i-s06-create-tab'),
@@ -477,7 +474,6 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
                     : () => _switch(AmbulanceDispatchMode.create),
                 child: const Text('Request trip'),
               ),
-              const SizedBox(width: 8),
               OutlinedButton(
                 key: const ValueKey('p23i-s06-dispatch-tab'),
                 onPressed: _busy
@@ -542,6 +538,8 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
                 key: const ValueKey('p23i-s06-dispatch-evidence'),
               ),
           ],
+    ];
+    final review = <Widget>[
           CheckboxListTile(
             key: const ValueKey('p23i-s06-reviewed'),
             title: const Text('I reviewed the intended ambulance operation.'),
@@ -570,6 +568,21 @@ class _AmbulanceDispatchScreenState extends State<AmbulanceDispatchScreen> {
               'status ${_confirmed!.trip.status}.',
               key: const ValueKey('p23i-s06-confirmed'),
             ),
+    ];
+    if (ambulanceWorkspaceStaged) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Ambulance')),
+        body: AmbulanceFormBody(title: 'Request and dispatch', subtitle: 'Select authorized trip and vehicle records, then confirm once.',
+          form: form, review: review),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ambulance request and dispatch')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: <Widget>[
+            ...form,
+            ...review,
         ],
       ),
     );

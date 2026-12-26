@@ -88,8 +88,8 @@ class RoleGapFleetSource {
   const RoleGapFleetSource(this.client);
   final ChatFScopedClient client;
 
-  Future<RoleGapFleetPage> read({int page = 1}) async {
-    if (page < 1 || page > 10000) _bad();
+  Future<RoleGapFleetPage> read({int page = 1, int perPage = 25}) async {
+    if (page < 1 || page > 10000 || perPage < 1 || perPage > 100) _bad();
     final actor = await client.check();
     final role = actor.role.trim().toLowerCase();
     final own = role == 'driver';
@@ -97,9 +97,9 @@ class RoleGapFleetSource {
       throw const ChatFRejected(403);
     }
     final path = own ? 'api/v1/ambulance/vehicles/my-duty' :
-        'api/v1/ambulance/vehicles/operational-overview?page=$page&per_page=25';
+        'api/v1/ambulance/vehicles/operational-overview?page=$page&per_page=$perPage';
     final data = await client.request(path);
     await client.check();
-    return RoleGapFleetPage.parse(data, clinic: actor.clinicContextId!, ownDuty: own, page: page);
+    return RoleGapFleetPage.parse(data, clinic: actor.clinicContextId!, ownDuty: own, page: page, perPage: perPage);
   }
 }

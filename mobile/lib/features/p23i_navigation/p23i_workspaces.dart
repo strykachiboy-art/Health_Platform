@@ -25,6 +25,8 @@ import 'package:clinic_system_pro/features/ambulance/data/ambulance_dispatch_rem
 import 'package:clinic_system_pro/features/ambulance/data/ambulance_lifecycle_remote_data_source.dart';
 import 'package:clinic_system_pro/features/ambulance/data/ambulance_invoice_link_remote_data_source.dart';
 import 'package:clinic_system_pro/features/ambulance/presentation/ambulance_read_screen.dart';
+import 'package:clinic_system_pro/features/ambulance/presentation/ambulance_workspace_layout.dart';
+import 'package:clinic_system_pro/features/ambulance/data/models/ambulance_read.dart';
 import 'package:clinic_system_pro/features/ambulance/presentation/ambulance_dispatch_screen.dart';
 import 'package:clinic_system_pro/features/ambulance/presentation/ambulance_lifecycle_screen.dart';
 import 'package:clinic_system_pro/features/ambulance/presentation/ambulance_invoice_link_screen.dart';
@@ -416,6 +418,57 @@ class _P23IWorkspaceScreenState extends State<P23IWorkspaceScreen> {
             apiClient: source.apiClient, loadSession: source.loadSession,
             sessionNavigationGuard: source.sessionNavigationGuard))));
         } : null,
+      );
+    }
+    if (!billing && ambulanceWorkspaceStaged) {
+      return Scaffold(
+        key: const ValueKey('p23i-workspace-ambulance'),
+        appBar: AppBar(title: const Text('Ambulance & fleet')),
+        body: AmbulanceDesk(
+          title: 'Ambulance operations',
+          subtitle: 'Clinic-scoped dispatch, trip records and fleet workflows',
+          primary: AmbulancePanel(title: 'Clinical transport and fleet', children: [
+            if (_dispatchRoles.contains(_role))
+              ListTile(key: const ValueKey('p23i-ambulance-dispatch'),
+                leading: const Icon(Icons.local_hospital_outlined),
+                title: const Text('Request or dispatch trip'),
+                subtitle: const Text('Request, assign and confirm through the server'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _open(AmbulanceDispatchScreen(source: widget.dispatchSource()))),
+            ListTile(key: const ValueKey('p23i-ambulance-read'),
+              leading: const Icon(Icons.history),
+              title: Text(_role == 'driver' ? 'My assigned trips' : 'Trip history'),
+              subtitle: const Text('Navigate and inspect verified trip records'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _open(AmbulanceReadScreen(dataSource: widget.ambulanceReader,
+                initialKind: AmbulanceReadKind.trips))),
+            if (_role != 'driver')
+              ListTile(key: const ValueKey('ui20-hub-fleet'),
+                leading: const Icon(Icons.local_shipping_outlined),
+                title: const Text('Fleet register'),
+                subtitle: const Text('Vehicle status, service and authorized fleet records'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _open(AmbulanceReadScreen(dataSource: widget.ambulanceReader))),
+            ListTile(key: const ValueKey('p23i-ambulance-lifecycle'),
+              leading: const Icon(Icons.assignment_outlined),
+              title: const Text('Crew and trip lifecycle'),
+              subtitle: const Text('Server-authorized trip and fleet actions'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _open(AmbulanceLifecycleScreen(source: widget.lifecycleSource(),
+                driverOnly: _role == 'driver'))),
+          ]),
+          secondary: AmbulancePanel(title: 'Related workflow', children: [
+            if (_role == 'admin')
+              ListTile(key: const ValueKey('p23i-ambulance-invoice-link'),
+                leading: const Icon(Icons.receipt_long_outlined),
+                title: const Text('Link completed trip to invoice'),
+                subtitle: const Text('Admin-only matching clinic and patient'),
+                onTap: () => _open(AmbulanceInvoiceLinkScreen(source: widget.invoiceLinkSource()))),
+            if (_role != 'admin') const Text('Trip-specific tools are available after selecting an authorized record.'),
+            if (_busy) const LinearProgressIndicator(),
+            if (_message != null) Text(_message!),
+          ]),
+        ),
       );
     }
     return Scaffold(

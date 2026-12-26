@@ -3,6 +3,7 @@ import 'package:clinic_system_pro/features/ambulance/presentation/ambulance_sele
 // P23I.S08 — standalone admin review for a completed ambulance trip.
 // No automatic writes, no route registration, no retries after uncertain POST.
 import 'package:flutter/material.dart';
+import 'ambulance_workspace_layout.dart';
 import 'package:clinic_system_pro/features/ambulance/data/ambulance_invoice_link_remote_data_source.dart';
 import 'package:clinic_system_pro/features/ambulance/data/models/ambulance_invoice_link.dart';
 
@@ -249,13 +250,7 @@ class _AmbulanceInvoiceLinkScreenState
   @override
   Widget build(BuildContext context) {
     final proof = _proof;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Ambulance invoice linking')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
+    final form = <Widget>[
             const Text(
               'Admin only. Enter the invoice ID for the completed trip. '
               'Only an outstanding invoice for the same patient and clinic can be reviewed.',
@@ -263,6 +258,8 @@ class _AmbulanceInvoiceLinkScreenState
             OutlinedButton.icon(onPressed: _current && !_busy && !widget.source.writeAttempted ? _findTrip : null, icon: const Icon(Icons.search), label: const Text('Find completed trip')),
             _field('Completed trip ID', 'p23i-s08-trip-id', _tripId),
             _field('Outstanding invoice ID', 'p23i-s08-invoice-id', _invoiceId),
+    ];
+    final review = <Widget>[
             FilledButton(
               key: const ValueKey('p23i-s08-inspect'),
               onPressed: _current && !_busy && !widget.source.writeAttempted
@@ -309,6 +306,23 @@ class _AmbulanceInvoiceLinkScreenState
                 'invoice #${_confirmed!.trip.invoiceId}',
                 key: const ValueKey('p23i-s08-confirmed'),
               ),
+    ];
+    if (ambulanceWorkspaceStaged) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Ambulance')),
+        body: AmbulanceFormBody(title: 'Invoice linking', subtitle: 'Review a completed trip and the exact matching outstanding invoice.',
+          form: form, review: review),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ambulance invoice linking')),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            ...form,
+            ...review,
           ],
         ),
       ),

@@ -7,6 +7,7 @@ import '../data/role_gap_operations_source.dart';
 import '../../chat/data/chat_f_scoped_client.dart';
 import '../../chat/data/clinic_chat_read_remote_data_source.dart';
 import 'ambulance_selection_picker.dart';
+import 'ambulance_workspace_layout.dart';
 
 String operationalLabel(String value) => value.replaceAll('_',' ');
 class RoleGapOperationsEntry extends StatelessWidget {
@@ -43,6 +44,8 @@ class RoleGapOperationsWorkspace extends StatefulWidget {
 class _RoleGapOperationsWorkspaceState extends State<RoleGapOperationsWorkspace> {
   OperationPage? _page;
   List<OperationRecord> _rows=[];
+  int _historyPage=0;
+  static const _visibleHistorySize=8;
   TransferOptions? _transfer;
   Map<String,dynamic>? _summary,_report;
   DateTimeRange? _range;
@@ -73,7 +76,7 @@ class _RoleGapOperationsWorkspaceState extends State<RoleGapOperationsWorkspace>
     final previous=_page, transfer=_transfer;
     final cursor=more?(_kind=='transfer'?transfer?.next:previous?.next):0;
     if(cursor==null)return;
-    setState((){_busy=true;_notice=null;_clearForm();if(!more){_page=null;_rows=[];_transfer=null;}});
+    setState((){_busy=true;_notice=null;_clearForm();if(!more){_page=null;_rows=[];_transfer=null;_historyPage=0;}});
     try{
       if(_kind=='transfer'){
         final next=await widget.source.transferOptions(widget.resource!,after:cursor);
@@ -201,14 +204,27 @@ class _RoleGapOperationsWorkspaceState extends State<RoleGapOperationsWorkspace>
   Widget _field(String label,TextEditingController controller)=>TextField(controller:controller,enabled:_ready,onChanged:(_)=>setState(()=>_attested=false),maxLength:label=='Reason / service description'||label=='Defects'?2000:24,decoration:InputDecoration(labelText:label));
   Widget _choice(String label,List<String> values,String? current,ValueChanged<String?> setter)=>DropdownButtonFormField<String>(key:ValueKey('$label-${values.join(',')}-$current'),initialValue:values.contains(current)?current:null,isExpanded:true,decoration:InputDecoration(labelText:label),items:[for(final v in values)DropdownMenuItem(value:v,child:Text(operationalLabel(v)))],onChanged:_ready?(v)=>setState((){setter(v);_attested=false;}):null);
   Widget _record(OperationRecord r)=>Card(child:ListTile(title:Text('${operationalLabel(r.action)} · #${r.id}'),subtitle:Text(['Vehicle #${r.vehicle} · revision ${r.revision}',r.recordedAt.toLocal().toString(),if(r.target!=null)'Corrects / references #${r.target}',for(final key in ['phase','checks','defects','result','disposition','reason','quantity','unit','odometer','odometer_unit','cost','currency','description','service_summary','driver_id','ends_at','previous_driver_id','new_driver_id','gps_lease_revoked','new_driver_must_start_tracking'])if(r.payload[key]!=null)'${operationalLabel(key)}: ${r.payload[key]}'].join('\n'))));
+  Widget _historyLedger() {
+    final rows = _rows.reversed.toList(growable: false);
+    final pages = (rows.length + _visibleHistorySize - 1) ~/ _visibleHistorySize;
+    final page = pages == 0 ? 0 : _historyPage.clamp(0, pages - 1).toInt();
+    final shown = rows.skip(page * _visibleHistorySize).take(_visibleHistorySize).toList();
+    return AmbulancePanel(title: 'Record history', subtitle: 'Navigate loaded records. Server batches remain revision-checked.',
+      children: [
+        if (rows.isEmpty) const Text('No authorized records in this stream.'),
+        for (final row in shown) _record(row),
+        if (rows.isNotEmpty) AmbulancePageNavigation(page: page + 1, pages: pages,
+          total: rows.length, shown: shown.length, totalLabel: 'loaded records',
+          hasPrevious: page > 0, hasNext: page + 1 < pages,
+          onPrevious: _ready ? () => setState(() => _historyPage = page - 1) : null,
+          onNext: _ready ? () => setState(() => _historyPage = page + 1) : null),
+      ]);
+  }
   @override
   Widget build(BuildContext context){
     final actions=_actions(),action=_action,transfer=_transfer;
     final report=_report,summary=_summary;
-    return Scaffold(appBar:AppBar(title:Text('${operationalLabel(_kind)} ${widget.resource??''}')),
-      body:!_current?const Center(child:Text('Session ended. Reopen authorized workspace.')):Column(children:[
-        if(_busy)const LinearProgressIndicator(),
-        Expanded(child:ListView(padding:const EdgeInsets.all(16),children:[
+    final content = <Widget>[
           const Text('Server-owned operational records. Do not interact while driving. A record or inspection does not independently certify roadworthiness.'),
           if(_isDriver||_kind=='transfer')CheckboxListTile(value:_stationary,title:const Text('Vehicle is stationary; interaction is safe'),onChanged:_busy?null:(v)=>setState((){_stationary=v==true;_attested=false;if(!_stationary&&_isDriver){_page=null;_rows=[];_clearForm();}})),
           if(_notice!=null)Text(_notice!),
@@ -230,7 +246,7 @@ class _RoleGapOperationsWorkspaceState extends State<RoleGapOperationsWorkspace>
             OutlinedButton(onPressed:_ready?()=>unawaited(_load()):null,child:const Text('Refresh from server')),
             if(_page!=null)...[Text('Records loaded: ${_rows.length} · revision ${_page!.revision}'),if(_page!.status!=null)Text('Vehicle: ${_page!.status} · server clearance ${_page!.clearance}'),if(_page!.duty!=null)Text('Active duty #${_page!.duty!.id} · driver staff #${_page!.duty!.payload['driver_id']}')],
             if(transfer!=null)...[Text('Current driver staff #${transfer.driver??'Unavailable'} · closure revision ${transfer.revision}'),for(final row in transfer.history) _record(row)],
-            if(_page?.next!=null||transfer?.next!=null)OutlinedButton(onPressed:_ready?()=>unawaited(_load(more:true)):null,child:const Text('Load next server page')),
+            if(_page?.next!=null||transfer?.next!=null)OutlinedButton(onPressed:_ready?()=>unawaited(_load(more:true)):null,child:Text(ambulanceWorkspaceStaged?'Read next server batch':'Load next server page')),
             if(_page?.next!=null)const Text('Load remaining history before modifying a record.'),
             if(widget.source.blocked(_kind,widget.resource))const Text('A prior write is uncertain. Review server records; no further writes in this session.'),
             if(actions.isNotEmpty)_choice('Operation',actions,action,(v){_clearForm();_action=v;}),
@@ -254,10 +270,26 @@ class _RoleGapOperationsWorkspaceState extends State<RoleGapOperationsWorkspace>
               CheckboxListTile(value:_attested,title:const Text('I attest to the exact record and have checked its details'),onChanged:_ready?(v)=>setState(()=>_attested=v==true):null),
               FilledButton(onPressed:_writeable&&_attested?_submit:null,child:const Text('Review and submit once')),
             ],
-            if(_rows.isEmpty&&_page!=null)const Text('No authorized records in this stream.'),
-            for(final row in _rows.reversed.take(30))_record(row),
-            if(_rows.length>30)const Text('Showing the latest 30 loaded entries; all loaded eligible correction targets remain selectable.'),
+            if(ambulanceWorkspaceStaged) _historyLedger() else ...[
+              if(_rows.isEmpty&&_page!=null)const Text('No authorized records in this stream.'),
+              for(final row in _rows.reversed.take(30))_record(row),
+              if(_rows.length>30)const Text('Showing the latest 30 loaded entries; all loaded eligible correction targets remain selectable.'),
+            ],
           ],
+    ];
+    if (ambulanceWorkspaceStaged) {
+      return Scaffold(appBar: AppBar(title: const Text('Ambulance records')),
+        body: !_current ? const Center(child: Text('Session ended. Reopen authorized workspace.')) :
+          AmbulanceDesk(title: _isReport ? 'Historical fleet report' : 'Operational records',
+            subtitle: widget.resource == null ? 'Authorized record stream' : 'Resource #${widget.resource}',
+            primary: AmbulancePanel(title: _isReport ? 'Period and recorded measures' : operationalLabel(_kind),
+              children: [if (_busy) const LinearProgressIndicator(), ...content])));
+    }
+    return Scaffold(appBar:AppBar(title:Text('${operationalLabel(_kind)} ${widget.resource??''}')),
+      body:!_current?const Center(child:Text('Session ended. Reopen authorized workspace.')):Column(children:[
+        if(_busy)const LinearProgressIndicator(),
+        Expanded(child:ListView(padding:const EdgeInsets.all(16),children:[
+          ...content,
         ])),
       ]));
   }

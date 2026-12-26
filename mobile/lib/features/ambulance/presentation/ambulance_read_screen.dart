@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import '../../chat/data/chat_f_scoped_client.dart';
 import '../../chat/data/clinic_chat_read_remote_data_source.dart';
 import 'ambulance_call_workspace.dart';
+import 'ambulance_workspace_layout.dart';
+import '../../auth/data/auth_session_coordinator.dart';
 import 'role_gap_fleet_workspace.dart';
 import 'role_gap_operations_workspace.dart';
 import 'operational_ambulance_workspace.dart';
@@ -18,7 +20,10 @@ import 'package:clinic_system_pro/features/ambulance/data/models/ambulance_read.
 
 /// P23I.S05: standalone fleet/trip visibility; no router or mutation actions.
 class AmbulanceReadScreen extends StatefulWidget {
-  const AmbulanceReadScreen({super.key, required this.dataSource});
+  const AmbulanceReadScreen({super.key, required this.dataSource,
+    this.initialKind = AmbulanceReadKind.vehicles});
+
+  final AmbulanceReadKind initialKind;
 
   final AmbulanceReadRemoteDataSource dataSource;
 
@@ -27,7 +32,11 @@ class AmbulanceReadScreen extends StatefulWidget {
 }
 
 class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
-  AmbulanceReadKind _kind = AmbulanceReadKind.vehicles;
+  late AmbulanceReadKind _kind;
+  final _filterController = TextEditingController();
+  String? _status;
+  String _filter = '';
+  static const _pageSize = 8;
   AmbulanceReadPage<AmbulanceVehicleRead>? _vehiclesPage;
   AmbulanceReadPage<AmbulanceTripRead>? _tripsPage;
   List<AmbulanceVehicleRead> _vehicles = const [];
@@ -39,11 +48,41 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
   int _generation = 0;
   String? _verifiedRole;
   bool _stationary = false;
-  bool get _driver => roleGapOperationsStaged && _verifiedRole == 'driver';
-  bool get _opsReady => !roleGapOperationsStaged || (_verifiedRole != null && (!_driver || _stationary));
+  bool get _verifyRole => roleGapOperationsStaged || ambulanceWorkspaceStaged;
+  bool get _driver => _verifyRole && _verifiedRole == 'driver';
+  bool get _opsReady => !_verifyRole || (_verifiedRole != null && (!_driver || _stationary));
 
   Future<void> _identify() async {
-    if (!roleGapOperationsStaged) { await _load(); return; }
+    if (!_verifyRole) { await _load(); return; }
+    // The stage-only register can verify its own existing read session
+    // without requiring the separate operational transport flag.
+    if (ambulanceWorkspaceStaged && !roleGapOperationsStaged) {
+      final source = widget.dataSource;
+      final revision = source.sessionNavigationGuard.revision;
+      final generation = ++_generation;
+      try {
+        final current = await source.loadSession();
+        if (!_current(source, generation, revision)) return;
+        final actor = current.session;
+        final role = actor?.role.trim().toLowerCase();
+        if (current.disposition != AuthSessionDisposition.ready ||
+            actor == null || actor.userId <= 0 || actor.accessToken.isEmpty ||
+            actor.accessToken.trim() != actor.accessToken || (actor.clinicContextId ?? 0) <= 0 ||
+            !AmbulanceReadRemoteDataSource.allowedRoles.contains(role)) {
+          throw const AmbulanceReadSessionUnavailable();
+        }
+        setState(() {
+          _verifiedRole = role;
+          if (_driver) { _kind = AmbulanceReadKind.trips; }
+        });
+        if (!_driver) { await _load(); }
+      } on Object {
+        if (_current(source, generation, revision)) {
+          setState(() => _error = 'Verified staff session unavailable.');
+        }
+      }
+      return;
+    }
     final source = widget.dataSource;
     final revision = source.sessionNavigationGuard.revision;
     final generation = ++_generation;
@@ -52,6 +91,9 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
     try {
       final actor = await client.check();
       if (!_current(source, generation, revision)) return;
+      if (ambulanceWorkspaceStaged && !AmbulanceReadRemoteDataSource.allowedRoles.contains(actor.role.trim().toLowerCase())) {
+        throw const AmbulanceReadSessionUnavailable();
+      }
       setState(() {
         _verifiedRole = actor.role.trim().toLowerCase();
         if (_driver) { _kind = AmbulanceReadKind.trips; }
@@ -65,6 +107,7 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
   @override
   void initState() {
     super.initState();
+    _kind = widget.initialKind;
     widget.dataSource.sessionNavigationGuard.addListener(_sessionChanged);
     unawaited(_identify());
   }
@@ -72,7 +115,9 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
   @override
   void didUpdateWidget(covariant AmbulanceReadScreen old) {
     super.didUpdateWidget(old);
-    if (identical(old.dataSource, widget.dataSource)) return;
+    if (identical(old.dataSource, widget.dataSource) && old.initialKind == widget.initialKind) return;
+    _kind = widget.initialKind;
+    _status = null;
     old.dataSource.sessionNavigationGuard.removeListener(_sessionChanged);
     widget.dataSource.sessionNavigationGuard.addListener(_sessionChanged);
     _generation++;
@@ -88,10 +133,13 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
   void dispose() {
     _generation++;
     widget.dataSource.sessionNavigationGuard.removeListener(_sessionChanged);
+    _filterController.dispose();
     super.dispose();
   }
 
   void _clear() {
+    _filter = '';
+    _filterController.clear();
     _vehiclesPage = null;
     _tripsPage = null;
     _vehicles = const [];
@@ -108,6 +156,7 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
       _busy = false;
       _verifiedRole = null;
       _stationary = false;
+      _status = null;
       _error = 'Ambulance records cleared after session change.';
     });
   }
@@ -128,6 +177,7 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
     _generation++;
     setState(() {
       _kind = kind;
+      _status = null;
       _clear();
       _busy = false;
       _error = null;
@@ -136,6 +186,10 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
   }
 
   Future<void> _load({bool more = false}) async {
+    if (ambulanceWorkspaceStaged) {
+      await _loadPaged();
+      return;
+    }
     if (_busy || !_opsReady || (_driver && _kind != AmbulanceReadKind.trips)) return;
     final source = widget.dataSource;
     final revision = source.sessionNavigationGuard.revision;
@@ -244,6 +298,260 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
     }
   }
 
+  // Read only the current server page. Every page/filter change discards the
+  // selected record and rechecks the original session through the data source.
+  Future<void> _loadPaged({int targetPage = 1}) async {
+    if (_busy || !_opsReady || (_driver && _kind != AmbulanceReadKind.trips)) return;
+    final source = widget.dataSource;
+    if (!source.sessionNavigationGuard.canAccessProtectedRoutes) return;
+    final revision = source.sessionNavigationGuard.revision;
+    final generation = ++_generation;
+    final kind = _kind;
+    final status = _status;
+    setState(() {
+      _clear();
+      _busy = true;
+      _error = null;
+    });
+    try {
+      if (kind == AmbulanceReadKind.vehicles) {
+        final next = await source.fetchVehicles(page: targetPage,
+          perPage: _pageSize, status: status);
+        if (!_current(source, generation, revision)) return;
+        if (status != null && next.items.any((v) => v.status != status)) {
+          throw const FormatException('Unexpected fleet status.');
+        }
+        setState(() {
+          _vehiclesPage = next;
+          _vehicles = next.items;
+          _busy = false;
+        });
+      } else {
+        final next = await source.fetchTrips(page: targetPage,
+          perPage: _pageSize, status: status);
+        if (!_current(source, generation, revision)) return;
+        if (status != null && next.items.any((v) => v.status != status)) {
+          throw const FormatException('Unexpected trip status.');
+        }
+        setState(() {
+          _tripsPage = next;
+          _trips = next.items;
+          _busy = false;
+        });
+      }
+    } on Object {
+      if (!_current(source, generation, revision)) return;
+      setState(() {
+        _clear();
+        _busy = false;
+        _error = 'Current ambulance records unavailable or access denied.';
+      });
+    }
+  }
+
+  void _changeFilter(String value) {
+    if (_busy || !_opsReady) return;
+    setState(() {
+      _filter = value;
+      _vehicleDetail = null;
+      _tripDetail = null;
+    });
+  }
+
+  List<Widget> _detailWidgets(bool allowed) => [
+          if (_vehicleDetail != null)
+            Card(
+              key: const ValueKey('p23i-s05-vehicle-detail'),
+              child: ListTile(
+                title: Text('Vehicle #${_vehicleDetail!.id} details'),
+                subtitle: Text(
+                  'Status: ${_vehicleDetail!.status}\n'
+                  'Last service: ${_vehicleDetail!.lastServiceDate ?? 'Not recorded'}',
+                ),
+              ),
+            ),
+          if (_tripDetail != null)
+            Card(
+              key: const ValueKey('p23i-s05-trip-detail'),
+              child: ListTile(
+                title: Text('Trip #${_tripDetail!.id} details'),
+                subtitle: Text(
+                  'Status: ${_tripDetail!.status}\n'
+                  'Vehicle: ${_tripDetail!.vehicleId ?? 'Unassigned'}\n'
+                  'Pickup: ${_tripDetail!.pickupAddress ?? 'Not recorded'}\n'
+                  'Destination: ${_tripDetail!.destinationAddress ?? 'Not recorded'}',
+                ),
+              ),
+            ),
+          if (roleGapOperationsStaged && allowed && _opsReady && !_busy && _tripDetail != null && _verifiedRole != null) ...[
+            RoleGapOperationsEntry(reader: widget.dataSource, kind: 'inspection', resource: _tripDetail!.id,
+              role: _verifiedRole!, driverStaffId: _tripDetail!.driverId, onReturn: () => unawaited(_load()), label: 'Trip inspection and review'),
+            RoleGapOperationsEntry(reader: widget.dataSource, kind: 'fuel', resource: _tripDetail!.id,
+              role: _verifiedRole!, driverStaffId: _tripDetail!.driverId, onReturn: () => unawaited(_load()), label: 'Trip fuel and corrections'),
+            RoleGapOperationsEntry(reader: widget.dataSource, kind: 'transfer', resource: _tripDetail!.id,
+              role: _verifiedRole!, onReturn: () => unawaited(_load()), label: 'Driver transfer'),
+            if (_driver) OutlinedButton(onPressed: () async {
+              final source = widget.dataSource;
+              await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => AmbulanceLifecycleScreen(
+                source: AmbulanceLifecycleRemoteDataSource(reader: source), driverOnly: true)));
+              if (mounted) { await _load(); }
+            }, child: const Text('Authorized trip lifecycle')),
+            if (ambulanceOperationalStaged && const {'admin','ambulance_coordinator','ambulance_dispatcher','paramedic','emt'}.contains(_verifiedRole))
+              OutlinedButton(onPressed: () async {
+                final id = _tripDetail!.id;
+                final source = widget.dataSource;
+                await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => OperationalAmbulanceWorkspace(
+                  tripId: id, read: ClinicChatReadRemoteDataSource(apiClient: source.apiClient,
+                    loadSession: source.loadSession, sessionNavigationGuard: source.sessionNavigationGuard))));
+                if (mounted) { await _load(); }
+              }, child: const Text('Crew, receiving team and milestones')),
+          ],
+          if (ambulanceGpsStaged && allowed && _opsReady && !_busy && _tripDetail != null &&
+              const {'dispatched','en_route_to_pickup','at_pickup','patient_on_board','en_route_to_destination'}.contains(_tripDetail!.status))
+            OutlinedButton(
+              key: const ValueKey('ambulance-gps-entry'),
+              onPressed: () async {
+                final trip = _tripDetail;
+                final source = widget.dataSource;
+                if (trip == null || !source.sessionNavigationGuard.canAccessProtectedRoutes) { return; }
+                await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                  builder: (_) => AmbulanceGpsScreen(tripId: trip.id,
+                    read: ClinicChatReadRemoteDataSource(apiClient: source.apiClient,
+                      loadSession: source.loadSession, sessionNavigationGuard: source.sessionNavigationGuard)),
+                ));
+              },
+              child: const Text('GPS tracking (staged)'),
+            ),
+          if (chatFStaged && allowed && _opsReady && !_busy && _tripDetail != null)
+            OutlinedButton(
+              key: const ValueKey('ambulance-communications-entry'),
+              onPressed: () async {
+                final id = _tripDetail?.id;
+                if (id == null || !widget.dataSource.sessionNavigationGuard.canAccessProtectedRoutes) { return; }
+                final source = widget.dataSource;
+                await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                  builder: (_) => AmbulanceCallWorkspace(
+                    tripId: id,
+                    read: ClinicChatReadRemoteDataSource(
+                      apiClient: source.apiClient,
+                      loadSession: source.loadSession,
+                      sessionNavigationGuard: source.sessionNavigationGuard,
+                    ),
+                  ),
+                ));
+              },
+              child: const Text('Ambulance communications'),
+            ),
+  ];
+
+  Widget _workspace(bool allowed) {
+    final fleet = _kind == AmbulanceReadKind.vehicles;
+    final page = fleet ? _vehiclesPage : _tripsPage;
+    final vehicleRows = _vehicles.where((v) => ambulancePageMatches(_filter,
+      ['${v.id}', v.plateNumber, v.equipmentLevel, ambulanceWorkspaceLabel(v.status)])).toList();
+    final tripRows = _trips.where((t) => ambulancePageMatches(_filter,
+      ['${t.id}', ambulanceWorkspaceLabel(t.tripType), ambulanceWorkspaceLabel(t.status)])).toList();
+    final shown = fleet ? vehicleRows.length : tripRows.length;
+    final canRead = allowed && _opsReady && !_busy;
+    final statuses = fleet ? ambulanceVehicleStatuses : ambulanceTripStatuses;
+    final details = _detailWidgets(allowed);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ambulance & fleet')),
+      body: AmbulanceDesk(
+        title: fleet ? 'Fleet register' : _driver ? 'My assigned trips' : 'Trip history',
+        subtitle: fleet ? 'Clinic vehicle records and recorded readiness'
+          : 'Server-confirmed trips, current and historical',
+        toolbar: [
+          if (!_driver) ChoiceChip(
+            key: const ValueKey('p23i-s05-vehicles-tab'),
+            label: const Text('Fleet'), selected: fleet,
+            onSelected: canRead ? (_) => _select(AmbulanceReadKind.vehicles) : null),
+          ChoiceChip(
+            key: const ValueKey('p23i-s05-trips-tab'),
+            label: const Text('Trip history'), selected: !fleet,
+            onSelected: canRead ? (_) => _select(AmbulanceReadKind.trips) : null),
+          OutlinedButton.icon(
+            key: const ValueKey('p23i-s05-refresh'),
+            onPressed: canRead ? () => unawaited(_loadPaged()) : null,
+            icon: const Icon(Icons.refresh, size: 18),
+            label: const Text('Refresh')),
+          if (roleGapFleetStaged && allowed)
+            RoleGapFleetEntry(source: widget.dataSource),
+        ],
+        primary: AmbulancePanel(
+          title: fleet ? 'Vehicles' : 'Trips',
+          subtitle: 'Status is filtered on the server. Text filters the current page only.',
+          children: [
+            if (_driver) CheckboxListTile(value: _stationary,
+              title: const Text('I am stationary and can safely view assigned trips'),
+              onChanged: _busy ? null : (value) {
+                _generation++;
+                setState(() { _stationary = value == true; _status = null; _clear(); _error = null; });
+                if (_stationary) { unawaited(_loadPaged()); }
+              }),
+            if (_error != null) Text(_error!, key: const ValueKey('p23i-s05-error')),
+            if (allowed && _opsReady) ...[
+              DropdownButton<String>(
+                key: const ValueKey('ui20-status-filter'),
+                isExpanded: true, value: _status ?? '',
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('All statuses')),
+                  for (final status in statuses)
+                    DropdownMenuItem(value: status, child: Text(ambulanceWorkspaceLabel(status))),
+                ],
+                onChanged: canRead ? (value) {
+                  if (value == null || value == (_status ?? '')) return;
+                  setState(() => _status = value.isEmpty ? null : value);
+                  unawaited(_loadPaged());
+                } : null),
+              TextField(key: const ValueKey('ui20-page-filter'), controller: _filterController,
+                enabled: canRead && page != null, maxLength: 120,
+                onChanged: _changeFilter,
+                decoration: InputDecoration(prefixIcon: const Icon(Icons.search),
+                  labelText: fleet ? 'Filter page by plate or vehicle ID' : 'Filter page by trip ID or type',
+                  counterText: '')),
+            ],
+            if (_busy) const LinearProgressIndicator(),
+            if (page != null) ...[
+              Text('Current page: $shown of ${page.items.length} · ${page.total} server records',
+                key: const ValueKey('p23i-s05-count')),
+              if (shown == 0) Text(_filter.isEmpty
+                ? 'No ambulance records returned for this clinic.'
+                : 'No matches on this page.', key: const ValueKey('p23i-s05-empty')),
+              if (fleet)
+                for (final v in vehicleRows)
+                  AmbulanceRecordTile(key: ValueKey('p23i-s05-vehicle-${v.id}'),
+                    title: 'Vehicle ${v.plateNumber}', subtitle: '#${v.id} · ${v.equipmentLevel.toUpperCase()} · capacity ${v.capacity}',
+                    status: v.status, icon: Icons.local_shipping_outlined,
+                    selected: _vehicleDetail?.id == v.id,
+                    onTap: canRead ? () => unawaited(_detail(v.id)) : null)
+              else
+                for (final t in tripRows)
+                  AmbulanceRecordTile(key: ValueKey('p23i-s05-trip-${t.id}'),
+                    title: 'Trip #${t.id}', subtitle: [
+                      ambulanceWorkspaceLabel(t.tripType),
+                      if (t.requestedAt != null) 'Requested: ${t.requestedAt!.replaceFirst('T', ' ')}',
+                      if (t.completedAt != null) 'Completed: ${t.completedAt!.replaceFirst('T', ' ')}',
+                    ].join(' · '),
+                    status: t.status, icon: Icons.route_outlined,
+                    selected: _tripDetail?.id == t.id,
+                    onTap: canRead ? () => unawaited(_detail(t.id)) : null),
+              AmbulancePageNavigation(page: page.page, pages: page.pages, total: page.total, shown: shown,
+                hasPrevious: page.page > 1, hasNext: page.hasNext,
+                onPrevious: canRead ? () => unawaited(_loadPaged(targetPage: page.page - 1)) : null,
+                onNext: canRead ? () => unawaited(_loadPaged(targetPage: page.page + 1)) : null),
+            ],
+          ],
+        ),
+        secondary: AmbulancePanel(title: fleet ? 'Vehicle details' : 'Trip details', children: [
+          if (details.isEmpty)
+            const Text('Select a record to retrieve its verified details.'),
+          ...details,
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final selected = _kind;
@@ -252,6 +560,7 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
     final total = isVehicle ? _vehicles.length : _trips.length;
     final allowed =
         widget.dataSource.sessionNavigationGuard.canAccessProtectedRoutes;
+    if (ambulanceWorkspaceStaged) return _workspace(allowed);
     return Scaffold(
       appBar: AppBar(title: const Text('Ambulance fleet and trips')),
       body: ListView(
@@ -336,89 +645,7 @@ class _AmbulanceReadScreenState extends State<AmbulanceReadScreen> {
                 child: const Text('Load more'),
               ),
           ],
-          if (_vehicleDetail != null)
-            Card(
-              key: const ValueKey('p23i-s05-vehicle-detail'),
-              child: ListTile(
-                title: Text('Vehicle #${_vehicleDetail!.id} details'),
-                subtitle: Text(
-                  'Status: ${_vehicleDetail!.status}\n'
-                  'Last service: ${_vehicleDetail!.lastServiceDate ?? 'Not recorded'}',
-                ),
-              ),
-            ),
-          if (_tripDetail != null)
-            Card(
-              key: const ValueKey('p23i-s05-trip-detail'),
-              child: ListTile(
-                title: Text('Trip #${_tripDetail!.id} details'),
-                subtitle: Text(
-                  'Status: ${_tripDetail!.status}\n'
-                  'Vehicle: ${_tripDetail!.vehicleId ?? 'Unassigned'}\n'
-                  'Pickup: ${_tripDetail!.pickupAddress ?? 'Not recorded'}\n'
-                  'Destination: ${_tripDetail!.destinationAddress ?? 'Not recorded'}',
-                ),
-              ),
-            ),
-          if (roleGapOperationsStaged && allowed && _opsReady && !_busy && _tripDetail != null && _verifiedRole != null) ...[
-            RoleGapOperationsEntry(reader: widget.dataSource, kind: 'inspection', resource: _tripDetail!.id,
-              role: _verifiedRole!, driverStaffId: _tripDetail!.driverId, onReturn: () => unawaited(_load()), label: 'Trip inspection and review'),
-            RoleGapOperationsEntry(reader: widget.dataSource, kind: 'fuel', resource: _tripDetail!.id,
-              role: _verifiedRole!, driverStaffId: _tripDetail!.driverId, onReturn: () => unawaited(_load()), label: 'Trip fuel and corrections'),
-            RoleGapOperationsEntry(reader: widget.dataSource, kind: 'transfer', resource: _tripDetail!.id,
-              role: _verifiedRole!, onReturn: () => unawaited(_load()), label: 'Driver transfer'),
-            if (_driver) OutlinedButton(onPressed: () async {
-              final source = widget.dataSource;
-              await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => AmbulanceLifecycleScreen(
-                source: AmbulanceLifecycleRemoteDataSource(reader: source), driverOnly: true)));
-              if (mounted) { await _load(); }
-            }, child: const Text('Authorized trip lifecycle')),
-            if (ambulanceOperationalStaged && const {'admin','ambulance_coordinator','ambulance_dispatcher','paramedic','emt'}.contains(_verifiedRole))
-              OutlinedButton(onPressed: () async {
-                final id = _tripDetail!.id;
-                final source = widget.dataSource;
-                await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => OperationalAmbulanceWorkspace(
-                  tripId: id, read: ClinicChatReadRemoteDataSource(apiClient: source.apiClient,
-                    loadSession: source.loadSession, sessionNavigationGuard: source.sessionNavigationGuard))));
-                if (mounted) { await _load(); }
-              }, child: const Text('Crew, receiving team and milestones')),
-          ],
-          if (ambulanceGpsStaged && allowed && _opsReady && !_busy && _tripDetail != null &&
-              const {'dispatched','en_route_to_pickup','at_pickup','patient_on_board','en_route_to_destination'}.contains(_tripDetail!.status))
-            OutlinedButton(
-              key: const ValueKey('ambulance-gps-entry'),
-              onPressed: () async {
-                final trip = _tripDetail;
-                final source = widget.dataSource;
-                if (trip == null || !source.sessionNavigationGuard.canAccessProtectedRoutes) { return; }
-                await Navigator.of(context).push<void>(MaterialPageRoute<void>(
-                  builder: (_) => AmbulanceGpsScreen(tripId: trip.id,
-                    read: ClinicChatReadRemoteDataSource(apiClient: source.apiClient,
-                      loadSession: source.loadSession, sessionNavigationGuard: source.sessionNavigationGuard)),
-                ));
-              },
-              child: const Text('GPS tracking (staged)'),
-            ),
-          if (chatFStaged && allowed && _opsReady && !_busy && _tripDetail != null)
-            OutlinedButton(
-              key: const ValueKey('ambulance-communications-entry'),
-              onPressed: () async {
-                final id = _tripDetail?.id;
-                if (id == null || !widget.dataSource.sessionNavigationGuard.canAccessProtectedRoutes) { return; }
-                final source = widget.dataSource;
-                await Navigator.of(context).push<void>(MaterialPageRoute<void>(
-                  builder: (_) => AmbulanceCallWorkspace(
-                    tripId: id,
-                    read: ClinicChatReadRemoteDataSource(
-                      apiClient: source.apiClient,
-                      loadSession: source.loadSession,
-                      sessionNavigationGuard: source.sessionNavigationGuard,
-                    ),
-                  ),
-                ));
-              },
-              child: const Text('Ambulance communications'),
-            ),
+          ..._detailWidgets(allowed),
           if (_busy && page != null)
             const Center(child: CircularProgressIndicator()),
           if (!_busy && allowed && _opsReady)
