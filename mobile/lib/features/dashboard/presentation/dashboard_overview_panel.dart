@@ -1,3 +1,6 @@
+import 'package:clinic_system_pro/features/administration/presentation/platform_workspace_layout.dart';
+import 'platform_dashboard_content.dart';
+import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -177,6 +180,16 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> with Wi
     }
 
     try {
+      if (superAdminWorkspaceStaged && widget.expectedRole.trim().toLowerCase() == 'super_admin' &&
+          widget.expectedClinicId == null) {
+        final current = await widget.dataSource.loadSession();
+        final actor = current.session;
+        if (!_isCurrent(request, guardRevision) ||
+            current.disposition != AuthSessionDisposition.ready || actor == null ||
+            actor.role.trim().toLowerCase() != 'super_admin' || actor.clinicContextId != null) {
+          throw const DashboardSessionMismatchException();
+        }
+      }
       final result = await widget.dataSource.fetchDashboard(
         dateFrom: _range?.start,
         dateTo: _range?.end,
@@ -253,6 +266,9 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> with Wi
         ? const <DashboardMetric>[]
         : visibleDashboardMetricsForRole(widget.expectedRole, snapshot.metrics);
     final roleContext = dashboardMetricContextForRole(widget.expectedRole);
+    final platform = superAdminWorkspaceStaged &&
+        widget.expectedRole.trim().toLowerCase() == 'super_admin' &&
+        widget.expectedClinicId == null;
     return Card(
       key: const ValueKey('p22-dashboard-panel'),
       child: Padding(
@@ -264,7 +280,7 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> with Wi
               children: [
                 Expanded(
                   child: Text(
-                    'Live dashboard',
+                    platform ? 'Platform dashboard' : 'Live dashboard',
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
@@ -352,6 +368,9 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> with Wi
                 ),
                 const SizedBox(height: 8),
               ],
+              if (platform)
+                PlatformDashboardContent(key: ObjectKey(snapshot), snapshot: snapshot)
+              else ...[
               if (snapshot.metrics.isEmpty)
                 const Text(
                   'The backend returned no dashboard metrics.',
@@ -414,6 +433,7 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> with Wi
               if (snapshot.surgery != null) ...[
                 const SizedBox(height: 12),
                 SurgeryDashboardSummary(widgetData: snapshot.surgery!),
+              ],
               ],
               const SizedBox(height: 8),
               const Text(

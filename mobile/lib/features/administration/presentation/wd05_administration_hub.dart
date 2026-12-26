@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/administration/presentation/platform_workspace_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/clinic_governance_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/facilities_workspace_layout.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_workforce_policy.dart';
@@ -42,10 +43,11 @@ List<Wd05AdministrationLink> wd05AdministrationLinks({
   final selected = clinicContextId != null && clinicContextId > 0;
   if (normalized == 'super_admin') {
     final links = <Wd05AdministrationLink>[
-      const Wd05AdministrationLink(
+      Wd05AdministrationLink(
         id: 'dashboard',
         title: 'System dashboard',
-        path: '/home',
+        path: superAdminWorkspaceStaged && !selected
+            ? '/administration/platform-dashboard' : '/home',
         description: 'Backend system overview',
         icon: Icons.dashboard_outlined,
       ),
@@ -572,6 +574,28 @@ class _Wd05AdministrationHubState extends State<Wd05AdministrationHub> {
       role: session.role,
       clinicContextId: session.clinicContextId,
     );
+    if (superAdminWorkspaceStaged && session.role.trim().toLowerCase() == 'super_admin') {
+      return PlatformDesk(
+        key: const ValueKey('ui19-platform-hub'),
+        title: 'Super Admin', subtitle: session.clinicContextId == null
+            ? 'Platform scope · all clinics' : 'Selected clinic #${session.clinicContextId}',
+        primaryTitle: 'Platform operations', secondaryTitle: 'Access and governance',
+        primary: [
+          for (final link in links.where((l) => const {'dashboard', 'clinics', 'sa_workspace',
+            'staff', 'departments', 'operations'}.contains(l.id)))
+            PlatformRecordTile(key: ValueKey('wd05-admin-${link.id}'), title: link.title,
+              subtitle: link.description, icon: link.icon,
+              onTap: _opening ? null : () => unawaited(_open(link))),
+        ],
+        secondary: [
+          for (final link in links.where((l) => !const {'dashboard', 'clinics', 'sa_workspace',
+            'staff', 'departments', 'operations'}.contains(l.id)))
+            PlatformRecordTile(key: ValueKey('wd05-admin-${link.id}'), title: link.title,
+              subtitle: link.description, icon: link.icon,
+              onTap: _opening ? null : () => unawaited(_open(link))),
+        ],
+      );
+    }
     if (hrWorkspaceStaged && session.role.trim().toLowerCase() == 'admin' &&
         (session.clinicContextId ?? 0) > 0) {
       const hrIds = {'staff', 'departments', 'clinic_workspace', 'operations'};

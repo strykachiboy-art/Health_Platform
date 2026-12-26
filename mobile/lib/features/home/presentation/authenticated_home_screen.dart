@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/administration/presentation/platform_workspace_layout.dart';
 import 'dart:async';
 import 'package:clinic_system_pro/features/radiology/data/rad01_f1_source.dart';
 import 'package:clinic_system_pro/core/networking/role_gap_reception_policy.dart';
@@ -457,6 +458,10 @@ List<HomeDestination> homeDestinationsFor({
         Icons.medical_services_outlined,
       ),
     );
+  }
+  if (superAdminWorkspaceStaged && normalizedRole == 'super_admin' && clinicContextId == null) {
+    destinations.insert(0, const HomeDestination('platform_dashboard', 'Platform dashboard',
+      '/administration/platform-dashboard', Icons.dashboard_outlined));
   }
   // WD05: append administration after established P22/WD04 navigation.
   // The server, never this suggestion, grants administrative authority.
@@ -952,6 +957,8 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
     required bool wide,
   }) {
     final dashboard = widget.dashboardDataSource;
+    final platform = superAdminWorkspaceStaged &&
+        role.trim().toLowerCase() == 'super_admin' && _clinicId == null;
     const authorityNotice = Text(
       'Navigation suggestions are not access grants. The backend '
       'verifies every request and can deny it.',
@@ -991,7 +998,14 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
               key: ValueKey('s14-patient-features-summary'),
             ),
           ),
-        if (dashboard == null)
+        if (platform)
+          PlatformPanel(title: 'Platform command centre', children: [
+            const Text('System scope · no clinic selected'),
+            for (final link in wd05AdministrationLinks(role: role, clinicContextId: _clinicId))
+              PlatformRecordTile(title: link.title, subtitle: link.description, icon: link.icon,
+                onTap: () => _openDestination(HomeDestination(link.id, link.title, link.path, link.icon))),
+          ])
+        else if (dashboard == null)
           const Text(
             'Dashboard metrics will be loaded from the backend in P22.S03. '
             'This home screen does not invent counts or clinical permissions.',
@@ -1022,7 +1036,8 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
         ),
         const SizedBox(height: 8),
         if (wide) ...[authorityNotice, const SizedBox(height: 12)],
-        for (final destination in destinations) ...[
+        for (final destination in destinations)
+          if (!platform || !const {'administration', 'platform_dashboard'}.contains(destination.id)) ...[
           Card(
             child: ListTile(
               key: ValueKey('p22-home-${destination.id}'),

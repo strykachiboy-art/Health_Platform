@@ -435,7 +435,23 @@ void main() {
     expect(find.byKey(const ValueKey('wd09b-user')), findsOneWidget);
     expect(patches, 0);
     final button = find.byKey(const ValueKey('wd09b-change-status'));
+    final desk = find.byKey(const ValueKey('ui19-platform-desk-scroll'));
+    Future<void> revealStagedStatusButton() async {
+      if (desk.evaluate().isNotEmpty) {
+        await tester.pumpAndSettle();
+        await tester.dragUntilVisible(
+          button.hitTestable(),
+          desk,
+          const Offset(0, -160),
+          maxIteration: 12,
+        );
+        await tester.pumpAndSettle();
+        expect(button.hitTestable(), findsOneWidget);
+      }
+    }
+
     await tester.ensureVisible(button);
+    await revealStagedStatusButton();
     await tester.tap(button);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('wd09b-confirm-change')), findsOneWidget);
@@ -443,6 +459,9 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(patches, 0);
+    if (desk.evaluate().isNotEmpty) {
+      await revealStagedStatusButton();
+    }
     await tester.tap(button);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('wd09b-confirm-change')));

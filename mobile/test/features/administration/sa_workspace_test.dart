@@ -1091,9 +1091,33 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('sa-workspace')), findsOneWidget);
-      await tester.ensureVisible(find.byKey(const ValueKey('sa-request')));
-      await tester.tap(find.byKey(const ValueKey('sa-request')));
+      final request = find.byKey(const ValueKey('sa-request'));
+      final result = find.byKey(const ValueKey('sa-result'));
+      final desk = find.byKey(const ValueKey('ui19-platform-desk-scroll'));
+      await tester.ensureVisible(request);
+      if (desk.evaluate().isNotEmpty) {
+        await tester.pumpAndSettle();
+        await tester.dragUntilVisible(
+          request.hitTestable(),
+          desk,
+          const Offset(0, -160),
+          maxIteration: 12,
+        );
+        await tester.pumpAndSettle();
+        expect(request.hitTestable(), findsOneWidget);
+      }
+      await tester.tap(request);
       await tester.pumpAndSettle();
+      if (desk.evaluate().isNotEmpty) {
+        await tester.dragUntilVisible(
+          result.hitTestable(),
+          desk,
+          const Offset(0, -160),
+          maxIteration: 20,
+        );
+        await tester.pumpAndSettle();
+        expect(result.hitTestable(), findsOneWidget);
+      }
       expect(find.byKey(const ValueKey('sa-result')), findsOneWidget);
       guard.invalidate();
       await tester.pumpAndSettle();

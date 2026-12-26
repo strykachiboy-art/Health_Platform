@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/administration/presentation/platform_workspace_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/clinic_governance_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/facilities_workspace_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/hr_workspace_layout.dart';
@@ -333,7 +334,8 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
       value is Map || value is List ? _encoder.convert(value) : value.toString();
 
   Widget _record(Map<String, dynamic> data) {
-    if ((_hrEnabled && _hrOperation(_operation)) || widget.facilitiesDesk != null || widget.governanceDesk != null) {
+    if ((superAdminWorkspaceStaged && !widget.source.adminMode && !widget.source.doctorMode) ||
+        (_hrEnabled && _hrOperation(_operation)) || widget.facilitiesDesk != null || widget.governanceDesk != null) {
       return Card(
         margin: const EdgeInsets.only(bottom: 8),
         child: Padding(
@@ -811,6 +813,8 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
             value: _operation,
             items: [
               for (final op in available)
+                if (!superAdminWorkspaceStaged || widget.source.adminMode || widget.source.doctorMode ||
+                    op.group == _operation.group)
                 DropdownMenuItem(
                   value: op,
                   child: Text(_title(op), overflow: TextOverflow.ellipsis),
@@ -1021,6 +1025,37 @@ class _SaWorkspaceScreenState extends State<SaWorkspaceScreen> {
           if (feedback.isEmpty) const FacilitiesEmpty('Review the proposed change before confirming.'),
           ...feedback,
         ],
+      );
+    }
+    if (superAdminWorkspaceStaged && !widget.source.adminMode && !widget.source.doctorMode) {
+      final groups = available.map((op) => op.group).toSet().toList();
+      final group = _operation.group;
+      // Use the existing selection and review fences for every operation.
+      return Scaffold(
+        appBar: AppBar(title: const Text('Platform operations')),
+        body: PlatformDesk(
+          key: const ValueKey('sa-workspace'),
+          title: 'Operations & clinical safety',
+          subtitle: s.clinic == null ? 'Platform scope' : 'Selected clinic #${s.clinic}',
+          primaryTitle: _operation.writes ? 'Prepare change' : 'Read controls',
+          secondaryTitle: review != null ? 'Review and confirm' : 'Verified server response',
+          primaryWeight: 2, secondaryWeight: 3,
+          toolbar: [
+            for (final name in groups)
+              ChoiceChip(label: Text(name), selected: group == name,
+                onSelected: _busy || review != null || widget.entryOperation != null
+                    ? null : (_) => _select(available.firstWhere((op) => op.group == name))),
+          ],
+          primary: [
+            ...form,
+            if (widget.entryOperation == null && intro.isNotEmpty)
+              ExpansionTile(title: const Text('Scope and related controls'), children: intro),
+          ],
+          secondary: [
+            if (feedback.isEmpty) const PlatformEmpty('Load an authorized operation to view its response.'),
+            ...feedback,
+          ],
+        ),
       );
     }
     final screen = Scaffold(

@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/administration/presentation/platform_workspace_layout.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -168,7 +169,7 @@ class _Wd13ClinicManagementScreenState
   }
 
   Future<void> _openClinic(int id) async {
-    final generation = _generation;
+    final generation = superAdminWorkspaceStaged ? ++_generation : _generation;
     final revision = widget.source.sessionNavigationGuard.revision;
     setState(() {
       _detail = null;
@@ -324,12 +325,7 @@ class _Wd13ClinicManagementScreenState
         !_loading &&
         _clinics != null &&
         widget.source.sessionNavigationGuard.canAccessProtectedRoutes;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Super Admin · Root clinics')),
-      body: ListView(
-        key: const ValueKey('wd13-clinic-workspace'),
-        padding: const EdgeInsets.all(20),
-        children: [
+    final list = <Widget>[
           const Text(
             'System-level clinic registry. The backend authorizes '
             'each GET and POST; clinic switching is a separate workflow.',
@@ -345,7 +341,7 @@ class _Wd13ClinicManagementScreenState
             'Registered clinics',
             style: Theme.of(context).textTheme.titleLarge,
           ),
-          Row(
+          Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               const Text('Status: '),
               DropdownButton<String>(
@@ -383,6 +379,21 @@ class _Wd13ClinicManagementScreenState
           if (_clinics != null) ...[
             Text('Server records: ${_clinics!.length}'),
             if (_clinics!.isEmpty) const Text('No clinics returned.'),
+            if (superAdminWorkspaceStaged)
+              PlatformLoadedPage(key: ObjectKey(_clinics), enabled: !_creating, onPageChanged: () {
+                _generation++;
+                setState(() => _detail = null);
+              }, rows: [
+                for (final clinic in _clinics!)
+                  PlatformRecordTile(key: ValueKey('wd13-clinic-${clinic.id}'),
+                    title: clinic.name,
+                    subtitle: '#${clinic.id} · ${clinic.type} · ${clinic.status}'
+                        '${clinic.parentId == null ? ' · Root' : ' · Branch'}',
+                    icon: Icons.local_hospital_outlined,
+                    selected: _detail?.id == clinic.id,
+                    onTap: _creating ? null : () => unawaited(_openClinic(clinic.id))),
+              ])
+            else
             for (final clinic in _clinics!)
               ListTile(
                 key: ValueKey('wd13-clinic-${clinic.id}'),
@@ -396,6 +407,8 @@ class _Wd13ClinicManagementScreenState
                     : () => unawaited(_openClinic(clinic.id)),
               ),
           ],
+        ];
+    final details = <Widget>[
           if (_detail != null) ...[
             const Divider(),
             Text(
@@ -427,6 +440,8 @@ class _Wd13ClinicManagementScreenState
                 key: const ValueKey('clinic-hours-02-registry-status'),
               ),
           ],
+        ];
+    final create = <Widget>[
           const Divider(height: 35),
           Text(
             'Create a root clinic',
@@ -554,8 +569,23 @@ class _Wd13ClinicManagementScreenState
               key: const ValueKey('wd13-create-receipt'),
             ),
           if (_createNotice != null) Text(_createNotice!),
-        ],
-      ),
+        ];
+    return Scaffold(
+      appBar: AppBar(title: const Text('Super Admin · Root clinics')),
+      body: superAdminWorkspaceStaged
+          ? PlatformDesk(
+              key: const ValueKey('wd13-clinic-workspace'),
+              title: 'Clinic registry', subtitle: 'Root clinics and recorded branch relationships',
+              primaryTitle: 'Clinic worklist', secondaryTitle: 'Clinic inspector',
+              primary: list,
+              secondary: [
+                if (_detail == null) const PlatformEmpty('Select a clinic to verify its details.'),
+                ...details,
+              ],
+              footer: PlatformPanel(title: 'Root clinic registration', children: create),
+            )
+          : ListView(key: const ValueKey('wd13-clinic-workspace'),
+              padding: const EdgeInsets.all(20), children: [...list, ...details, ...create]),
     );
   }
 }

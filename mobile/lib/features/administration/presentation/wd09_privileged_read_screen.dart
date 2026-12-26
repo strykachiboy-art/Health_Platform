@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/administration/presentation/platform_workspace_layout.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -25,6 +26,7 @@ class Wd09PrivilegedReadScreen extends StatefulWidget {
 
 class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
   Wd09ReadPage? _page;
+  bool _platformAudit = false;
   Wd09ReadItem? _detail;
   bool _busy = false;
   String? _error;
@@ -140,6 +142,7 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
     _generation++;
     _clearFilters();
     _page = null;
+    _platformAudit = false;
     _detail = null;
     _error = null;
     _busy = false;
@@ -163,6 +166,7 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
     _generation++;
     setState(() {
       _clearFilters();
+      _platformAudit = false;
       _page = null;
       _detail = null;
       _busy = false;
@@ -212,7 +216,11 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
             ? await source.loadUserSearchPage(term: _userSearch, page: page)
             : await source.loadPage(kind: widget.kind, page: page);
       if (!_current(generation, revision, source)) return;
+      final actor = superAdminWorkspaceStaged && widget.kind == Wd09ReadKind.auditLogs
+          ? (await source.loadSession()).session : null;
+      if (!_current(generation, revision, source)) return;
       setState(() {
+        _platformAudit = actor?.role.trim().toLowerCase() == 'super_admin';
         _page = result;
         _busy = false;
       });
@@ -255,6 +263,55 @@ class _Wd09PrivilegedReadScreenState extends State<Wd09PrivilegedReadScreen> {
   Widget build(BuildContext context) {
     final audit = widget.kind == Wd09ReadKind.auditLogs;
     final page = _page;
+    final staged = superAdminWorkspaceStaged && (!audit || _platformAudit);
+    if (staged) {
+      final detail = _detail;
+      return PlatformDesk(
+        key: ValueKey(audit ? 'wd09-audit-workspace' : 'wd09-users-workspace'),
+        title: audit ? 'Security & audit' : 'Platform users',
+        subtitle: audit ? 'Server-authorized audit records' : 'Privileged access directory',
+        primaryTitle: audit ? 'Audit worklist' : 'Account worklist',
+        secondaryTitle: 'Verified record',
+        primary: [
+          if (audit) _auditFilters()
+          else ...[
+            TextField(controller: _userSearchController, enabled: !_busy, maxLength: 120,
+              decoration: const InputDecoration(labelText: 'Search accounts by email or #User ID'),
+              onChanged: (value) => setState(() { _userSearch = value.trim(); _page = null; _detail = null; _error = null; }),
+              onSubmitted: (_) => unawaited(_load())),
+            OutlinedButton(onPressed: _busy ? null : () => unawaited(_load()),
+              child: const Text('Search accounts')),
+          ],
+          if (_busy) const LinearProgressIndicator(key: ValueKey('wd09-loading')),
+          if (_error != null) Text(_error!, key: const ValueKey('wd09-error')),
+          if (!_busy && page == null) TextButton(onPressed: () => unawaited(_load()), child: const Text('Retry online')),
+          if (page != null) ...[
+            Text('${page.total} records · page ${page.page}', key: const ValueKey('wd09-page-count')),
+            if (page.items.isEmpty) const Text('No records found.'),
+            for (final row in page.items)
+              PlatformRecordTile(key: ValueKey('wd09-item-${row.id}'), title: row.title,
+                subtitle: row.subtitle, selected: detail?.id == row.id,
+                icon: audit ? Icons.history : Icons.person_outline,
+                onTap: _busy ? null : () => unawaited(_open(row))),
+            Wrap(spacing: 12, children: [
+              OutlinedButton(onPressed: _busy || page.page <= 1 ? null : () => unawaited(_load(page: page.page - 1)), child: const Text('Previous')),
+              OutlinedButton(onPressed: _busy || !page.hasNext ? null : () => unawaited(_load(page: page.page + 1)), child: const Text('Next')),
+            ]),
+          ],
+        ],
+        secondary: [
+          if (detail == null) const PlatformEmpty('Select a record to verify its details.')
+          else ...[
+            Text('Verified record details', style: Theme.of(context).textTheme.titleMedium),
+            SelectableText(detail.details, key: const ValueKey('wd09-verified-details')),
+            if (!audit && widget.onManageUser != null)
+              FilledButton.icon(key: const ValueKey('wd09b-open-user-management'),
+                onPressed: _busy ? null : () => widget.onManageUser?.call(detail.id),
+                icon: const Icon(Icons.manage_accounts_outlined), label: const Text('Manage this user')),
+          ],
+        ],
+      );
+    }
     return ListView(
       key: ValueKey(audit ? 'wd09-audit-workspace' : 'wd09-users-workspace'),
       padding: const EdgeInsets.all(20),

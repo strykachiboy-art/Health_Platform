@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/features/administration/presentation/platform_workspace_layout.dart';
+import 'package:clinic_system_pro/features/dashboard/presentation/dashboard_overview_panel.dart';
 import 'package:clinic_system_pro/features/administration/presentation/clinic_governance_screen.dart';
 import 'package:clinic_system_pro/features/administration/presentation/clinic_governance_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/facilities_workspace_screen.dart';
@@ -670,6 +672,10 @@ GoRouter createAppRouter({
           (sessionNavigationGuard?.canAccessProtectedRoutes != true || loadHomeSession == null)) {
         return '/login';
       }
+      if (path == '/administration/platform-dashboard' &&
+          (sessionNavigationGuard?.canAccessProtectedRoutes != true || loadHomeSession == null)) {
+        return '/login';
+      }
       final supportPath = path == '/support-profile' || path == '/support-administration';
       final guard = sessionNavigationGuard;
       final loader = loadHomeSession;
@@ -693,6 +699,10 @@ GoRouter createAppRouter({
           }
           if (path == '/doctor-workspace' &&
               (!doctorWorkspaceStaged || role != 'doctor' || (actor.clinicContextId ?? 0) <= 0)) {
+            return '/home';
+          }
+          if (path == '/administration/platform-dashboard' &&
+              (!superAdminWorkspaceStaged || role != 'super_admin' || actor.clinicContextId != null)) {
             return '/home';
           }
           if (isRetiredSystemRole(role)) return '/login?session=1';
@@ -1879,6 +1889,31 @@ GoRouter createAppRouter({
                 );
               },
             ),
+          GoRoute(
+            path: '/administration/platform-dashboard',
+            name: 'ui19-platform-dashboard',
+            builder: (context, state) {
+              final source = dashboardDataSource;
+              final guard = sessionNavigationGuard;
+              if (!superAdminWorkspaceStaged || source == null || guard == null ||
+                  !guard.canAccessProtectedRoutes ||
+                  !identical(source.sessionNavigationGuard, guard)) {
+                return const Center(child: Text('Platform dashboard unavailable.'));
+              }
+              return ListView(
+                key: const ValueKey('ui19-platform-dashboard'),
+                padding: const EdgeInsets.all(16),
+                children: [
+                  const PlatformHeading(title: 'Platform overview',
+                    subtitle: 'All clinics · system scope'),
+                  const SizedBox(height: 16),
+                  DashboardOverviewPanel(dataSource: source, expectedRole: 'super_admin',
+                    expectedClinicId: null, sessionNavigationGuard: guard,
+                    refreshHints: notificationInboxHints),
+                ],
+              );
+            },
+          ),
           // WD13 system-level clinic registry: Flask remains authoritative.
           // Root POST is compile-time locked until entitlement enforcement.
           GoRoute(

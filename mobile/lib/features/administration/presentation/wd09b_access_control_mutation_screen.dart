@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/administration/presentation/platform_workspace_layout.dart';
 import 'package:clinic_system_pro/features/pharmacy/presentation/specialized_picker.dart';
 import 'package:clinic_system_pro/features/administration/presentation/operational_picker.dart';
 import 'dart:async';
@@ -257,10 +258,7 @@ class _Wd09bAccessControlMutationScreenState
     final user = _user;
     final writable =
         user != null && !_loading && !_attempted && user.role != 'super_admin';
-    return ListView(
-      key: const ValueKey('wd09b-management-workspace'),
-      padding: const EdgeInsets.all(20),
-      children: [
+    final content = <Widget>[
         Text(
           'User access management',
           style: Theme.of(context).textTheme.headlineSmall,
@@ -353,7 +351,20 @@ class _Wd09bAccessControlMutationScreenState
             ],
           ],
         ],
-      ],
-    );
+      ];
+    if (superAdminWorkspaceStaged) {
+      return PlatformDesk(
+        key: const ValueKey('wd09b-management-workspace'),
+        title: 'User access management', subtitle: 'Reviewed account actions',
+        primaryTitle: 'Selected account and access controls', secondaryTitle: 'Authorization',
+        primary: content,
+        secondary: const [
+          Text('Changes are verified against the selected server record.'),
+          Text('Confirm explicitly. An uncertain write is never retried automatically.'),
+        ],
+      );
+    }
+    return ListView(key: const ValueKey('wd09b-management-workspace'),
+      padding: const EdgeInsets.all(20), children: content);
   }
 }
