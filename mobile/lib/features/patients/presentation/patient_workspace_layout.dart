@@ -42,8 +42,8 @@ Widget patientWorkspaceTheme(Widget child) {
     borderRadius: BorderRadius.circular(8),
     borderSide: const BorderSide(color: PatientWorkspaceColors.rule),
   );
-  return Theme(
-    data: applyPremiumWorkspaceTheme(ThemeData(
+  return workspaceThemeBoundary(
+    applyPremiumWorkspaceTheme(ThemeData(
       useMaterial3: true,
       colorScheme: colors,
       scaffoldBackgroundColor: PatientWorkspaceColors.canvas,
@@ -78,7 +78,7 @@ Widget patientWorkspaceTheme(Widget child) {
         ),
       ),
     )),
-    child: child,
+    child,
   );
 }
 

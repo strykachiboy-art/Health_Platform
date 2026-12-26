@@ -296,13 +296,13 @@ class _BillingOutstandingScreenState extends State<BillingOutstandingScreen> {
         const SizedBox(height: 14),
         if (page != null) ...[
           Text('Invoices shown: ${_items.length} of ${page.total} · Page ${page.page}${page.pages > 0 ? ' of ${page.pages}' : ''}',
-              key: const ValueKey('p23i-s02-count'), style: const TextStyle(color: PremiumWorkspacePalette.muted)),
+              key: const ValueKey('p23i-s02-count'), style: TextStyle(color: workspaceTone(context, PremiumWorkspacePalette.muted))),
           const SizedBox(height: 10),
           if (_items.isNotEmpty)
             LayoutBuilder(builder: (context, bounds) => bounds.maxWidth < 464
               ? const SizedBox.shrink()
-              : const Padding(padding: EdgeInsets.fromLTRB(12, 4, 12, 8),
-                child: DefaultTextStyle(style: TextStyle(color: PremiumWorkspacePalette.muted, fontSize: 12), child: Row(children: [
+              : Padding(padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                child: DefaultTextStyle(style: TextStyle(color: workspaceTone(context, PremiumWorkspacePalette.muted), fontSize: 12), child: const Row(children: [
                   Expanded(flex: 3, child: Text('Invoice / patient')),
                   Expanded(flex: 2, child: Text('Status')),
                   Expanded(flex: 2, child: Text('Total')),
@@ -313,9 +313,9 @@ class _BillingOutstandingScreenState extends State<BillingOutstandingScreen> {
           for (final row in _items)
             Padding(padding: const EdgeInsets.only(bottom: 4), child: Material(
               key: ValueKey('p23i-s02-invoice-${row.id}'),
-              color: _selectedId == row.id ? PremiumWorkspacePalette.selection : PremiumWorkspacePalette.panel,
+              color: _selectedId == row.id ? workspaceTone(context, PremiumWorkspacePalette.selection) : workspaceTone(context, PremiumWorkspacePalette.panel),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6),
-                side: BorderSide(color: _selectedId == row.id ? PremiumWorkspacePalette.selectionBorder : PremiumWorkspacePalette.divider)),
+                side: BorderSide(color: _selectedId == row.id ? workspaceTone(context, PremiumWorkspacePalette.selectionBorder) : workspaceTone(context, PremiumWorkspacePalette.divider))),
               child: InkWell(
                 borderRadius: BorderRadius.circular(6),
                 onTap: idle ? () {
@@ -328,7 +328,7 @@ class _BillingOutstandingScreenState extends State<BillingOutstandingScreen> {
                   child: LayoutBuilder(builder: (context, bounds) {
                     final identity = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('Invoice ${row.invoiceNumber}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 4), Text('Patient #${row.patientId}', style: const TextStyle(color: PremiumWorkspacePalette.muted)),
+                      const SizedBox(height: 4), Text('Patient #${row.patientId}', style: TextStyle(color: workspaceTone(context, PremiumWorkspacePalette.muted))),
                     ]);
                     final state = FinanceStatus(_status(row.status));
                     final amount = Text('${row.currency ?? 'Currency unspecified'} ${row.totalAmount}');

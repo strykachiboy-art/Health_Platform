@@ -22,8 +22,7 @@ String _consultationTypeLabel(PatientConsultationType type) => switch (type) {
 };
 
 Widget consultationScaffold(Scaffold scaffold) => consultationWorkspaceUiStaged
-    ? Theme(data: applyPremiumWorkspaceTheme(ThemeData.dark(useMaterial3: true)),
-        child: scaffold)
+    ? workspaceThemeBoundary(applyPremiumWorkspaceTheme(ThemeData.dark(useMaterial3: true)), scaffold)
     : scaffold;
 
 class ConsultationWorkspacePanel extends StatelessWidget {
@@ -32,10 +31,10 @@ class ConsultationWorkspacePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: PremiumWorkspacePalette.panel,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.all(Radius.circular(10)),
-      side: BorderSide(color: PremiumWorkspacePalette.border),
+    color: workspaceTone(context, PremiumWorkspacePalette.panel),
+    shape: RoundedRectangleBorder(
+      borderRadius: const BorderRadius.all(Radius.circular(10)),
+      side: BorderSide(color: workspaceTone(context, PremiumWorkspacePalette.border)),
     ),
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -59,7 +58,7 @@ class ConsultationWorkspaceHeading extends StatelessWidget {
       Text(title, style: Theme.of(context).textTheme.titleLarge),
       if (subtitle != null) ...[
         const SizedBox(height: 4),
-        Text(subtitle!, style: const TextStyle(color: PremiumWorkspacePalette.muted)),
+        Text(subtitle!, style: TextStyle(color: workspaceTone(context, PremiumWorkspacePalette.muted))),
       ],
     ],
   );
@@ -100,13 +99,13 @@ class ConsultationWorkspaceFrame extends StatelessWidget {
   final List<Widget> workflows;
   final String mode;
 
-  Widget _fact(String label, String value) => Padding(
+  Widget _fact(BuildContext context, String label, String value) => Padding(
     padding: const EdgeInsets.only(top: 12),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(
-          color: PremiumWorkspacePalette.muted, fontSize: 12)),
+        Text(label, style: TextStyle(
+          color: workspaceTone(context, PremiumWorkspacePalette.muted), fontSize: 12)),
         const SizedBox(height: 4),
         Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
       ],
@@ -119,8 +118,8 @@ class ConsultationWorkspaceFrame extends StatelessWidget {
     children: [
       Text('Consultation', style: Theme.of(context).textTheme.headlineMedium),
       Chip(label: Text(status),
-        backgroundColor: PremiumWorkspacePalette.elevated,
-        side: const BorderSide(color: PremiumWorkspacePalette.border)),
+        backgroundColor: workspaceTone(context, PremiumWorkspacePalette.elevated),
+        side: BorderSide(color: workspaceTone(context, PremiumWorkspacePalette.border))),
     ],
   );
 
@@ -131,16 +130,16 @@ class ConsultationWorkspaceFrame extends StatelessWidget {
       Wrap(
         spacing: 14, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          const CircleAvatar(
-            backgroundColor: PremiumWorkspacePalette.selectedAvatar,
-            foregroundColor: PremiumWorkspacePalette.mintInk,
-            child: Icon(Icons.person_outline),
+          CircleAvatar(
+            backgroundColor: workspaceTone(context, PremiumWorkspacePalette.selectedAvatar),
+            foregroundColor: workspaceTone(context, PremiumWorkspacePalette.mintInk),
+            child: const Icon(Icons.person_outline),
           ),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Patient #${record.patientId}', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 4),
-            const Text('Consultation patient ID',
-              style: TextStyle(color: PremiumWorkspacePalette.muted)),
+            Text('Consultation patient ID',
+              style: TextStyle(color: workspaceTone(context, PremiumWorkspacePalette.muted))),
           ]),
           Text('Clinician #${record.staffId}'),
           Text(_consultationTypeLabel(record.consultationType)),
@@ -152,16 +151,16 @@ class ConsultationWorkspaceFrame extends StatelessWidget {
       Text('This encounter', style: Theme.of(context).textTheme.titleMedium),
       const SizedBox(height: 12),
       Material(
-        color: PremiumWorkspacePalette.selection,
+        color: workspaceTone(context, PremiumWorkspacePalette.selection),
         borderRadius: BorderRadius.circular(6),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
           child: Row(children: [
-            const Icon(Icons.description_outlined, size: 19,
-              color: PremiumWorkspacePalette.mintInk),
+            Icon(Icons.description_outlined, size: 19,
+              color: workspaceTone(context, PremiumWorkspacePalette.mintInk)),
             const SizedBox(width: 10),
-            Expanded(child: Text(mode, style: const TextStyle(
-              color: PremiumWorkspacePalette.mintInk))),
+            Expanded(child: Text(mode, style: TextStyle(
+              color: workspaceTone(context, PremiumWorkspacePalette.mintInk)))),
           ]),
         ),
       ),
@@ -173,12 +172,12 @@ class ConsultationWorkspaceFrame extends StatelessWidget {
     ]);
     final contextPanel = ConsultationWorkspacePanel(children: [
       Text('Encounter', style: Theme.of(context).textTheme.titleMedium),
-      _fact('Consultation', '#${record.id}'),
-      _fact('Patient ID', '${record.patientId}'),
-      _fact('Clinician ID', '${record.staffId}'),
-      _fact('Appointment', record.appointmentId?.toString() ?? 'Not linked'),
-      _fact('Status', status),
-      _fact('Record', '${record.recordStatus.name} v${record.recordVersion}'),
+      _fact(context, 'Consultation', '#${record.id}'),
+      _fact(context, 'Patient ID', '${record.patientId}'),
+      _fact(context, 'Clinician ID', '${record.staffId}'),
+      _fact(context, 'Appointment', record.appointmentId?.toString() ?? 'Not linked'),
+      _fact(context, 'Status', status),
+      _fact(context, 'Record', '${record.recordStatus.name} v${record.recordVersion}'),
       if (workflows.isNotEmpty) ...[
         const SizedBox(height: 12),
         const Divider(),
@@ -205,18 +204,18 @@ class ConsultationWorkspaceFrame extends StatelessWidget {
                     Expanded(child: _heading(context, status)),
                     const SizedBox(width: 16),
                     SizedBox(width: 402, child: Material(
-                      color: PremiumWorkspacePalette.panel,
-                      shape: const RoundedRectangleBorder(
-                        side: BorderSide(color: PremiumWorkspacePalette.border),
-                        borderRadius: BorderRadius.all(Radius.circular(8)),
+                      color: workspaceTone(context, PremiumWorkspacePalette.panel),
+                      shape: RoundedRectangleBorder(
+                        side: BorderSide(color: workspaceTone(context, PremiumWorkspacePalette.border)),
+                        borderRadius: const BorderRadius.all(Radius.circular(8)),
                       ),
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Expanded(child: _fact('Consultation', '#${record.id}')),
-                          Expanded(child: _fact('Appointment',
+                          Expanded(child: _fact(context, 'Consultation', '#${record.id}')),
+                          Expanded(child: _fact(context, 'Appointment',
                             record.appointmentId?.toString() ?? 'Not linked')),
-                          Expanded(child: _fact('Clinician', '#${record.staffId}')),
+                          Expanded(child: _fact(context, 'Clinician', '#${record.staffId}')),
                         ]),
                       ),
                     )),

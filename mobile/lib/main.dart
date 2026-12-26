@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart'
@@ -578,6 +579,11 @@ class ClinicSystemProApp extends StatefulWidget {
 
 class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
   late final GoRouter _router;
+  bool _ivory = false;
+
+  void _toggleAppearance() {
+    if (ivoryWorkspaceThemeStaged && mounted) setState(() => _ivory = !_ivory);
+  }
   NotificationRemoteDataSource? _notifications;
   ClinicChatReadRemoteDataSource? _chat;
   final _notificationHints = ValueNotifier<int>(0);
@@ -674,7 +680,16 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider<DeviceConnectivityCubit>(
+    final legacyTheme = ThemeData(
+      colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
+    );
+    final graphite = ivoryWorkspaceThemeStaged
+        ? applyPremiumWorkspaceTheme(ThemeData.dark(useMaterial3: true))
+        : legacyTheme;
+    final selectedTheme = ivoryWorkspaceThemeStaged && _ivory
+        ? ivoryWorkspaceTheme(graphite) : graphite;
+    return WorkspaceAppearanceScope(ivory: _ivory, onToggle: _toggleAppearance,
+      child: BlocProvider<DeviceConnectivityCubit>(
       create: (_) => DeviceConnectivityCubit(
         source:
             widget.deviceConnectivitySource ??
@@ -682,9 +697,9 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
       )..start(),
       child: MaterialApp.router(
         title: 'Clinic System Pro',
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
-        ),
+        theme: selectedTheme,
+        themeAnimationDuration: ivoryWorkspaceThemeStaged
+            ? Duration.zero : const Duration(milliseconds: 200),
         routerConfig: _router,
         builder: (context, child) => DeviceConnectivityBanner(
           apiClient: widget.healthDataSource.apiClient,
@@ -705,6 +720,7 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
                   child: child ?? const SizedBox.shrink(),
                 ),
         ),
+      ),
       ),
     );
   }

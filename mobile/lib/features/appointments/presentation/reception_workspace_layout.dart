@@ -86,37 +86,37 @@ String _waitText(int? seconds) {
   if (seconds < 60) return '$seconds s';
   return '${seconds ~/ 60} min ${seconds % 60} s';
 }
-Widget _mutedText(String text) => Text(text,
-  style: const TextStyle(color: _muted, fontSize: 12, height: 1.35));
+Widget _mutedText(BuildContext context, String text) => Text(text,
+  style: TextStyle(color: workspaceTone(context, _muted), fontSize: 12, height: 1.35));
 Widget _stack(List<Widget> children) => Column(
   mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
   children: children,
 );
-Widget _labelValue(String label, String value) => _stack([
-  _mutedText(label), const SizedBox(height: 5),
+Widget _labelValue(BuildContext context, String label, String value) => _stack([
+  _mutedText(context, label), const SizedBox(height: 5),
   Text(value, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
 ]);
-Widget _statusPill(String status) {
+Widget _statusPill(BuildContext context, String status) {
   final tone = switch (status) {
-    'waiting' || 'schedule_changed_review' => _amber,
-    'confirmed' => _mint,
-    _ => _muted,
+    'waiting' || 'schedule_changed_review' => workspaceTone(context, _amber),
+    'confirmed' => workspaceTone(context, _mint),
+    _ => workspaceTone(context, _muted),
   };
   return Align(alignment: Alignment.centerLeft, widthFactor: 1, child: Container(
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-    decoration: BoxDecoration(color: _shelf,
-      border: Border.all(color: _rule), borderRadius: BorderRadius.circular(6)),
+    decoration: BoxDecoration(color: workspaceTone(context, _shelf),
+      border: Border.all(color: workspaceTone(context, _rule)), borderRadius: BorderRadius.circular(6)),
     child: Text(_statusLabel(status),
       style: TextStyle(fontSize: 12, color: tone, height: 1.2)),
   ));
 }
 
-Widget _surface({required Widget header, required Widget content,
+Widget _surface(BuildContext context, {required Widget header, required Widget content,
     Widget? footer, required bool bounded}) {
   return Container(
     clipBehavior: Clip.antiAlias,
-    decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.cardRadius : 10),
-      border: Border.all(color: _rule)),
+    decoration: BoxDecoration(color: workspaceTone(context, _panel), borderRadius: BorderRadius.circular(premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.cardRadius : 10),
+      border: Border.all(color: workspaceTone(context, _rule))),
     child: Column(
       mainAxisSize: bounded ? MainAxisSize.max : MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -158,12 +158,12 @@ extension _ReceptionLayout on _RoleGapReceptionWorkspaceState {
         alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 12, runSpacing: 12,
         children: [
-          const Column(crossAxisAlignment: CrossAxisAlignment.start,
+          Column(crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min, children: [
               Text('Attendance', style: TextStyle(fontSize: 27,
-                fontWeight: FontWeight.w700, color: _ink)),
-              SizedBox(height: 3),
-              Text('Clinic-day check-in and room readiness', style: TextStyle(color: _muted)),
+                fontWeight: FontWeight.w700, color: workspaceTone(context, _ink))),
+              const SizedBox(height: 3),
+              Text('Clinic-day check-in and room readiness', style: TextStyle(color: workspaceTone(context, _muted))),
             ]),
           Wrap(spacing: 8, runSpacing: 8, children: [
             if (hasRouter)
@@ -186,11 +186,11 @@ extension _ReceptionLayout on _RoleGapReceptionWorkspaceState {
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: _mint, width: 2))),
-            child: const Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(Icons.fact_check_outlined, color: _mint, size: 18), SizedBox(width: 7),
-              Text('Attendance', style: TextStyle(color: _mint, fontWeight: FontWeight.w600)),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: workspaceTone(context, _mint), width: 2))),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.fact_check_outlined, color: workspaceTone(context, _mint), size: 18), const SizedBox(width: 7),
+              Text('Attendance', style: TextStyle(color: workspaceTone(context, _mint), fontWeight: FontWeight.w600)),
             ]),
           ),
           if (hasRouter) ...[
@@ -206,12 +206,12 @@ extension _ReceptionLayout on _RoleGapReceptionWorkspaceState {
       const Divider(height: 1),
       const SizedBox(height: 8),
       // Current session/refresh feedback is not a synthetic status indicator.
-      Text(_message, style: const TextStyle(color: _muted, fontSize: 12)),
+      Text(_message, style: TextStyle(color: workspaceTone(context, _muted), fontSize: 12)),
       if (_busy) const Padding(padding: EdgeInsets.only(top: 6),
         child: LinearProgressIndicator()),
-      if (_source.blocked) const Padding(padding: EdgeInsets.only(top: 6),
+      if (_source.blocked) Padding(padding: const EdgeInsets.only(top: 6),
         child: Text('Writes locked for this session. Reconcile the server outcome before proceeding.',
-          style: TextStyle(color: _amber))),
+          style: TextStyle(color: workspaceTone(context, _amber)))),
       const SizedBox(height: 12),
     ]);
   }
@@ -219,8 +219,8 @@ extension _ReceptionLayout on _RoleGapReceptionWorkspaceState {
   Widget _worklistHeader() => _stack([
     Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 10, runSpacing: 10, children: [
-        const Text('Attendance worklist', style: TextStyle(fontSize: 18,
-          color: _ink, fontWeight: FontWeight.w600)),
+        Text('Attendance worklist', style: TextStyle(fontSize: 18,
+          color: workspaceTone(context, _ink), fontWeight: FontWeight.w600)),
         OutlinedButton.icon(key: const ValueKey('reception-refresh'),
           onPressed: _ready ? () => unawaited(_load(_page)) : null,
           icon: const Icon(Icons.refresh, size: 17), label: const Text('Refresh')),
@@ -242,8 +242,8 @@ extension _ReceptionLayout on _RoleGapReceptionWorkspaceState {
         ChoiceChip(key: ValueKey('reception-filter-${filter.name}'),
           label: Text('${filter.label}  ${_attendance.where(filter.matches).length}'),
           selected: _pageFilter == filter,
-          showCheckmark: false, selectedColor: _selection,
-          side: const BorderSide(color: _rule),
+          showCheckmark: false, selectedColor: workspaceTone(context, _selection),
+          side: BorderSide(color: workspaceTone(context, _rule)),
           onSelected: _ready ? (_) => _filter(filter) : null),
     ]),
   ]);
@@ -252,43 +252,43 @@ extension _ReceptionLayout on _RoleGapReceptionWorkspaceState {
     child: Padding(padding: const EdgeInsets.symmetric(horizontal: 5), child: child));
 
   Widget _tableHeader() => Container(
-    color: premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.header : _shelf,
+    color: premiumWorkspaceThemeStaged ? workspaceTone(context, PremiumWorkspacePalette.header) : workspaceTone(context, _shelf),
     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 12),
     child: Row(children: [
-      _tableCell(_mutedText('Time (UTC)'), 11),
-      _tableCell(_mutedText('Patient'), 25),
-      _tableCell(_mutedText('Appt ID'), 12),
-      _tableCell(_mutedText('Status'), 16),
-      _tableCell(_mutedText('Attendance'), 18),
-      _tableCell(_mutedText('Room'), 11),
-      _tableCell(_mutedText('Wait'), 13),
+      _tableCell(_mutedText(context, 'Time (UTC)'), 11),
+      _tableCell(_mutedText(context, 'Patient'), 25),
+      _tableCell(_mutedText(context, 'Appt ID'), 12),
+      _tableCell(_mutedText(context, 'Status'), 16),
+      _tableCell(_mutedText(context, 'Attendance'), 18),
+      _tableCell(_mutedText(context, 'Room'), 11),
+      _tableCell(_mutedText(context, 'Wait'), 13),
     ]),
   );
 
   Widget _patientName(AttendanceRecord row) => _stack([
     Text(row.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-    const SizedBox(height: 3), _mutedText('Patient #${row.patient}'),
+    const SizedBox(height: 3), _mutedText(context, 'Patient #${row.patient}'),
   ]);
 
   Widget _row(AttendanceRecord row, bool table) {
     final selected = _visit?.id == row.id && _visit?.patient == row.patient;
     return Material(
-      color: selected ? _selection : _panel,
+      color: selected ? workspaceTone(context, _selection) : workspaceTone(context, _panel),
       child: InkWell(
         key: ValueKey('reception-row-${row.id}'),
         onTap: _ready ? () => unawaited(_pickVisit(row)) : null,
         child: Container(
           constraints: const BoxConstraints(minHeight: 60),
           decoration: BoxDecoration(border: Border(
-            left: BorderSide(color: selected ? _mint : Colors.transparent, width: 3),
-            bottom: const BorderSide(color: _rule))),
+            left: BorderSide(color: selected ? workspaceTone(context, _mint) : Colors.transparent, width: 3),
+            bottom: BorderSide(color: workspaceTone(context, _rule)))),
           padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 9),
           child: table ? Row(children: [
             _tableCell(Tooltip(message: _utcFull(row.scheduled), child: Text(_utcTime(row.scheduled))), 11),
             _tableCell(_patientName(row), 25),
-            _tableCell(Text('#${row.id}', style: const TextStyle(color: _muted)), 12),
-            _tableCell(_statusPill(row.appointmentStatus), 16),
-            _tableCell(_statusPill(row.state), 18),
+            _tableCell(Text('#${row.id}', style: TextStyle(color: workspaceTone(context, _muted))), 12),
+            _tableCell(_statusPill(context, row.appointmentStatus), 16),
+            _tableCell(_statusPill(context, row.state), 18),
             _tableCell(Text(row.room ?? '—'), 11),
             _tableCell(Text(_waitText(row.waiting)), 13),
           ]) : _stack([
@@ -299,12 +299,12 @@ extension _ReceptionLayout on _RoleGapReceptionWorkspaceState {
                 child: Text('${_utcTime(row.scheduled)} UTC')),
             ]),
             const SizedBox(height: 7),
-            _mutedText('Appointment #${row.id} · Room ${row.room ?? "not assigned"}'),
+            _mutedText(context, 'Appointment #${row.id} · Room ${row.room ?? "not assigned"}'),
             const SizedBox(height: 6),
             Wrap(spacing: 8, runSpacing: 5, crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                _statusPill(row.appointmentStatus), _statusPill(row.state),
-                _mutedText('Wait: ${_waitText(row.waiting)}'),
+                _statusPill(context, row.appointmentStatus), _statusPill(context, row.state),
+                _mutedText(context, 'Wait: ${_waitText(row.waiting)}'),
               ]),
           ]),
         ),
@@ -316,7 +316,7 @@ extension _ReceptionLayout on _RoleGapReceptionWorkspaceState {
     alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center,
     spacing: 8, runSpacing: 6,
     children: [
-      _mutedText('Page $_page · ${_visibleRows.length} of ${_attendance.length} loaded'),
+      _mutedText(context, 'Page $_page · ${_visibleRows.length} of ${_attendance.length} loaded'),
       Row(mainAxisSize: MainAxisSize.min, children: [
         IconButton(key: const ValueKey('reception-prev-page'),
           tooltip: 'Previous page', onPressed: _ready && _page > 1
@@ -330,7 +330,7 @@ extension _ReceptionLayout on _RoleGapReceptionWorkspaceState {
     ],
   );
 
-  Widget _worklist(bool bounded) => _surface(
+  Widget _worklist(bool bounded) => _surface(context,
     header: _worklistHeader(), bounded: bounded, footer: _pageFooter(),
     content: LayoutBuilder(builder: (context, constraints) {
       final table = constraints.maxWidth >= 660;
@@ -363,7 +363,7 @@ extension _ReceptionLayout on _RoleGapReceptionWorkspaceState {
       return Wrap(spacing: 12, runSpacing: 12, children: [
         for (final pair in values)
           SizedBox(width: width, child: _stack([
-            _labelValue(pair.$1, pair.$2), const SizedBox(height: 7),
+            _labelValue(context, pair.$1, pair.$2), const SizedBox(height: 7),
             const Divider(height: 1),
           ])),
       ]);
@@ -374,18 +374,18 @@ extension _ReceptionLayout on _RoleGapReceptionWorkspaceState {
     final action = _action;
     final available = visit.actions;
     if (available.isEmpty) {
-      return const Text('No documented attendance action is available for this record.',
-        style: TextStyle(color: _muted));
+      return Text('No documented attendance action is available for this record.',
+        style: TextStyle(color: workspaceTone(context, _muted)));
     }
     final selectedAction = action != null && available.contains(action);
     final actionLabel = action == null ? '' : _statusLabel(action);
     final needsValue = selectedAction && action != 'check_in';
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: _shelf,
-        border: Border.all(color: _rule), borderRadius: BorderRadius.circular(8)),
+      decoration: BoxDecoration(color: workspaceTone(context, _shelf),
+        border: Border.all(color: workspaceTone(context, _rule)), borderRadius: BorderRadius.circular(8)),
       child: _stack([
-        _mutedText('Next step'),
+        _mutedText(context, 'Next step'),
         const SizedBox(height: 5),
         Text(selectedAction ? actionLabel : 'Select attendance action',
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
@@ -402,7 +402,7 @@ extension _ReceptionLayout on _RoleGapReceptionWorkspaceState {
                 ? () => unawaited(_attendanceWrite()) : null,
             child: Text('Confirm ${actionLabel.toLowerCase()}')),
           const SizedBox(height: 8),
-          _mutedText('Status changes only after verified server response.'),
+          _mutedText(context, 'Status changes only after verified server response.'),
         ],
       ]),
     );
@@ -410,31 +410,31 @@ extension _ReceptionLayout on _RoleGapReceptionWorkspaceState {
 
   Widget _detail(bool bounded) {
     final visit = _visit;
-    return _surface(
+    return _surface(context,
       bounded: bounded,
       header: const Text('Selected appointment', style: TextStyle(
         fontSize: 18, fontWeight: FontWeight.w600)),
       content: Padding(padding: const EdgeInsets.all(14), child: visit == null
           ? _stack([
-            const Icon(Icons.person_search_outlined, size: 36, color: _muted),
+            Icon(Icons.person_search_outlined, size: 36, color: workspaceTone(context, _muted)),
             const SizedBox(height: 12),
             const Text('Select an appointment', textAlign: TextAlign.center,
               style: TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 6),
-            const Text('Choose an exact row to read the server record and review attendance actions.',
-              textAlign: TextAlign.center, style: TextStyle(color: _muted, fontSize: 13)),
+            Text('Choose an exact row to read the server record and review attendance actions.',
+              textAlign: TextAlign.center, style: TextStyle(color: workspaceTone(context, _muted), fontSize: 13)),
           ]) : _stack([
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const CircleAvatar(backgroundColor: _selection, foregroundColor: _mint,
-                child: Icon(Icons.person_outline)),
+              CircleAvatar(backgroundColor: workspaceTone(context, _selection), foregroundColor: workspaceTone(context, _mint),
+                child: const Icon(Icons.person_outline)),
               const SizedBox(width: 12),
               Expanded(child: _stack([
                 Text(visit.name, key: const ValueKey('reception-selected-name'),
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                _mutedText('Patient #${visit.patient} · revision ${visit.revision}'),
+                _mutedText(context, 'Patient #${visit.patient} · revision ${visit.revision}'),
               ])),
             ]),
-            const SizedBox(height: 12), _statusPill(visit.appointmentStatus),
+            const SizedBox(height: 12), _statusPill(context, visit.appointmentStatus),
             const SizedBox(height: 12), const Divider(height: 1),
             const SizedBox(height: 12), _detailValues(visit),
             const SizedBox(height: 16), _actionPanel(visit),

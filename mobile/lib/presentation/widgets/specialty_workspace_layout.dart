@@ -7,10 +7,7 @@ const specialtyWorkspaceStaged = premiumWorkspaceThemeStaged &&
     bool.fromEnvironment('CSP_SURGERY_BLOOD_BANK_WORKSPACE_UI_STAGED');
 
 Widget specialtyTheme(Widget child) => specialtyWorkspaceStaged
-    ? Theme(
-        data: applyPremiumWorkspaceTheme(ThemeData.dark(useMaterial3: true)),
-        child: child,
-      )
+    ? workspaceThemeBoundary(applyPremiumWorkspaceTheme(ThemeData.dark(useMaterial3: true)), child)
     : child;
 
 String specialtyLabel(String value) => value.replaceAll('_', ' ');
@@ -30,8 +27,8 @@ class SpecialtyPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
-      color: PremiumWorkspacePalette.panel,
-      border: Border.all(color: PremiumWorkspacePalette.border),
+      color: workspaceTone(context, PremiumWorkspacePalette.panel),
+      border: Border.all(color: workspaceTone(context, PremiumWorkspacePalette.border)),
       borderRadius: BorderRadius.circular(8),
     ),
     padding: padding,
@@ -50,7 +47,7 @@ class SpecialtyHeading extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       if (icon != null) ...[
-        Icon(icon, size: 20, color: PremiumWorkspacePalette.mintInk),
+        Icon(icon, size: 20, color: workspaceTone(context, PremiumWorkspacePalette.mintInk)),
         const SizedBox(width: 10),
       ],
       Expanded(child: Column(
@@ -59,7 +56,7 @@ class SpecialtyHeading extends StatelessWidget {
           Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
           if (subtitle != null) ...[
             const SizedBox(height: 4),
-            Text(subtitle!, style: const TextStyle(color: PremiumWorkspacePalette.muted, fontSize: 13)),
+            Text(subtitle!, style: TextStyle(color: workspaceTone(context, PremiumWorkspacePalette.muted), fontSize: 13)),
           ],
         ],
       )),
@@ -75,18 +72,18 @@ class SpecialtyTag extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = label.toLowerCase().replaceAll(' ', '_');
     final ink = switch (state) {
-      'on_hold' || 'pending' || 'urgent' || 'quarantined' || 'returned_quarantine' || 'emergency_release' => const Color(0xFFE5C17C),
-      'stat' || 'recalled' || 'stopped_reaction' || 'cancelled' => const Color(0xFFF3A5A5),
-      'available' || 'active' || 'compatible' || 'dual_signed' || 'verified' => PremiumWorkspacePalette.mintInk,
-      _ => PremiumWorkspacePalette.secondaryInk,
+      'on_hold' || 'pending' || 'urgent' || 'quarantined' || 'returned_quarantine' || 'emergency_release' => workspaceTone(context, const Color(0xFFE5C17C)),
+      'stat' || 'recalled' || 'stopped_reaction' || 'cancelled' => workspaceTone(context, const Color(0xFFF3A5A5)),
+      'available' || 'active' || 'compatible' || 'dual_signed' || 'verified' => workspaceTone(context, PremiumWorkspacePalette.mintInk),
+      _ => workspaceTone(context, PremiumWorkspacePalette.secondaryInk),
     };
     return Align(
       alignment: Alignment.centerLeft, widthFactor: 1, heightFactor: 1,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
-          color: PremiumWorkspacePalette.rail,
-          border: Border.all(color: PremiumWorkspacePalette.border),
+          color: workspaceTone(context, PremiumWorkspacePalette.rail),
+          border: Border.all(color: workspaceTone(context, PremiumWorkspacePalette.border)),
           borderRadius: BorderRadius.circular(5),
         ),
         child: Text(specialtyLabel(label), style: TextStyle(fontSize: 12, color: ink)),
@@ -107,9 +104,9 @@ class SpecialtyField extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, color: PremiumWorkspacePalette.muted)),
+        Text(label, style: TextStyle(fontSize: 12, color: workspaceTone(context, PremiumWorkspacePalette.muted))),
         const SizedBox(height: 4),
-        if (status) SpecialtyTag(value) else Text(value, style: const TextStyle(color: PremiumWorkspacePalette.ink)),
+        if (status) SpecialtyTag(value) else Text(value, style: TextStyle(color: workspaceTone(context, PremiumWorkspacePalette.ink))),
       ],
     ),
   );
@@ -158,11 +155,11 @@ class SpecialtyEmpty extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 30, color: PremiumWorkspacePalette.muted),
+          Icon(icon, size: 30, color: workspaceTone(context, PremiumWorkspacePalette.muted)),
           const SizedBox(height: 10),
           Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 6),
-          Text(message, textAlign: TextAlign.center, style: const TextStyle(color: PremiumWorkspacePalette.muted)),
+          Text(message, textAlign: TextAlign.center, style: TextStyle(color: workspaceTone(context, PremiumWorkspacePalette.muted))),
         ],
       ),
     ),

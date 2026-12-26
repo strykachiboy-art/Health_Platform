@@ -8,10 +8,7 @@ const clinicalSafetyWorkspaceStaged =
     bool.fromEnvironment('CSP_CLINICAL_SAFETY_UI_STAGED');
 
 Widget clinicalSafetyTheme(Widget child) => clinicalSafetyWorkspaceStaged
-    ? Theme(
-        data: applyPremiumWorkspaceTheme(ThemeData.dark(useMaterial3: true)),
-        child: child,
-      )
+    ? workspaceThemeBoundary(applyPremiumWorkspaceTheme(ThemeData.dark(useMaterial3: true)), child)
     : child;
 
 EdgeInsets clinicalSafetyFormPadding(BuildContext context) {
@@ -42,8 +39,8 @@ class SafetyPanel extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
-      color: PremiumWorkspacePalette.panel,
-      border: Border.all(color: PremiumWorkspacePalette.border),
+      color: workspaceTone(context, PremiumWorkspacePalette.panel),
+      border: Border.all(color: workspaceTone(context, PremiumWorkspacePalette.border)),
       borderRadius: BorderRadius.circular(8),
     ),
     child: Column(
@@ -66,16 +63,16 @@ class SafetyTag extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: PremiumWorkspacePalette.rail,
+      color: workspaceTone(context, PremiumWorkspacePalette.rail),
       borderRadius: BorderRadius.circular(5),
-      border: Border.all(color: PremiumWorkspacePalette.border),
+      border: Border.all(color: workspaceTone(context, PremiumWorkspacePalette.border)),
     ),
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       child: Text(label, style: TextStyle(
         fontSize: 12,
         fontWeight: FontWeight.w500,
-        color: color ?? PremiumWorkspacePalette.secondaryInk,
+        color: color == null ? workspaceTone(context, PremiumWorkspacePalette.secondaryInk) : workspaceTone(context, color!),
       )),
     ),
   );
@@ -88,11 +85,11 @@ class SafetyNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = critical ? const Color(0xFFF3A5A5) : const Color(0xFFE5C17C);
+    final color = critical ? workspaceTone(context, const Color(0xFFF3A5A5)) : workspaceTone(context, const Color(0xFFE5C17C));
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: critical ? const Color(0xFF35272B) : const Color(0xFF302B24),
+        color: critical ? workspaceTone(context, const Color(0xFF35272B)) : workspaceTone(context, const Color(0xFF302B24)),
         border: Border.all(color: color.withAlpha(110)),
         borderRadius: BorderRadius.circular(6),
       ),

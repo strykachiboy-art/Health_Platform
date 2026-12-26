@@ -7,10 +7,7 @@ const medicationReconciliationWorkspaceStaged =
     bool.fromEnvironment('CSP_MEDICATION_RECONCILIATION_UI_STAGED');
 
 Widget reconciliationTheme(Widget child) => medicationReconciliationWorkspaceStaged
-    ? Theme(
-        data: applyPremiumWorkspaceTheme(ThemeData.dark(useMaterial3: true)),
-        child: child,
-      )
+    ? workspaceThemeBoundary(applyPremiumWorkspaceTheme(ThemeData.dark(useMaterial3: true)), child)
     : child;
 
 class ReconciliationPanel extends StatelessWidget {
@@ -26,8 +23,8 @@ class ReconciliationPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
-      color: PremiumWorkspacePalette.panel,
-      border: Border.all(color: PremiumWorkspacePalette.border),
+      color: workspaceTone(context, PremiumWorkspacePalette.panel),
+      border: Border.all(color: workspaceTone(context, PremiumWorkspacePalette.border)),
       borderRadius: BorderRadius.circular(PremiumWorkspacePalette.cardRadius),
     ),
     padding: const EdgeInsets.all(16),
@@ -53,14 +50,14 @@ class ReconciliationBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = unresolved
-        ? const Color(0xFFE5C17C)
-        : accent ? PremiumWorkspacePalette.mintInk : PremiumWorkspacePalette.secondaryInk;
+        ? workspaceTone(context, const Color(0xFFE5C17C))
+        : accent ? workspaceTone(context, PremiumWorkspacePalette.mintInk) : workspaceTone(context, PremiumWorkspacePalette.secondaryInk);
     return Align(
       alignment: Alignment.centerLeft,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: PremiumWorkspacePalette.elevated,
-          border: Border.all(color: unresolved ? color : PremiumWorkspacePalette.border),
+          color: workspaceTone(context, PremiumWorkspacePalette.elevated),
+          border: Border.all(color: unresolved ? color : workspaceTone(context, PremiumWorkspacePalette.border)),
           borderRadius: BorderRadius.circular(5),
         ),
         child: Padding(

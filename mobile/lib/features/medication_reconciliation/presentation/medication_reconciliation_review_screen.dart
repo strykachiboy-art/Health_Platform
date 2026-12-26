@@ -432,8 +432,8 @@ class _MedicationReconciliationReviewScreenState
               child: Card(
                 margin: EdgeInsets.zero,
                 color: _detail?.id == record.id
-                    ? PremiumWorkspacePalette.selection
-                    : PremiumWorkspacePalette.rail,
+                    ? workspaceTone(context, PremiumWorkspacePalette.selection)
+                    : workspaceTone(context, PremiumWorkspacePalette.rail),
                 child: ListTile(
                   key: ValueKey('p23g-s02-record-${record.id}'),
                   selected: _detail?.id == record.id,
@@ -525,11 +525,11 @@ class _MedicationReconciliationReviewScreenState
       key: ValueKey('p23g-s02-medication-$index'),
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
       decoration: BoxDecoration(
-        color: PremiumWorkspacePalette.rail,
+        color: workspaceTone(context, PremiumWorkspacePalette.rail),
         border: Border(
-          bottom: const BorderSide(color: PremiumWorkspacePalette.divider),
+          bottom: BorderSide(color: workspaceTone(context, PremiumWorkspacePalette.divider)),
           left: BorderSide(
-            color: unresolved ? const Color(0xFFE5C17C) : PremiumWorkspacePalette.border,
+            color: unresolved ? workspaceTone(context, const Color(0xFFE5C17C)) : workspaceTone(context, PremiumWorkspacePalette.border),
             width: 2,
           ),
         ),

@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -219,7 +220,7 @@ class _LabTechnicianLifecycleScreenState
   @override
   Widget build(BuildContext context) {
     if (laboratoryWorkspaceUiStaged) {
-      return Theme(data: laboratoryWorkspaceTheme(),
+      return Theme(data: workspaceThemeFor(context, laboratoryWorkspaceTheme()),
         child: Builder(builder: _buildAction));
     }
     return _buildAction(context);

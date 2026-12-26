@@ -456,7 +456,7 @@ class _ClinicalOrdersWorkspaceScreenState
     children: [
       Text(item.displayName, style: const TextStyle(fontWeight: FontWeight.w600)),
       const SizedBox(height: 4),
-      Text(_typeLabel(item.orderType), style: const TextStyle(color: PremiumWorkspacePalette.muted)),
+      Text(_typeLabel(item.orderType), style: TextStyle(color: workspaceTone(context, PremiumWorkspacePalette.muted))),
     ],
   );
 
@@ -464,7 +464,7 @@ class _ClinicalOrdersWorkspaceScreenState
     final selected = identical(_selectedOrder, item);
     final links = _rowLinks(context, item);
     return Material(
-      color: selected ? PremiumWorkspacePalette.selection : PremiumWorkspacePalette.panel,
+      color: selected ? workspaceTone(context, PremiumWorkspacePalette.selection) : workspaceTone(context, PremiumWorkspacePalette.panel),
       borderRadius: BorderRadius.circular(6),
       child: InkWell(
         key: ValueKey('p23d-order-${item.orderType}-${item.sourceEntityId}'),
@@ -472,7 +472,7 @@ class _ClinicalOrdersWorkspaceScreenState
         onTap: () => _selectOrder(item),
         child: Container(
           decoration: BoxDecoration(
-            border: Border.all(color: selected ? PremiumWorkspacePalette.mint : PremiumWorkspacePalette.border),
+            border: Border.all(color: selected ? workspaceTone(context, PremiumWorkspacePalette.mint) : workspaceTone(context, PremiumWorkspacePalette.border)),
             borderRadius: BorderRadius.circular(6),
           ),
           padding: const EdgeInsets.all(12),
@@ -605,7 +605,7 @@ class _ClinicalOrdersWorkspaceScreenState
       Expanded(child: Text(
         total == 0 ? '0 orders' : '${start + 1}–$end of $total orders',
         key: const ValueKey('clinical-orders-page-range'),
-        style: const TextStyle(color: PremiumWorkspacePalette.secondaryInk),
+        style: TextStyle(color: workspaceTone(context, PremiumWorkspacePalette.secondaryInk)),
       )),
       IconButton(
         key: const ValueKey('clinical-orders-prev-page'),

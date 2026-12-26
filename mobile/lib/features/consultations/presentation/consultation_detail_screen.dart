@@ -252,15 +252,15 @@ class _ConsultationDetailScreenState extends State<ConsultationDetailScreen> {
       Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: PremiumWorkspacePalette.input,
+          color: workspaceTone(context, PremiumWorkspacePalette.input),
           borderRadius: BorderRadius.circular(6),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: const TextStyle(fontWeight: FontWeight.w600,
-            color: PremiumWorkspacePalette.ink)),
+          Text(label, style: TextStyle(fontWeight: FontWeight.w600,
+            color: workspaceTone(context, PremiumWorkspacePalette.ink))),
           const SizedBox(height: 8),
           Text(value == null || value.isEmpty ? 'Not recorded' : value,
-              style: const TextStyle(color: PremiumWorkspacePalette.secondaryInk)),
+              style: TextStyle(color: workspaceTone(context, PremiumWorkspacePalette.secondaryInk))),
         ]),
       );
 }

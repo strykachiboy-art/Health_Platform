@@ -58,11 +58,11 @@ ThemeData _nursingTheme() {
   ));
 }
 
-Color _statusColor(WardBedStatus status) => switch (status) {
-  WardBedStatus.available => _mint,
-  WardBedStatus.occupied => _occupied,
-  WardBedStatus.reserved => _amber,
-  WardBedStatus.maintenance => _maintenance,
+Color _statusColor(BuildContext context, WardBedStatus status) => switch (status) {
+  WardBedStatus.available => workspaceTone(context, _mint),
+  WardBedStatus.occupied => workspaceTone(context, _occupied),
+  WardBedStatus.reserved => workspaceTone(context, _amber),
+  WardBedStatus.maintenance => workspaceTone(context, _maintenance),
 };
 
 IconData _statusIcon(WardBedStatus status) => switch (status) {
@@ -78,13 +78,13 @@ Widget _column(List<Widget> children) => Column(
   children: children,
 );
 
-Widget _frame({required Widget header, required Widget body, Widget? footer,
+Widget _frame(BuildContext context, {required Widget header, required Widget body, Widget? footer,
     required bool bounded}) {
   final content = Padding(padding: const EdgeInsets.all(12), child: body);
   return Container(
-    decoration: BoxDecoration(color: _panel,
+    decoration: BoxDecoration(color: workspaceTone(context, _panel),
       borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: _rule)),
+      border: Border.all(color: workspaceTone(context, _rule))),
     child: Column(
       mainAxisSize: bounded ? MainAxisSize.max : MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -103,8 +103,8 @@ Widget _frame({required Widget header, required Widget body, Widget? footer,
   );
 }
 
-Widget _mutedText(String text) => Text(text,
-  style: const TextStyle(color: _muted, fontSize: 12, height: 1.4));
+Widget _mutedText(BuildContext context, String text) => Text(text,
+  style: TextStyle(color: workspaceTone(context, _muted), fontSize: 12, height: 1.4));
 
 extension _NursingLayout on _WardDashboardScreenState {
   void _openNursing(int index) {
@@ -134,7 +134,7 @@ extension _NursingLayout on _WardDashboardScreenState {
       return;
     }
     unawaited(_openWorkflow(MaterialPageRoute<void>(
-      builder: (_) => Theme(data: _nursingTheme(), child: child),
+      builder: (_) => Theme(data: workspaceThemeFor(context, _nursingTheme()), child: child),
     )));
   }
 
@@ -151,8 +151,8 @@ extension _NursingLayout on _WardDashboardScreenState {
   Widget _top(BuildContext context) => _column([
     Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: const BoxDecoration(color: _panel,
-        border: Border(bottom: BorderSide(color: _rule))),
+      decoration: BoxDecoration(color: workspaceTone(context, _panel),
+        border: Border(bottom: BorderSide(color: workspaceTone(context, _rule)))),
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -191,7 +191,7 @@ extension _NursingLayout on _WardDashboardScreenState {
         children: [
           const Text('Nursing workspace', key: ValueKey('ui05-workspace-title'),
             style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
-          _mutedText('Wards & beds'),
+          _mutedText(context, 'Wards & beds'),
         ],
       ),
     ),
@@ -201,11 +201,11 @@ extension _NursingLayout on _WardDashboardScreenState {
         spacing: 4, runSpacing: 4,
         children: [
           Container(
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: _mint, width: 2))),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: workspaceTone(context, _mint), width: 2))),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            child: const Text('Bed board',
-              style: TextStyle(color: _ink, fontWeight: FontWeight.w600))),
+            child: Text('Bed board',
+              style: TextStyle(color: workspaceTone(context, _ink), fontWeight: FontWeight.w600))),
           for (final entry in <(String, String, int)>[
             ('Admissions & transfers', 'p23e-c-open', 1),
             ('Care plans & tasks', 'p23e-d-open', 2),
@@ -228,7 +228,7 @@ extension _NursingLayout on _WardDashboardScreenState {
     crossAxisAlignment: WrapCrossAlignment.center,
     spacing: 4, runSpacing: 4,
     children: [
-      _mutedText('Page ${page.page} · ${page.total} total'),
+      _mutedText(context, 'Page ${page.page} · ${page.total} total'),
       Row(mainAxisSize: MainAxisSize.min, children: [
         IconButton(
           key: ValueKey('p23e-b-$kind-prev'),
@@ -251,7 +251,7 @@ extension _NursingLayout on _WardDashboardScreenState {
       ward.name.toLowerCase().contains(filter) ||
       _kind(ward.kind).toLowerCase().contains(filter) ||
       '${ward.id}'.contains(filter)).toList() ?? const <WardRecord>[];
-    return _frame(bounded: bounded,
+    return _frame(context, bounded: bounded,
       header: _column([
         const Text('Wards', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
         const SizedBox(height: 10),
@@ -287,10 +287,10 @@ extension _NursingLayout on _WardDashboardScreenState {
     return Semantics(
       selected: selected, button: true,
       child: Material(
-        color: selected ? _selectedSurface : Colors.transparent,
+        color: selected ? workspaceTone(context, _selectedSurface) : Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(7),
-          side: BorderSide(color: selected ? _mint : Colors.transparent)),
+          side: BorderSide(color: selected ? workspaceTone(context, _mint) : Colors.transparent)),
         child: InkWell(
           key: ValueKey('p23e-b-ward-${ward.id}'),
           onTap: _dockBusy ? null : () => _selectWard(ward),
@@ -301,10 +301,10 @@ extension _NursingLayout on _WardDashboardScreenState {
               Expanded(child: _column([
                 Text(ward.name, style: const TextStyle(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 3),
-                _mutedText('${_kind(ward.kind)} · Capacity ${ward.capacity}'),
-                _mutedText('Ward ID: ${ward.id}'),
+                _mutedText(context, '${_kind(ward.kind)} · Capacity ${ward.capacity}'),
+                _mutedText(context, 'Ward ID: ${ward.id}'),
               ])),
-              if (selected) const Icon(Icons.check, size: 17, color: _mint),
+              if (selected) Icon(Icons.check, size: 17, color: workspaceTone(context, _mint)),
             ]),
           ),
         ),
@@ -316,7 +316,7 @@ extension _NursingLayout on _WardDashboardScreenState {
     final selected = _selected;
     final occupancy = _occupancy;
     final beds = _beds;
-    return _frame(bounded: bounded,
+    return _frame(context, bounded: bounded,
       header: _column([
         Wrap(
           alignment: WrapAlignment.spaceBetween,
@@ -326,14 +326,14 @@ extension _NursingLayout on _WardDashboardScreenState {
             Text(selected == null ? 'Bed board' : '${selected.name} · Bed board',
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
             if (_boardStale)
-              const Text('Refresh required', style: TextStyle(color: _amber))
-            else if (occupancy != null) _mutedText('Server readback'),
+              Text('Refresh required', style: TextStyle(color: workspaceTone(context, _amber)))
+            else if (occupancy != null) _mutedText(context, 'Server readback'),
           ],
         ),
         if (occupancy != null) ...[
           const SizedBox(height: 8),
           Wrap(spacing: 10, runSpacing: 6, children: [
-            _mutedText('${occupancy.totalBeds} configured'),
+            _mutedText(context, '${occupancy.totalBeds} configured'),
             _count(WardBedStatus.occupied, occupancy.occupied),
             _count(WardBedStatus.available, occupancy.available),
             _count(WardBedStatus.reserved, occupancy.reserved),
@@ -344,8 +344,8 @@ extension _NursingLayout on _WardDashboardScreenState {
         Wrap(spacing: 12, runSpacing: 6, children: [
           for (final status in WardBedStatus.values)
             Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(_statusIcon(status), size: 15, color: _statusColor(status)),
-              const SizedBox(width: 4), _mutedText(_bedLabel(status)),
+              Icon(_statusIcon(status), size: 15, color: _statusColor(context, status)),
+              const SizedBox(width: 4), _mutedText(context, _bedLabel(status)),
             ]),
         ]),
       ]),
@@ -380,25 +380,25 @@ extension _NursingLayout on _WardDashboardScreenState {
         _pager(beds, 'beds',
           () => _selectWard(selected, bedPage: beds.page - 1),
           () => _selectWard(selected, bedPage: beds.page + 1)),
-        _mutedText('Occupant identity is not shown on the bed board.'),
+        _mutedText(context, 'Occupant identity is not shown on the bed board.'),
       ]),
     );
   }
 
   Widget _count(WardBedStatus status, int count) =>
     Text('${_bedLabel(status)}: $count',
-      style: TextStyle(color: _statusColor(status), fontSize: 12));
+      style: TextStyle(color: _statusColor(context, status), fontSize: 12));
 
   Widget _bedTile(WardBedRecord bed) {
     final selected = _selectedBed?.id == bed.id;
-    final color = _statusColor(bed.status);
+    final color = _statusColor(context, bed.status);
     return Semantics(
       selected: selected, button: true,
       child: Material(
-        color: selected ? _selectedSurface : _shelf,
+        color: selected ? workspaceTone(context, _selectedSurface) : workspaceTone(context, _shelf),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8),
-          side: BorderSide(color: selected ? _mint : _rule, width: selected ? 1.5 : 1)),
+          side: BorderSide(color: selected ? workspaceTone(context, _mint) : workspaceTone(context, _rule), width: selected ? 1.5 : 1)),
         child: InkWell(
           key: ValueKey('p23e-b-bed-${bed.id}'),
           onTap: _dockBusy || _boardStale ? null : () => _chooseBoardBed(bed),
@@ -413,11 +413,11 @@ extension _NursingLayout on _WardDashboardScreenState {
                 Icon(_statusIcon(bed.status), size: 17, color: color),
               ]),
               const SizedBox(height: 4),
-              _mutedText('Bed ID: ${bed.id}'),
+              _mutedText(context, 'Bed ID: ${bed.id}'),
               const SizedBox(height: 9),
               Text(_bedLabel(bed.status), style: TextStyle(color: color, fontSize: 12)),
-              if (selected) const Text('Selected',
-                style: TextStyle(color: _mint, fontSize: 11)),
+              if (selected) Text('Selected',
+                style: TextStyle(color: workspaceTone(context, _mint), fontSize: 11)),
             ]),
           ),
         ),
@@ -428,29 +428,29 @@ extension _NursingLayout on _WardDashboardScreenState {
   Widget _dock(bool bounded) {
     final bed = _selectedBed;
     final ward = _selected;
-    return _frame(bounded: bounded,
+    return _frame(context, bounded: bounded,
       header: _column([
-        _mutedText('SELECTED BED'),
+        _mutedText(context, 'SELECTED BED'),
         const SizedBox(height: 6),
         Text(bed == null ? 'No bed selected' : 'Bed ${bed.number}',
           style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
-        if (ward != null) _mutedText(ward.name),
+        if (ward != null) _mutedText(context, ward.name),
         if (bed != null) ...[
           const SizedBox(height: 8),
           Row(children: [
-            Icon(_statusIcon(bed.status), color: _statusColor(bed.status), size: 17),
+            Icon(_statusIcon(bed.status), color: _statusColor(context, bed.status), size: 17),
             const SizedBox(width: 6),
             Expanded(child: Text(_boardStale ? 'Previous read · refresh required' :
                 _bedLabel(bed.status), style: TextStyle(color:
-                  _boardStale ? _amber : _statusColor(bed.status)))),
+                  _boardStale ? workspaceTone(context, _amber) : _statusColor(context, bed.status)))),
           ]),
         ],
       ]),
       body: _column([
         if (_clinicalSource.writeAttempted)
-          const Padding(padding: EdgeInsets.only(bottom: 10),
+          Padding(padding: const EdgeInsets.only(bottom: 10),
             child: Text('A clinical write was attempted. Reconcile with the server. '
-              'Further writes remain locked.', style: TextStyle(color: _amber))),
+              'Further writes remain locked.', style: TextStyle(color: workspaceTone(context, _amber)))),
         if (bed == null || ward == null)
           const Text('Choose an exact bed on the board to start an admission review.')
         else
@@ -471,7 +471,7 @@ extension _NursingLayout on _WardDashboardScreenState {
   }
 
   Widget _nursingLayout(BuildContext context) {
-    return Theme(data: _nursingTheme(), child: PopScope<Object?>(
+    return Theme(data: workspaceThemeFor(context, _nursingTheme()), child: PopScope<Object?>(
       canPop: !_dockBusy,
       child: Scaffold(
         key: const ValueKey('ui05-nursing-workspace'),
@@ -497,9 +497,9 @@ extension _NursingLayout on _WardDashboardScreenState {
           return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Container(
               width: 64,
-              decoration: const BoxDecoration(
-                color: premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.rail : _panel,
-                border: Border(right: BorderSide(color: _rule))),
+              decoration: BoxDecoration(
+                color: premiumWorkspaceThemeStaged ? workspaceTone(context, PremiumWorkspacePalette.rail) : workspaceTone(context, _panel),
+                border: Border(right: BorderSide(color: workspaceTone(context, _rule)))),
               child: Column(children: [
                 const SizedBox(height: 12),
                 const Text('CSP', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -511,10 +511,10 @@ extension _NursingLayout on _WardDashboardScreenState {
                 const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: _selectedSurface,
+                  decoration: BoxDecoration(color: workspaceTone(context, _selectedSurface),
                     borderRadius: BorderRadius.circular(7)),
-                  child: const Tooltip(message: 'Nursing workspace',
-                    child: Icon(Icons.medical_services_outlined, color: _mint))),
+                  child: Tooltip(message: 'Nursing workspace',
+                    child: Icon(Icons.medical_services_outlined, color: workspaceTone(context, _mint)))),
               ]),
             ),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,

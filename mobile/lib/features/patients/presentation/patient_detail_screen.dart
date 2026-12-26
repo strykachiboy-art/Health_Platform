@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 import 'package:clinic_system_pro/features/radiology/data/rad01_f1_source.dart' show rad01F3Staged;
 import 'dart:async';
 
@@ -1591,7 +1592,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label, style: const TextStyle(color: PatientWorkspaceColors.muted, fontSize: 12)),
+            Text(label, style: TextStyle(color: workspaceTone(context, PatientWorkspaceColors.muted), fontSize: 12)),
             const SizedBox(height: 5),
             Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
           ],

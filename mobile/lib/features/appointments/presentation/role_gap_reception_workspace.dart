@@ -228,7 +228,7 @@ class _RoleGapReceptionWorkspaceState extends State<RoleGapReceptionWorkspace> w
   Widget build(BuildContext context) {
     if (_receptionView) {
       return Theme(
-        data: _receptionTheme(),
+        data: workspaceThemeFor(context, _receptionTheme()),
         child: _mode == 'queue' ? _attendanceWorkspace() : _legacyWorkspace(),
       );
     }

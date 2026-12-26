@@ -91,9 +91,9 @@ class _EmarWorkspaceLayoutState extends State<EmarWorkspaceLayout> {
 
   @override
   Widget build(BuildContext context) => Theme(
-    data: applyPremiumWorkspaceTheme(ThemeData.dark(useMaterial3: true)),
+    data: workspaceThemeFor(context, applyPremiumWorkspaceTheme(ThemeData.dark(useMaterial3: true))),
     child: ColoredBox(
-      color: PremiumWorkspacePalette.canvas,
+      color: workspaceTone(context, PremiumWorkspacePalette.canvas),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final wide = constraints.maxWidth >= 1100 && constraints.maxHeight >= 520;
@@ -106,14 +106,14 @@ class _EmarWorkspaceLayoutState extends State<EmarWorkspaceLayout> {
                 style: Theme.of(context).textTheme.headlineSmall,
                 key: const ValueKey('ui10-bedside-workspace')),
               const SizedBox(height: 4),
-              const Text('Medication administration record · Server status',
-                style: TextStyle(color: PremiumWorkspacePalette.secondaryInk)),
+              Text('Medication administration record · Server status',
+                style: TextStyle(color: workspaceTone(context, PremiumWorkspacePalette.secondaryInk))),
               const SizedBox(height: 16),
               _panel(
                 child: Row(
                   children: [
-                    const Icon(Icons.medication_outlined,
-                      color: PremiumWorkspacePalette.mint),
+                    Icon(Icons.medication_outlined,
+                      color: workspaceTone(context, PremiumWorkspacePalette.mint)),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
@@ -205,7 +205,7 @@ class _EmarWorkspaceLayoutState extends State<EmarWorkspaceLayout> {
                 const SizedBox(height: 4),
                 Text(page == null ? 'Server records' :
                   '${page.items.length} shown · ${page.total} server records',
-                  style: const TextStyle(color: PremiumWorkspacePalette.secondaryInk)),
+                  style: TextStyle(color: workspaceTone(context, PremiumWorkspacePalette.secondaryInk))),
                 const SizedBox(height: 12),
                 Wrap(spacing: 6, runSpacing: 6, children: widget.filters),
               ],
@@ -256,9 +256,9 @@ class _EmarWorkspaceLayoutState extends State<EmarWorkspaceLayout> {
   }
 
   Widget _tableHeader() => Container(
-    color: PremiumWorkspacePalette.header,
+    color: workspaceTone(context, PremiumWorkspacePalette.header),
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-    child: const Row(
+    child: Row(
       children: [
         Expanded(flex: 19, child: Text('Time (UTC)', style: _label)),
         Expanded(flex: 29, child: Text('Prescription item', style: _label)),
@@ -278,13 +278,13 @@ class _EmarWorkspaceLayoutState extends State<EmarWorkspaceLayout> {
       selected: selected,
       button: true,
       child: Material(
-        color: selected ? PremiumWorkspacePalette.selection : PremiumWorkspacePalette.panel,
+        color: selected ? workspaceTone(context, PremiumWorkspacePalette.selection) : workspaceTone(context, PremiumWorkspacePalette.panel),
         child: InkWell(
           key: ValueKey('p23f-s02-row-${row.id}'),
           onTap: widget.onSelect == null ? null : () => widget.onSelect?.call(row),
           child: Container(
-            decoration: const BoxDecoration(border: Border(bottom: BorderSide(
-              color: PremiumWorkspacePalette.divider))),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(
+              color: workspaceTone(context, PremiumWorkspacePalette.divider)))),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
             child: wide
                 ? Row(
@@ -333,8 +333,8 @@ class _EmarWorkspaceLayoutState extends State<EmarWorkspaceLayout> {
           else if (widget.detailError != null)
             Text(widget.detailError!, key: const ValueKey('p23f-s02-detail-error'))
           else if (detail == null)
-            const Text('Select an administration to review the exact server record.',
-              key: ValueKey('ui10-no-selection'), style: _label)
+            Text('Select an administration to review the exact server record.',
+              key: const ValueKey('ui10-no-selection'), style: _label)
           else ...[
             Text('Server detail: administration #${detail.id}',
               key: const ValueKey('p23f-s02-detail'),
@@ -404,12 +404,12 @@ class _EmarWorkspaceLayoutState extends State<EmarWorkspaceLayout> {
           const SizedBox(height: 16),
           const Divider(height: 1),
           const SizedBox(height: 12),
-          const Row(
+          Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(Icons.verified_user_outlined, size: 18,
-                color: PremiumWorkspacePalette.mint),
-              SizedBox(width: 8),
+                color: workspaceTone(context, PremiumWorkspacePalette.mint)),
+              const SizedBox(width: 8),
               Expanded(child: Text(
                 'Barcode verification does not mean medication was administered. Due and missed statuses come from the server, not the device clock.',
                 style: _label)),
@@ -420,21 +420,21 @@ class _EmarWorkspaceLayoutState extends State<EmarWorkspaceLayout> {
     );
   }
 
-  static const _label = TextStyle(fontSize: 12, color: PremiumWorkspacePalette.secondaryInk);
+  TextStyle get _label => TextStyle(fontSize: 12, color: workspaceTone(context, PremiumWorkspacePalette.secondaryInk));
 
-  static Widget _panel({required Widget child, EdgeInsets padding = const EdgeInsets.all(16)}) =>
+  Widget _panel({required Widget child, EdgeInsets padding = const EdgeInsets.all(16)}) =>
       Container(
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: PremiumWorkspacePalette.panel,
+          color: workspaceTone(context, PremiumWorkspacePalette.panel),
           borderRadius: BorderRadius.circular(PremiumWorkspacePalette.cardRadius),
-          border: Border.all(color: PremiumWorkspacePalette.border),
+          border: Border.all(color: workspaceTone(context, PremiumWorkspacePalette.border)),
         ),
         padding: padding,
         child: child,
       );
 
-  static Widget _field(String label, String value) => Padding(
+  Widget _field(String label, String value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 7),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(label, style: _label),
@@ -445,14 +445,14 @@ class _EmarWorkspaceLayoutState extends State<EmarWorkspaceLayout> {
     ]),
   );
 
-  static Widget _status(EmarAdministrationStatus value) {
+  Widget _status(EmarAdministrationStatus value) {
     final color = switch (value) {
-      EmarAdministrationStatus.administered => PremiumWorkspacePalette.mint,
-      EmarAdministrationStatus.due => const Color(0xFFE4C28A),
-      EmarAdministrationStatus.held => const Color(0xFFDDBB8B),
+      EmarAdministrationStatus.administered => workspaceTone(context, PremiumWorkspacePalette.mint),
+      EmarAdministrationStatus.due => workspaceTone(context, const Color(0xFFE4C28A)),
+      EmarAdministrationStatus.held => workspaceTone(context, const Color(0xFFDDBB8B)),
       EmarAdministrationStatus.refused ||
-      EmarAdministrationStatus.missed => const Color(0xFFE4AAAA),
-      _ => PremiumWorkspacePalette.secondaryInk,
+      EmarAdministrationStatus.missed => workspaceTone(context, const Color(0xFFE4AAAA)),
+      _ => workspaceTone(context, PremiumWorkspacePalette.secondaryInk),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),

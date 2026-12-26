@@ -110,16 +110,16 @@ class _Rad01WorkstationShellState extends State<Rad01WorkstationShell> {
 
   Widget _panel(List<Widget> children, {Color color = _surface}) => Container(
     decoration: BoxDecoration(
-      color: color,
-      border: Border.all(color: _edge),
+      color: workspaceTone(context, color),
+      border: Border.all(color: workspaceTone(context, _edge)),
       borderRadius: BorderRadius.circular(premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.cardRadius : 10),
     ),
     padding: const EdgeInsets.all(12),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
   );
 
-  Widget _heading(String label) => Text(label, style: const TextStyle(
-    fontSize: 16, fontWeight: FontWeight.w600, color: PremiumWorkspaceTokens.radInk,
+  Widget _heading(String label) => Text(label, style: TextStyle(
+    fontSize: 16, fontWeight: FontWeight.w600, color: workspaceTone(context, PremiumWorkspaceTokens.radInk),
   ));
 
   Widget _header() => _panel([
@@ -137,9 +137,9 @@ class _Rad01WorkstationShellState extends State<Rad01WorkstationShell> {
       ),
     ]),
     const SizedBox(height: 8),
-    const Text('SYNTHETIC TEST ONLY — NOT FOR DIAGNOSIS, CLINICAL SIGNATURE OR CHART RELEASE',
-      key: ValueKey('rad01-f1-boundary'),
-      style: TextStyle(color: Color(0xffffd69e), fontWeight: FontWeight.w600),
+    Text('SYNTHETIC TEST ONLY — NOT FOR DIAGNOSIS, CLINICAL SIGNATURE OR CHART RELEASE',
+      key: const ValueKey('rad01-f1-boundary'),
+      style: TextStyle(color: workspaceTone(context, const Color(0xffffd69e)), fontWeight: FontWeight.w600),
     ),
     if (widget.busy) ...[const SizedBox(height: 8), const LinearProgressIndicator()],
     if (widget.notice != null) ...[
@@ -205,10 +205,10 @@ class _Rad01WorkstationShellState extends State<Rad01WorkstationShell> {
   Widget _examTile(Rad01ExamRow exam) {
     final active = identical(exam, widget.selected);
     return Material(
-      color: active ? PremiumWorkspaceTokens.radSelection : PremiumWorkspaceTokens.radIdleSurface,
+      color: active ? workspaceTone(context, PremiumWorkspaceTokens.radSelection) : workspaceTone(context, PremiumWorkspaceTokens.radIdleSurface),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(6),
-        side: BorderSide(color: active ? _accent : _edge),
+        side: BorderSide(color: active ? workspaceTone(context, _accent) : workspaceTone(context, _edge)),
       ),
       child: Semantics(selected: active, button: true, child: InkWell(
         key: ValueKey('rad01-ui02-exam-${exam.examId}'),
@@ -221,7 +221,7 @@ class _Rad01WorkstationShellState extends State<Rad01WorkstationShell> {
         child: Padding(padding: const EdgeInsets.all(10), child: Column(
           crossAxisAlignment: CrossAxisAlignment.start, children: [
           Wrap(spacing: 8, runSpacing: 4, children: [
-            Text(exam.modality.toUpperCase(), style: const TextStyle(color: _accent, fontWeight: FontWeight.w600)),
+            Text(exam.modality.toUpperCase(), style: TextStyle(color: workspaceTone(context, _accent), fontWeight: FontWeight.w600)),
             Text(exam.status),
           ]),
           const SizedBox(height: 4),
@@ -257,13 +257,13 @@ class _Rad01WorkstationShellState extends State<Rad01WorkstationShell> {
     Container(
       key: const ValueKey('rad01-ui02-held-image'),
       constraints: const BoxConstraints(minHeight: 176),
-      decoration: BoxDecoration(color: const Color(0xff070d0c), border: Border.all(color: _edge),
+      decoration: BoxDecoration(color: const Color(0xff070d0c), border: Border.all(color: workspaceTone(context, _edge)),
         borderRadius: BorderRadius.circular(8)),
       padding: const EdgeInsets.all(16),
-      child: const Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center,
-        children: [Icon(Icons.image_not_supported_outlined, size: 40, color: PremiumWorkspaceTokens.radMutedText),
-          SizedBox(height: 8), Text('Image view held in planning', textAlign: TextAlign.center),
-          Text('This workspace does not load or render diagnostic pixels.', textAlign: TextAlign.center),
+      child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center,
+        children: [const Icon(Icons.image_not_supported_outlined, size: 40, color: PremiumWorkspaceTokens.radMutedText),
+          const SizedBox(height: 8), const Text('Image view held in planning', textAlign: TextAlign.center, style: TextStyle(color: PremiumWorkspaceTokens.radInk)),
+          const Text('This workspace does not load or render diagnostic pixels.', textAlign: TextAlign.center, style: TextStyle(color: PremiumWorkspaceTokens.radInk)),
         ]),
     ),
   ]);
@@ -283,7 +283,7 @@ class _Rad01WorkstationShellState extends State<Rad01WorkstationShell> {
   @override
   Widget build(BuildContext context) {
     final selected = widget.connected ? widget.selected : null;
-    return Theme(data: _theme(), child: Scaffold(
+    return Theme(data: workspaceThemeFor(context, _theme()), child: Scaffold(
       key: const ValueKey('rad01-ui02-workstation'),
       appBar: AppBar(title: const Text('Radiology workstation')),
       body: SafeArea(child: LayoutBuilder(builder: (context, constraints) {

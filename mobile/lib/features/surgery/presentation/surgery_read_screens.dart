@@ -337,7 +337,7 @@ class _SurgeryWorklistScreenState extends State<SurgeryWorklistScreen> {
                   padding: const EdgeInsets.only(bottom: 6),
                   child: Material(
                     color: wide && _selectedCaseId == record.caseId
-                        ? PremiumWorkspacePalette.selection : PremiumWorkspacePalette.elevated,
+                        ? workspaceTone(context, PremiumWorkspacePalette.selection) : workspaceTone(context, PremiumWorkspacePalette.elevated),
                     borderRadius: BorderRadius.circular(6),
                     child: InkWell(
                       key: ValueKey('surgery-case-${record.caseId}'),

@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 import 'dart:async';
 
 import 'patient_workspace_layout.dart';
@@ -363,7 +364,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(width: constraints.maxWidth >= 1600 ? 350 : 310, child: PatientWorkspaceColors.premium
-                  ? Material(color: PatientWorkspaceColors.rail, child: directory)
+                  ? Material(color: workspaceTone(context, PatientWorkspaceColors.rail), child: directory)
                   : directory),
               const VerticalDivider(width: 1),
               Expanded(
@@ -640,12 +641,12 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
           final selected = inline && _selectedPatientId == patient.id;
           return Card(
             color: patientWorkspaceUiStaged && selected
-                ? PatientWorkspaceColors.selection : null,
+                ? workspaceTone(context, PatientWorkspaceColors.selection) : null,
             margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             shape: PatientWorkspaceColors.premium && selected
-                ? const RoundedRectangleBorder(
-                    borderRadius: BorderRadius.all(Radius.circular(8)),
-                    side: BorderSide(color: PatientWorkspaceColors.selectionBorder),
+                ? RoundedRectangleBorder(
+                    borderRadius: const BorderRadius.all(Radius.circular(8)),
+                    side: BorderSide(color: workspaceTone(context, PatientWorkspaceColors.selectionBorder)),
                   )
                 : null,
             child: ListTile(
@@ -653,10 +654,10 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
               key: ValueKey('patient-row-${patient.id}'),
               leading: CircleAvatar(
                 backgroundColor: PatientWorkspaceColors.premium
-                    ? (selected ? PatientWorkspaceColors.selectedAvatar : PatientWorkspaceColors.avatar)
+                    ? (selected ? workspaceTone(context, PatientWorkspaceColors.selectedAvatar) : workspaceTone(context, PatientWorkspaceColors.avatar))
                     : null,
                 foregroundColor: PatientWorkspaceColors.premium
-                    ? PatientWorkspaceColors.ink : null,
+                    ? workspaceTone(context, PatientWorkspaceColors.ink) : null,
                 child: Text(patient.firstName[0].toUpperCase()),
               ),
               title: Text(

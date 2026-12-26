@@ -8,7 +8,7 @@ const financeWorkspaceStaged = premiumWorkspaceThemeStaged &&
     bool.fromEnvironment('CSP_ACCOUNTING_WORKSPACE_UI_STAGED');
 
 Widget financeTheme(Widget child) => financeWorkspaceStaged
-    ? Theme(data: applyPremiumWorkspaceTheme(ThemeData.dark(useMaterial3: true)), child: child)
+    ? workspaceThemeBoundary(applyPremiumWorkspaceTheme(ThemeData.dark(useMaterial3: true)), child)
     : child;
 
 EdgeInsets financePadding(BuildContext context) {
@@ -56,10 +56,10 @@ class FinancePagination extends StatelessWidget {
           key: ValueKey('finance-page-${visible[i]}'),
           style: OutlinedButton.styleFrom(minimumSize: const Size(44, 44),
             padding: const EdgeInsets.symmetric(horizontal: 10),
-            backgroundColor: visible[i] == page ? PremiumWorkspacePalette.selection : null,
-            foregroundColor: visible[i] == page ? PremiumWorkspacePalette.mintInk : null,
-            disabledBackgroundColor: visible[i] == page ? PremiumWorkspacePalette.selection : null,
-            disabledForegroundColor: visible[i] == page ? PremiumWorkspacePalette.mintInk : null),
+            backgroundColor: visible[i] == page ? workspaceTone(context, PremiumWorkspacePalette.selection) : null,
+            foregroundColor: visible[i] == page ? workspaceTone(context, PremiumWorkspacePalette.mintInk) : null,
+            disabledBackgroundColor: visible[i] == page ? workspaceTone(context, PremiumWorkspacePalette.selection) : null,
+            disabledForegroundColor: visible[i] == page ? workspaceTone(context, PremiumWorkspacePalette.mintInk) : null),
           onPressed: enabled && visible[i] != page ? () => onPage(visible[i]) : null,
           child: Text('${visible[i]}')),
       ],
@@ -80,15 +80,15 @@ class FinanceStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = switch (label.toLowerCase()) {
-      'overdue' => const Color(0xFFE5C17C),
-      'partially paid' => PremiumWorkspacePalette.mintInk,
-      _ => PremiumWorkspacePalette.secondaryInk,
+      'overdue' => workspaceTone(context, const Color(0xFFE5C17C)),
+      'partially paid' => workspaceTone(context, PremiumWorkspacePalette.mintInk),
+      _ => workspaceTone(context, PremiumWorkspacePalette.secondaryInk),
     };
     return Align(alignment: Alignment.centerLeft, widthFactor: 1, heightFactor: 1,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-        decoration: BoxDecoration(color: PremiumWorkspacePalette.rail,
-          border: Border.all(color: PremiumWorkspacePalette.border), borderRadius: BorderRadius.circular(5)),
+        decoration: BoxDecoration(color: workspaceTone(context, PremiumWorkspacePalette.rail),
+          border: Border.all(color: workspaceTone(context, PremiumWorkspacePalette.border)), borderRadius: BorderRadius.circular(5)),
         child: Text(label, style: TextStyle(color: ink, fontSize: 12)),
       ));
   }

@@ -265,8 +265,8 @@ class _ClinicalAlertInboxScreenState extends State<ClinicalAlertInboxScreen> {
             for (final row in page.items) ...[
               Material(
                 color: current?.id == row.id
-                    ? PremiumWorkspacePalette.selection
-                    : PremiumWorkspacePalette.panel,
+                    ? workspaceTone(context, PremiumWorkspacePalette.selection)
+                    : workspaceTone(context, PremiumWorkspacePalette.panel),
                 borderRadius: BorderRadius.circular(8),
                 child: InkWell(
                   key: ValueKey('clinical-alert-row-${row.id}'),
@@ -281,8 +281,8 @@ class _ClinicalAlertInboxScreenState extends State<ClinicalAlertInboxScreen> {
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       border: Border.all(color: current?.id == row.id
-                          ? PremiumWorkspacePalette.mint
-                          : PremiumWorkspacePalette.border),
+                          ? workspaceTone(context, PremiumWorkspacePalette.mint)
+                          : workspaceTone(context, PremiumWorkspacePalette.border)),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -314,11 +314,11 @@ class _BloodBankWorkspaceState extends State<BloodBankWorkspace> {
 
   Widget _operationTile({required String title, required String subtitle,
       required IconData icon, required VoidCallback? onTap}) => Material(
-    color: PremiumWorkspacePalette.elevated,
+    color: workspaceTone(context, PremiumWorkspacePalette.elevated),
     borderRadius: BorderRadius.circular(6),
     child: ListTile(
       contentPadding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
-      leading: Icon(icon, size: 20, color: PremiumWorkspacePalette.muted),
+      leading: Icon(icon, size: 20, color: workspaceTone(context, PremiumWorkspacePalette.muted)),
       title: Text(title),
       subtitle: Text(subtitle),
       trailing: const Icon(Icons.chevron_right, size: 18),
@@ -839,7 +839,7 @@ class _BbOperationState extends State<BbOperation> {
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
           child: Material(
-            color: index == i ? PremiumWorkspacePalette.selection : PremiumWorkspacePalette.elevated,
+            color: index == i ? workspaceTone(context, PremiumWorkspacePalette.selection) : workspaceTone(context, PremiumWorkspacePalette.elevated),
             borderRadius: BorderRadius.circular(6),
             child: ListTile(
               key: ValueKey('bb-result-row-$i'),

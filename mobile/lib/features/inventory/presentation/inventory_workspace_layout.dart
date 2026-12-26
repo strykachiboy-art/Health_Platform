@@ -19,7 +19,7 @@ class InventoryStatus extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final color = switch (value) {
       'rejected' || 'written_off' || 'expired' || 'damaged' => colors.error,
-      'requested' || 'quarantined' => const Color(0xFFD7B47C),
+      'requested' || 'quarantined' => workspaceTone(context, const Color(0xFFD7B47C)),
       'approved' || 'part_received' || 'received' || 'released' ||
       'active' || 'reconciled' => colors.primary,
       _ => colors.onSurfaceVariant,

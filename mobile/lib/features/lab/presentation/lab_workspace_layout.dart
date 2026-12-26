@@ -9,24 +9,24 @@ const _labMint = PremiumWorkspaceTokens.legacyMint;
 const _labAmber = Color(0xFFF3C080);
 const _labRed = Color(0xFFF49A96);
 
-Widget _labPanelBox(List<Widget> children, {Key? key}) => Container(
+Widget _labPanelBox(BuildContext context, List<Widget> children, {Key? key}) => Container(
   key: key,
   padding: const EdgeInsets.all(14),
-  decoration: BoxDecoration(color: _labPanel,
-    border: Border.all(color: _labRule),
+  decoration: BoxDecoration(color: workspaceTone(context, _labPanel),
+    border: Border.all(color: workspaceTone(context, _labRule)),
     borderRadius: BorderRadius.circular(premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.cardRadius : 12)),
   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min, children: children),
 );
 
-Widget _labTitle(String title, {String? subtitle}) => Column(
+Widget _labTitle(BuildContext context, String title, {String? subtitle}) => Column(
   crossAxisAlignment: CrossAxisAlignment.start,
   children: [
-    Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700,
-      color: _labInk)),
+    Text(title, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700,
+      color: workspaceTone(context, _labInk))),
     if (subtitle != null) ...[
       const SizedBox(height: 4),
-      Text(subtitle, style: const TextStyle(fontSize: 12, color: _labSlate)),
+      Text(subtitle, style: TextStyle(fontSize: 12, color: workspaceTone(context, _labSlate))),
     ],
   ],
 );
@@ -40,12 +40,12 @@ Widget _labTag(String label, Color color) => Container(
     fontWeight: FontWeight.w600)),
 );
 
-Color _labStatusColor(LabOrderStatus status) => switch (status) {
-  LabOrderStatus.ordered => _labAmber,
-  LabOrderStatus.sampleCollected => const Color(0xFF94B8E6),
-  LabOrderStatus.inProgress => _labMint,
-  LabOrderStatus.completed => _labMint,
-  LabOrderStatus.cancelled => _labSlate,
+Color _labStatusColor(BuildContext context, LabOrderStatus status) => switch (status) {
+  LabOrderStatus.ordered => workspaceTone(context, _labAmber),
+  LabOrderStatus.sampleCollected => workspaceTone(context, const Color(0xFF94B8E6)),
+  LabOrderStatus.inProgress => workspaceTone(context, _labMint),
+  LabOrderStatus.completed => workspaceTone(context, _labMint),
+  LabOrderStatus.cancelled => workspaceTone(context, _labSlate),
 };
 
 String _labTestName(LabOrderResultItem item) =>
@@ -61,10 +61,10 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
     final center = _labCenter(selected);
     final workflow = _labWorkflow(selected);
     return Theme(
-      data: laboratoryWorkspaceTheme(),
+      data: workspaceThemeFor(context, laboratoryWorkspaceTheme()),
       child: Scaffold(
         appBar: AppBar(
-          backgroundColor: premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.rail : _labPanel,
+          backgroundColor: premiumWorkspaceThemeStaged ? workspaceTone(context, PremiumWorkspacePalette.rail) : workspaceTone(context, _labPanel),
           title: const Text('Laboratory workspace',
             overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
@@ -88,7 +88,7 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
                   const LinearProgressIndicator(),
                 if (_error != null) ...[
                   Text(_error!, key: const ValueKey('lab-read-error'),
-                    style: const TextStyle(color: _labAmber)),
+                    style: TextStyle(color: workspaceTone(context, _labAmber))),
                   const SizedBox(height: 10),
                 ],
                 if (wide)
@@ -128,18 +128,18 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
           '${order.items.map(_labTestName).join(' ')}'.toLowerCase();
       return matches && (query.isEmpty || text.contains(query));
     }).toList() : <LabPatientOrder>[];
-    return _labPanelBox([
-      _labTitle('Patient orders',
+    return _labPanelBox(context, [
+      _labTitle(context, 'Patient orders',
         subtitle: available && _total != null
             ? '${_orders.length} of $_total returned' : null),
       const SizedBox(height: 14),
       if (available && _total != null) ...[
         Container(
           padding: const EdgeInsets.all(11),
-          decoration: BoxDecoration(color: _labShelf,
+          decoration: BoxDecoration(color: workspaceTone(context, _labShelf),
             borderRadius: BorderRadius.circular(8)),
           child: Row(children: [
-            const Icon(Icons.person_outline, color: _labSlate),
+            Icon(Icons.person_outline, color: workspaceTone(context, _labSlate)),
             const SizedBox(width: 10),
             Expanded(child: Text('Patient #${widget.patientId}',
               style: const TextStyle(fontWeight: FontWeight.w600))),
@@ -178,8 +178,8 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
             label: const Text('Load more lab orders'),
           ),
       ] else
-        const Text('No verified order list available.',
-          style: TextStyle(color: _labSlate)),
+        Text('No verified order list available.',
+          style: TextStyle(color: workspaceTone(context, _labSlate))),
     ]);
   }
 
@@ -189,9 +189,9 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
         : order.items.map(_labTestName).take(3).join(' · ');
     return Material(
       key: ValueKey('lab-order-${order.id}'),
-      color: selected ? PremiumWorkspaceTokens.legacySelection : _labShelf,
+      color: selected ? workspaceTone(context, PremiumWorkspaceTokens.legacySelection) : workspaceTone(context, _labShelf),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9),
-        side: BorderSide(color: selected ? _labMint : _labRule)),
+        side: BorderSide(color: selected ? workspaceTone(context, _labMint) : workspaceTone(context, _labRule))),
       child: InkWell(
         key: ValueKey('lab-view-detail-${order.id}'),
         borderRadius: BorderRadius.circular(9),
@@ -200,15 +200,15 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Wrap(spacing: 8, runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center, children: [
-                Text('#${order.id}', style: const TextStyle(
-                  fontWeight: FontWeight.bold, color: _labInk)),
-                _labTag(_status(order.status), _labStatusColor(order.status)),
+                Text('#${order.id}', style: TextStyle(
+                  fontWeight: FontWeight.bold, color: workspaceTone(context, _labInk))),
+                _labTag(_status(order.status), _labStatusColor(context, order.status)),
               ]),
             const SizedBox(height: 8),
             Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 5),
-            Text(order.createdAt, style: const TextStyle(
-              color: _labSlate, fontSize: 11)),
+            Text(order.createdAt, style: TextStyle(
+              color: workspaceTone(context, _labSlate), fontSize: 11)),
           ])),
       ),
     );
@@ -216,33 +216,33 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
 
   Widget _labCenter(LabPatientOrder? order) {
     if (order == null) {
-      return _labPanelBox([
-        _labTitle('Order workspace'),
+      return _labPanelBox(context, [
+        _labTitle(context, 'Order workspace'),
         const SizedBox(height: 20),
-        const Icon(Icons.biotech_outlined, color: _labSlate, size: 35),
+        Icon(Icons.biotech_outlined, color: workspaceTone(context, _labSlate), size: 35),
         const SizedBox(height: 12),
         if (_detailError != null)
           Text(_detailError!, key: const ValueKey('lab-detail-error'),
-            style: const TextStyle(color: _labAmber))
+            style: TextStyle(color: workspaceTone(context, _labAmber)))
         else
           Text(_detailLoading ? 'Checking selected order…'
               : 'Select an order to recheck its server details.',
-            style: const TextStyle(color: _labSlate)),
+            style: TextStyle(color: workspaceTone(context, _labSlate))),
       ]);
     }
     final entered = _labEntered(order);
     final remaining = order.items.length - entered;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _labPanelBox([
+      _labPanelBox(context, [
         if (!order.administrativeOnly && order.items.isNotEmpty) ...[
           Container(
             padding: const EdgeInsets.all(11),
-            decoration: BoxDecoration(color: _labShelf,
-              border: Border.all(color: _labRule),
+            decoration: BoxDecoration(color: workspaceTone(context, _labShelf),
+              border: Border.all(color: workspaceTone(context, _labRule)),
               borderRadius: BorderRadius.circular(8)),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Icon(remaining == 0 ? Icons.check_circle_outline
-                  : Icons.pending_actions, color: _labMint),
+                  : Icons.pending_actions, color: workspaceTone(context, _labMint)),
               const SizedBox(width: 10),
               Expanded(child: Text(remaining == 0
                   ? 'All listed results have recorded values.'
@@ -254,9 +254,9 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
         ],
         Wrap(spacing: 10, runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center, children: [
-            _labTitle('Order #${order.id}',
+            _labTitle(context, 'Order #${order.id}',
               subtitle: 'Patient #${order.patientId} · Clinic #${order.clinicId}'),
-            _labTag(_status(order.status), _labStatusColor(order.status)),
+            _labTag(_status(order.status), _labStatusColor(context, order.status)),
             OutlinedButton.icon(
               key: const ValueKey('lab-workspace-recheck'),
               onPressed: _idle ? () => unawaited(_loadDetail(order.id)) : null,
@@ -265,7 +265,7 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
           ]),
         const SizedBox(height: 8),
         Text('Recorded: ${order.createdAt}',
-          style: const TextStyle(color: _labSlate, fontSize: 12)),
+          style: TextStyle(color: workspaceTone(context, _labSlate), fontSize: 12)),
         const Divider(height: 27),
         if (order.administrativeOnly) ...[
           const Text('Administrative status only. Results and clinical notes are restricted.'),
@@ -275,7 +275,7 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
           for (final entry in order.administrativeMilestones.entries)
             Text('${entry.key.replaceAll("_", " ")}: ${entry.value}'),
         ] else ...[
-          _labTitle('Test items',
+          _labTitle(context, 'Test items',
             subtitle: '${order.items.length} tests · $entered values recorded'),
           const SizedBox(height: 12),
           LayoutBuilder(builder: (context, width) {
@@ -283,15 +283,15 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
             return Column(crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (table)
-                  const Padding(padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     child: Row(children: [
                       Expanded(flex: 4, child: Text('ITEM / TEST',
-                        style: TextStyle(color: _labSlate, fontSize: 10))),
+                        style: TextStyle(color: workspaceTone(context, _labSlate), fontSize: 10))),
                       Expanded(flex: 4, child: Text('RECORDED VALUE / NOTE',
-                        style: TextStyle(color: _labSlate, fontSize: 10))),
+                        style: TextStyle(color: workspaceTone(context, _labSlate), fontSize: 10))),
                       Expanded(flex: 3, child: Text('FLAG / STATE',
-                        style: TextStyle(color: _labSlate, fontSize: 10))),
-                      SizedBox(width: 25),
+                        style: TextStyle(color: workspaceTone(context, _labSlate), fontSize: 10))),
+                      const SizedBox(width: 25),
                     ])),
                 for (final item in order.items)
                   _labItem(item, table),
@@ -301,7 +301,7 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
             Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text('Item #$_selectedItem selected',
-                  style: const TextStyle(color: _labMint)),
+                  style: TextStyle(color: workspaceTone(context, _labMint))),
                 TextButton(onPressed: _idle ? () => _chooseItem(null) : null,
                   child: const Text('Clear selection')),
               ]),
@@ -320,28 +320,28 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
     final flag = item.flag;
     final label = Column(crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('#${item.id}', style: const TextStyle(color: _labSlate, fontSize: 11)),
+        Text('#${item.id}', style: TextStyle(color: workspaceTone(context, _labSlate), fontSize: 11)),
         Text(_labTestName(item), style: const TextStyle(fontWeight: FontWeight.w600)),
       ]);
     final result = Column(crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(value ?? 'Not recorded',
-          style: TextStyle(color: value == null ? _labAmber : _labInk)),
+          style: TextStyle(color: value == null ? workspaceTone(context, _labAmber) : workspaceTone(context, _labInk))),
         if (item.resultNotes != null)
-          Text(item.resultNotes!, style: const TextStyle(color: _labSlate, fontSize: 12)),
+          Text(item.resultNotes!, style: TextStyle(color: workspaceTone(context, _labSlate), fontSize: 12)),
       ]);
     final status = Wrap(spacing: 5, runSpacing: 4, children: [
       if (flag != null)
-        _labTag(flag.name, flag == LabResultFlag.critical ? _labRed
-          : flag == LabResultFlag.abnormal ? _labAmber : _labMint),
+        _labTag(flag.name, flag == LabResultFlag.critical ? workspaceTone(context, _labRed)
+          : flag == LabResultFlag.abnormal ? workspaceTone(context, _labAmber) : workspaceTone(context, _labMint)),
       _labTag(value == null ? 'Needs value' : 'Value recorded',
-        value == null ? _labAmber : _labSlate),
+        value == null ? workspaceTone(context, _labAmber) : workspaceTone(context, _labSlate)),
     ]);
     return Padding(padding: const EdgeInsets.only(bottom: 6),
       child: Material(
-        color: selected ? PremiumWorkspaceTokens.legacySelection : _labShelf,
+        color: selected ? workspaceTone(context, PremiumWorkspaceTokens.legacySelection) : workspaceTone(context, _labShelf),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8),
-          side: BorderSide(color: selected ? _labMint : _labRule)),
+          side: BorderSide(color: selected ? workspaceTone(context, _labMint) : workspaceTone(context, _labRule))),
         child: InkWell(
           key: ValueKey('lab-workspace-item-${item.id}'),
           onTap: _idle ? () => _chooseItem(item.id) : null,
@@ -356,20 +356,20 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
                     const SizedBox(width: 8),
                     Expanded(flex: 3, child: status),
                     Icon(selected ? Icons.check_circle : Icons.radio_button_unchecked,
-                      size: 18, color: selected ? _labMint : _labSlate),
+                      size: 18, color: selected ? workspaceTone(context, _labMint) : workspaceTone(context, _labSlate)),
                   ])
                 else ...[
                   Row(children: [Expanded(child: label),
                     Icon(selected ? Icons.check_circle : Icons.radio_button_unchecked,
-                      size: 18, color: selected ? _labMint : _labSlate)]),
+                      size: 18, color: selected ? workspaceTone(context, _labMint) : workspaceTone(context, _labSlate))]),
                   const SizedBox(height: 7), result,
                   const SizedBox(height: 8), status,
                 ],
                 if (flag == LabResultFlag.critical) ...[
                   const SizedBox(height: 7),
-                  const Text('CRITICAL RESULT — clinical review required; no acknowledgement recorded here.',
-                    key: ValueKey('lab-critical-result'),
-                    style: TextStyle(color: _labRed, fontSize: 12)),
+                  Text('CRITICAL RESULT — clinical review required; no acknowledgement recorded here.',
+                    key: const ValueKey('lab-critical-result'),
+                    style: TextStyle(color: workspaceTone(context, _labRed), fontSize: 12)),
                 ],
               ],
             )),
@@ -383,8 +383,8 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
     final entered = _labEntered(order);
     String event(String? date, int? staff) =>
         date != null && staff != null ? '$date · Staff #$staff' : 'Not verified';
-    return _labPanelBox([
-      _labTitle('Workflow evidence',
+    return _labPanelBox(context, [
+      _labTitle(context, 'Workflow evidence',
         subtitle: e == null ? 'Detailed milestone evidence not available in this view'
             : 'Server-recorded events'),
       const SizedBox(height: 10),
@@ -405,11 +405,11 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
     padding: const EdgeInsets.symmetric(vertical: 7),
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Icon(evidenced ? Icons.check_circle_outline : Icons.circle_outlined,
-        color: evidenced ? _labMint : _labSlate, size: 18),
+        color: evidenced ? workspaceTone(context, _labMint) : workspaceTone(context, _labSlate), size: 18),
       const SizedBox(width: 9),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
         children: [Text(title), Text(detail,
-          style: const TextStyle(fontSize: 12, color: _labSlate))])),
+          style: TextStyle(fontSize: 12, color: workspaceTone(context, _labSlate)))])),
     ]),
   );
 
@@ -422,30 +422,30 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
         chosen = item;
       }
     }
-    return _labPanelBox([
-      _labTitle('Next steps'),
+    return _labPanelBox(context, [
+      _labTitle(context, 'Next steps'),
       const SizedBox(height: 14),
       if (items.isNotEmpty) ...[
         Text('Results recorded · $entered / ${items.length}',
           style: const TextStyle(fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         LinearProgressIndicator(value: entered / items.length,
-          backgroundColor: _labRule, minHeight: 6,
+          backgroundColor: workspaceTone(context, _labRule), minHeight: 6,
           borderRadius: BorderRadius.circular(8)),
         const SizedBox(height: 6),
         Text('${items.length - entered} without recorded values',
-          style: const TextStyle(color: _labSlate, fontSize: 12)),
+          style: TextStyle(color: workspaceTone(context, _labSlate), fontSize: 12)),
         const Divider(height: 25),
       ],
       if (order == null)
         const Text('Choose a verified order to view available actions.'),
       if (order != null && _technician) ...[
         if (chosen != null) ...[
-          _labTitle('Item #${chosen.id}', subtitle: _labTestName(chosen)),
+          _labTitle(context, 'Item #${chosen.id}', subtitle: _labTestName(chosen)),
           const SizedBox(height: 8),
         ] else
-          const Text('Select a test item before result entry.',
-            style: TextStyle(color: _labSlate)),
+          Text('Select a test item before result entry.',
+            style: TextStyle(color: workspaceTone(context, _labSlate))),
         if (_canSpecimen && roleGapLabStaged)
           OutlinedButton.icon(key: const ValueKey('lab-open-specimen-workspace'),
             onPressed: _idle ? _openSpecimen : null,
@@ -464,8 +464,8 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
         _labStep('Verify all results', P23HClinicalActionKind.verifyResults),
         _labStep('Complete verified order', P23HClinicalActionKind.completeLabOrder),
         const SizedBox(height: 6),
-        const Text('Each action requires fresh server evidence and confirmation.',
-          style: TextStyle(color: _labSlate, fontSize: 12)),
+        Text('Each action requires fresh server evidence and confirmation.',
+          style: TextStyle(color: workspaceTone(context, _labSlate), fontSize: 12)),
       ],
       if (order != null && !_technician)
         const Text('Read-only laboratory view. Clinical writes require technician authority.'),
@@ -475,16 +475,16 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
           onPressed: _idle ? _openRelease : null,
           child: const Text('Review patient release')),
       const Divider(height: 25),
-      const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(Icons.shield_outlined, color: _labAmber, size: 19),
-        SizedBox(width: 8),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.shield_outlined, color: workspaceTone(context, _labAmber), size: 19),
+        const SizedBox(width: 8),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Completion is not release',
+            const Text('Completion is not release',
               style: TextStyle(fontWeight: FontWeight.w600)),
-            SizedBox(height: 4),
+            const SizedBox(height: 4),
             Text('Patient release is a separate controlled workflow.',
-              style: TextStyle(color: _labSlate, fontSize: 12)),
+              style: TextStyle(color: workspaceTone(context, _labSlate), fontSize: 12)),
           ])),
       ]),
     ]);

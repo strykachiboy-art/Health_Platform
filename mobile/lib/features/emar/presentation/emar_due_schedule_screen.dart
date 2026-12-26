@@ -243,9 +243,9 @@ class _EmarDueScheduleScreenState extends State<EmarDueScheduleScreen> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: bedsideMedicationUiStaged
-            ? PremiumWorkspacePalette.rail : null,
+            ? workspaceTone(context, PremiumWorkspacePalette.rail) : null,
         foregroundColor: bedsideMedicationUiStaged
-            ? PremiumWorkspacePalette.ink : null,
+            ? workspaceTone(context, PremiumWorkspacePalette.ink) : null,
         surfaceTintColor: bedsideMedicationUiStaged ? Colors.transparent : null,
         title: const Text('Medication administration (eMAR)'),
         actions: [

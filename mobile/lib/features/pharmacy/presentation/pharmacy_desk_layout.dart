@@ -12,7 +12,6 @@ const _amber = Color(0xFFF3C080);
 const _hint = TextStyle(color: _slate, fontSize: 13, height: 1.4);
 const _heading = TextStyle(color: _ink, fontSize: 15, fontWeight: FontWeight.w600);
 const _gap = SizedBox(height: 12);
-const _line = Divider(height: 1, thickness: 1, color: _rule);
 
 ThemeData _theme() {
   final colors = ColorScheme.fromSeed(
@@ -49,18 +48,18 @@ Widget _stack(List<Widget> children) => Column(
   children: children,
 );
 
-Widget _option({required String id, required Widget child,
+Widget _option(BuildContext context, {required String id, required Widget child,
     required VoidCallback onTap, bool active = false}) => Semantics(
   selected: active, button: true,
   child: Material(
-    color: active ? _selected : Colors.transparent,
+    color: active ? workspaceTone(context, _selected) : Colors.transparent,
     child: InkWell(
       key: ValueKey(id), onTap: onTap,
       child: Container(
         constraints: const BoxConstraints(minHeight: 52),
         alignment: Alignment.centerLeft,
         decoration: BoxDecoration(border: Border(
-          left: BorderSide(width: 3, color: active ? _mint : Colors.transparent),
+          left: BorderSide(width: 3, color: active ? workspaceTone(context, _mint) : Colors.transparent),
         )),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
         child: child,
@@ -83,7 +82,7 @@ extension _DeskLayout on _DeskState {
     final canExit = Navigator.of(context).canPop();
     final back = IconButton(tooltip: 'Back', onPressed: _sending ? null :
         () => Navigator.of(context).maybePop(), icon: const Icon(Icons.arrow_back));
-    return Theme(data: _theme(), child: PopScope<Object?>(
+    return Theme(data: workspaceThemeFor(context, _theme()), child: PopScope<Object?>(
       canPop: !_sending && !_confirming,
       onPopInvokedWithResult: (popped, result) {
         if (!popped && _confirming) {
@@ -96,19 +95,19 @@ extension _DeskLayout on _DeskState {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (wide) Container(
-              width: 64, decoration: const BoxDecoration(
-                color: premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.rail : null,
-                border: Border(right: BorderSide(color: _rule))),
+              width: 64, decoration: BoxDecoration(
+                color: premiumWorkspaceThemeStaged ? workspaceTone(context, PremiumWorkspacePalette.rail) : null,
+                border: Border(right: BorderSide(color: workspaceTone(context, _rule)))),
               child: SingleChildScrollView(primary: false, child: Column(children: [
                 const SizedBox(height: 16),
                 Container(padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: _panel, border: Border.all(color: _rule),
+                  decoration: BoxDecoration(color: workspaceTone(context, _panel), border: Border.all(color: workspaceTone(context, _rule)),
                     borderRadius: BorderRadius.circular(8)),
-                  child: const Text('CSP', style: TextStyle(fontSize: 11,
-                      fontWeight: FontWeight.bold, color: _mint))),
+                  child: Text('CSP', style: TextStyle(fontSize: 11,
+                      fontWeight: FontWeight.bold, color: workspaceTone(context, _mint)))),
                 const SizedBox(height: 24),
-                const Tooltip(message: 'Pharmacy',
-                  child: Icon(Icons.local_pharmacy_outlined, color: _mint)),
+                Tooltip(message: 'Pharmacy',
+                  child: Icon(Icons.local_pharmacy_outlined, color: workspaceTone(context, _mint))),
                 if (canExit) ...[_gap, back],
               ])),
             ),
@@ -119,14 +118,14 @@ extension _DeskLayout on _DeskState {
                   child: Wrap(spacing: 16, runSpacing: 6, alignment: WrapAlignment.spaceBetween,
                     crossAxisAlignment: WrapCrossAlignment.center, children: [
                       if (!wide && canExit) back,
-                      Text('Clinic #${_directory.clinic}', style: _heading),
-                      Text('Pharmacist  ·  #${_directory.user}', style: _hint),
+                      Text('Clinic #${_directory.clinic}', style: _heading.copyWith(color: workspaceTone(context, _ink))),
+                      Text('Pharmacist  ·  #${_directory.user}', style: _hint.copyWith(color: workspaceTone(context, _slate))),
                     ])),
-                _line,
+                Divider(height: 1, thickness: 1, color: workspaceTone(context, _rule)),
                 _navigation(wide),
-                _line,
+                Divider(height: 1, thickness: 1, color: workspaceTone(context, _rule)),
                 _identityBar(wide),
-                _line,
+                Divider(height: 1, thickness: 1, color: workspaceTone(context, _rule)),
                 Padding(padding: EdgeInsets.all(wide ? 24 : 14), child: _attempted
                   ? _outcome()
                   : wide ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -149,7 +148,7 @@ extension _DeskLayout on _DeskState {
       const Text('Pharmacy', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
       Semantics(selected: true, child: Container(
         padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: _mint, width: 2))),
+        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: workspaceTone(context, _mint), width: 2))),
         child: const Text('Dispensing'))),
       if (!_bound && !_attempted) ...[
         TextButton(onPressed: _editable ? () => _openSection(widget.inventoryBuilder!) : null,
@@ -162,16 +161,16 @@ extension _DeskLayout on _DeskState {
   );
 
   Widget _identityBar(bool wide) => ColoredBox(
-    color: _panel, child: Padding(
+    color: workspaceTone(context, _panel), child: Padding(
       padding: EdgeInsets.symmetric(horizontal: wide ? 24 : 14, vertical: 12),
       child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: 12, runSpacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center, children: [
           Wrap(spacing: 16, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(_patient?.name ?? 'Select a patient',
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: _ink)),
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: workspaceTone(context, _ink))),
               if (_patient != null && !_bound)
-                Text('Patient #${_patient!.id}  ·  ${_patient!.detail}', style: _hint),
+                Text('Patient #${_patient!.id}  ·  ${_patient!.detail}', style: _hint.copyWith(color: workspaceTone(context, _slate))),
             ]),
           if (_patient != null && !_bound && !_attempted)
             OutlinedButton(onPressed: _editable ? _changePatient : null,
@@ -184,8 +183,8 @@ extension _DeskLayout on _DeskState {
     final result = _pages[kind];
     if (_failed == kind) {
       return _stack([
-        const Text('Records unavailable. Check the selection and connection.',
-            style: TextStyle(color: _amber)),
+        Text('Records unavailable. Check the selection and connection.',
+            style: TextStyle(color: workspaceTone(context, _amber))),
         Align(alignment: Alignment.centerLeft, child: TextButton(
           onPressed: () => _read(kind), child: const Text('Refresh'))),
       ]);
@@ -202,7 +201,7 @@ extension _DeskLayout on _DeskState {
         DeskList.orders => 'No pending prescription found.',
         DeskList.items => 'No pending items on this order.',
         DeskList.batches => 'No eligible batch for this quantity.',
-      }, style: _hint);
+      }, style: _hint.copyWith(color: workspaceTone(context, _slate)));
     }
     final body = _stack([for (final entry in result.rows) row(entry)]);
     return _stack([
@@ -214,7 +213,7 @@ extension _DeskLayout on _DeskState {
         Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
           TextButton(onPressed: result.page > 1 ? () => _read(kind, result.page - 1) : null,
             child: const Text('Previous')),
-          Text('Page ${result.page}', style: _hint),
+          Text('Page ${result.page}', style: _hint.copyWith(color: workspaceTone(context, _slate))),
           TextButton(onPressed: result.more && result.page < 1000
             ? () => _read(kind, result.page + 1) : null, child: const Text('Next')),
         ]),
@@ -225,50 +224,50 @@ extension _DeskLayout on _DeskState {
     final patients = _patient == null;
     final kind = patients ? DeskList.patients : DeskList.orders;
     return _stack([
-      Text(patients ? 'Find patient' : 'Patient prescriptions', style: _heading),
+      Text(patients ? 'Find patient' : 'Patient prescriptions', style: _heading.copyWith(color: workspaceTone(context, _ink))),
       _gap,
       if (!_bound) ...[
         TextField(key: ValueKey(patients ? 'ui04-patient' : 'ui04-rx'),
           controller: _term, enabled: _editable, textInputAction: TextInputAction.search,
           inputFormatters: [LengthLimitingTextInputFormatter(150)],
           onChanged: _search, onSubmitted: (_) => _read(kind),
-          decoration: InputDecoration(fillColor: _panel,
+          decoration: InputDecoration(fillColor: workspaceTone(context, _panel),
             hintText: patients ? 'Name or #ID' : 'Find prescription by #ID',
             suffixIcon: IconButton(tooltip: 'Search', onPressed: () => _read(kind),
               icon: const Icon(Icons.search, size: 20)))),
         _gap,
       ],
-      _line,
+      Divider(height: 1, thickness: 1, color: workspaceTone(context, _rule)),
       if (patients)
-        _directoryList(kind, (p) => _option(id: 'patient-${p.id}',
+        _directoryList(kind, (p) => _option(context, id: 'patient-${p.id}',
           onTap: () => _choosePatient(p),
-          child: _stack([Text(p.name, style: _heading),
-            Text('Patient #${p.id}  ·  ${p.detail}', style: _hint)])))
+          child: _stack([Text(p.name, style: _heading.copyWith(color: workspaceTone(context, _ink))),
+            Text('Patient #${p.id}  ·  ${p.detail}', style: _hint.copyWith(color: workspaceTone(context, _slate)))])))
       else
         _directoryList(kind, (rx) {
           final expanded = _order?.id == rx.id;
           final page = _pages[DeskList.items];
           return _stack([
-            _option(id: 'rx-${rx.id}', onTap: () => _openOrder(rx), child: Row(children: [
+            _option(context, id: 'rx-${rx.id}', onTap: () => _openOrder(rx), child: Row(children: [
               Expanded(child: Wrap(spacing: 10, runSpacing: 4, children: [
-                Text('Rx #${rx.id}', style: _heading), const Text('Active', style: _hint),
+                Text('Rx #${rx.id}', style: _heading.copyWith(color: workspaceTone(context, _ink))), Text('Active', style: _hint.copyWith(color: workspaceTone(context, _slate))),
                 if (expanded && page != null && page.page == 1 && !page.more)
-                  Text('${page.rows.length} pending', style: _hint),
+                  Text('${page.rows.length} pending', style: _hint.copyWith(color: workspaceTone(context, _slate))),
               ])),
-              Icon(expanded ? Icons.expand_less : Icons.expand_more, size: 18, color: _slate),
+              Icon(expanded ? Icons.expand_less : Icons.expand_more, size: 18, color: workspaceTone(context, _slate)),
             ])),
             if (expanded) _directoryList(DeskList.items, (item) {
               final selected = _item?.id == item.id;
-              return _option(id: 'item-${item.id}', active: selected,
+              return _option(context, id: 'item-${item.id}', active: selected,
                 onTap: () => _chooseItem(item), child: Row(children: [
                   Icon(selected ? Icons.check : Icons.medication_outlined,
-                    color: selected ? _mint : _slate, size: 16),
+                    color: selected ? workspaceTone(context, _mint) : workspaceTone(context, _slate), size: 16),
                   const SizedBox(width: 10),
                   Expanded(child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: 10,
-                    children: [Text(item.name), Text('#${item.id}', style: _hint)])),
+                    children: [Text(item.name), Text('#${item.id}', style: _hint.copyWith(color: workspaceTone(context, _slate)))])),
                 ]));
             }),
-            _line,
+            Divider(height: 1, thickness: 1, color: workspaceTone(context, _rule)),
           ]);
         }),
     ]);
@@ -280,8 +279,8 @@ extension _DeskLayout on _DeskState {
     if (item != null && product == null) {
       return _productFailed
           ? _stack([
-              const Text('Medication details unavailable. Check the selected item.',
-                  style: TextStyle(color: _amber)),
+              Text('Medication details unavailable. Check the selected item.',
+                  style: TextStyle(color: workspaceTone(context, _amber))),
               TextButton(onPressed: () => _chooseItem(item), child: const Text('Check medication')),
             ])
           : const LinearProgressIndicator(semanticsLabel: 'Checking medication');
@@ -289,12 +288,12 @@ extension _DeskLayout on _DeskState {
     final amount = _quantity.text;
     final pad = EdgeInsets.all(wide ? 26.0 : 16.0);
     return Container(
-      decoration: BoxDecoration(color: _panel, border: Border.all(color: _rule),
+      decoration: BoxDecoration(color: workspaceTone(context, _panel), border: Border.all(color: workspaceTone(context, _rule)),
         borderRadius: BorderRadius.circular(premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.cardRadius : 10)),
       clipBehavior: Clip.antiAlias,
       child: item == null ? Padding(padding: pad, child: _stack([
-        const Align(alignment: Alignment.centerLeft,
-          child: Icon(Icons.receipt_long_outlined, color: _slate, size: 28)),
+        Align(alignment: Alignment.centerLeft,
+          child: Icon(Icons.receipt_long_outlined, color: workspaceTone(context, _slate), size: 28)),
         _gap,
         Text(_patient == null ? 'Start a dispense' : 'Select a prescription item',
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
@@ -302,18 +301,18 @@ extension _DeskLayout on _DeskState {
         Text(_patient == null
           ? 'Search for the patient and confirm their record to view pending prescriptions.'
           : 'Choose the medication to check the remaining quantity and eligible batches.',
-          style: _hint),
+          style: _hint.copyWith(color: workspaceTone(context, _slate))),
       ])) : _stack([
         Padding(padding: pad, child: _stack([
           Text(_product!.title, key: const ValueKey('ui04-medication'),
-            style: TextStyle(color: _ink, fontSize: wide ? 24 : 20,
+            style: TextStyle(color: workspaceTone(context, _ink), fontSize: wide ? 24 : 20,
               height: 1.22, fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
-          Text('Rx #${_order!.id}  ·  Item #${item.id}  ·  Drug #${item.drug}', style: _hint),
+          Text('Rx #${_order!.id}  ·  Item #${item.id}  ·  Drug #${item.drug}', style: _hint.copyWith(color: workspaceTone(context, _slate))),
           const SizedBox(height: 24),
           Wrap(spacing: 36, runSpacing: 16, children: [
             SizedBox(width: 194, child: _stack([
-              const Text('Quantity to dispense', style: _hint),
+              Text('Quantity to dispense', style: _hint.copyWith(color: workspaceTone(context, _slate))),
               const SizedBox(height: 6),
               TextField(key: const ValueKey('ui04-quantity'), controller: _quantity,
                 enabled: _editable, keyboardType: TextInputType.number,
@@ -327,68 +326,68 @@ extension _DeskLayout on _DeskState {
               ('Prescribed', item.prescribed),
               ('Remaining', _batch?.remaining ?? item.remaining),
             ]) Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(field.$1, style: _hint), _gap,
-              Text('${field.$2} units', style: _heading),
+              Text(field.$1, style: _hint.copyWith(color: workspaceTone(context, _slate))), _gap,
+              Text('${field.$2} units', style: _heading.copyWith(color: workspaceTone(context, _ink))),
             ]),
           ]),
           if (amount.isNotEmpty && !_validCount) ...[
-            _gap, Text('Enter 1 to ${item.remaining} units.', style: const TextStyle(color: _amber)),
+            _gap, Text('Enter 1 to ${item.remaining} units.', style: TextStyle(color: workspaceTone(context, _amber))),
           ],
-          const SizedBox(height: 22), _line, const SizedBox(height: 20),
-          const Text('Eligible batches', style: _heading), _gap,
+          const SizedBox(height: 22), Divider(height: 1, thickness: 1, color: workspaceTone(context, _rule)), const SizedBox(height: 20),
+          Text('Eligible batches', style: _heading.copyWith(color: workspaceTone(context, _ink))), _gap,
           if (!_validCount)
-            const Text('Enter a quantity to check stock.', style: _hint)
+            Text('Enter a quantity to check stock.', style: _hint.copyWith(color: workspaceTone(context, _slate)))
           else
             LayoutBuilder(builder: (context, space) {
               final table = space.maxWidth >= 590 &&
                   MediaQuery.textScalerOf(context).scale(14) < 18;
               return _stack([
                 if (table) ...[
-                  const Padding(padding: EdgeInsets.fromLTRB(45, 0, 10, 8),
+                  Padding(padding: const EdgeInsets.fromLTRB(45, 0, 10, 8),
                     child: Row(children: [
-                      Expanded(flex: 2, child: Text('Batch ID', style: _hint)),
-                      Expanded(flex: 4, child: Text('Batch number', style: _hint)),
-                      Expanded(flex: 2, child: Text('On hand', style: _hint)),
-                      Expanded(flex: 3, child: Text('Expiry', textAlign: TextAlign.end, style: _hint)),
+                      Expanded(flex: 2, child: Text('Batch ID', style: _hint.copyWith(color: workspaceTone(context, _slate)))),
+                      Expanded(flex: 4, child: Text('Batch number', style: _hint.copyWith(color: workspaceTone(context, _slate)))),
+                      Expanded(flex: 2, child: Text('On hand', style: _hint.copyWith(color: workspaceTone(context, _slate)))),
+                      Expanded(flex: 3, child: Text('Expiry', textAlign: TextAlign.end, style: _hint.copyWith(color: workspaceTone(context, _slate)))),
                     ])),
-                  _line,
+                  Divider(height: 1, thickness: 1, color: workspaceTone(context, _rule)),
                 ],
                 _directoryList(DeskList.batches, (b) {
                   final active = b.id == _batch?.id;
                   return _stack([
-                    _option(id: 'batch-${b.id}', active: active, onTap: () => _verifyBatch(b),
+                    _option(context, id: 'batch-${b.id}', active: active, onTap: () => _verifyBatch(b),
                       child: Row(children: [
                         Icon(active ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                            size: 20, color: active ? _mint : _slate),
+                            size: 20, color: active ? workspaceTone(context, _mint) : workspaceTone(context, _slate)),
                         const SizedBox(width: 12),
                         if (table) ...[
                           Expanded(flex: 2, child: Text('#${b.id}')),
-                          Expanded(flex: 4, child: Text(b.name, style: _heading)),
+                          Expanded(flex: 4, child: Text(b.name, style: _heading.copyWith(color: workspaceTone(context, _ink)))),
                           Expanded(flex: 2, child: Text('${b.onHand} units')),
                           Expanded(flex: 3, child: Text(b.expiry!, textAlign: TextAlign.end)),
                         ] else Expanded(child: _stack([
-                          Text(b.name, style: _heading), Text('Batch #${b.id}', style: _hint),
-                          Text('${b.onHand} units on hand', style: _hint),
-                          Text('Expiry ${b.expiry}', style: _hint),
+                          Text(b.name, style: _heading.copyWith(color: workspaceTone(context, _ink))), Text('Batch #${b.id}', style: _hint.copyWith(color: workspaceTone(context, _slate))),
+                          Text('${b.onHand} units on hand', style: _hint.copyWith(color: workspaceTone(context, _slate))),
+                          Text('Expiry ${b.expiry}', style: _hint.copyWith(color: workspaceTone(context, _slate))),
                         ])),
                       ])),
-                    _line,
+                    Divider(height: 1, thickness: 1, color: workspaceTone(context, _rule)),
                   ]);
                 }),
               ]);
             }),
-          if (_notice != null) ...[_gap, Text(_notice!, style: const TextStyle(color: _amber))],
+          if (_notice != null) ...[_gap, Text(_notice!, style: TextStyle(color: workspaceTone(context, _amber)))],
           if (_review?.isControlled == true) _controlled(),
           const SizedBox(height: 20),
-          const Text('Dispensing note (optional)', style: _hint),
+          Text('Dispensing note (optional)', style: _hint.copyWith(color: workspaceTone(context, _slate))),
           const SizedBox(height: 7),
           TextField(key: const ValueKey('ui04-notes'), controller: _notes,
             enabled: _editable, minLines: 2, maxLines: 4,
             inputFormatters: [LengthLimitingTextInputFormatter(2000)],
             decoration: const InputDecoration(hintText: 'Add a note for this dispense')),
         ])),
-        _line,
-        ColoredBox(color: _shelf, child: Padding(
+        Divider(height: 1, thickness: 1, color: workspaceTone(context, _rule)),
+        ColoredBox(color: workspaceTone(context, _shelf), child: Padding(
           padding: EdgeInsets.symmetric(horizontal: wide ? 26 : 16, vertical: 18),
           child: _reviewBar(),
         )),
@@ -398,20 +397,20 @@ extension _DeskLayout on _DeskState {
 
   Widget _controlled() {
     if (!roleGapControlledStaged) {
-      return const Padding(padding: EdgeInsets.only(top: 16),
-        child: Text('Controlled dispensing held in this build.', style: TextStyle(color: _amber)));
+      return Padding(padding: const EdgeInsets.only(top: 16),
+        child: Text('Controlled dispensing held in this build.', style: TextStyle(color: workspaceTone(context, _amber))));
     }
     final match = _physical.text == _review!.batchNumber;
     return _stack([
-      _gap, const Text('Controlled medication', style: _heading),
+      _gap, Text('Controlled medication', style: _heading.copyWith(color: workspaceTone(context, _ink))),
       if (_review!.prescriptionExpiry != null)
-        Text('Order expiry  ·  ${_review!.prescriptionExpiry}', style: _hint),
-      _gap, const Text('Enter the batch number from the physical pack', style: _hint),
+        Text('Order expiry  ·  ${_review!.prescriptionExpiry}', style: _hint.copyWith(color: workspaceTone(context, _slate))),
+      _gap, Text('Enter the batch number from the physical pack', style: _hint.copyWith(color: workspaceTone(context, _slate))),
       _gap, TextField(key: const ValueKey('ui04-physical'), controller: _physical,
         autocorrect: false, enableSuggestions: false, onChanged: _setPhysical),
       if (!match && _physical.text.isNotEmpty)
-        const Text('Batch mismatch. Check the pack and the selected batch.',
-            style: TextStyle(color: _amber)),
+        Text('Batch mismatch. Check the pack and the selected batch.',
+            style: TextStyle(color: workspaceTone(context, _amber))),
       Material(
         type: MaterialType.transparency,
         child: CheckboxListTile(key: const ValueKey('ui04-identity'), contentPadding: EdgeInsets.zero,
@@ -434,12 +433,12 @@ extension _DeskLayout on _DeskState {
     final verified = _review != null;
     final summary = _stack([
       Text('$_patientText  ·  ${_product!.title}'),
-      if (_batch != null) Text('$_count units  ·  ${_batch!.name}', style: _hint),
+      if (_batch != null) Text('$_count units  ·  ${_batch!.name}', style: _hint.copyWith(color: workspaceTone(context, _slate))),
     ]);
     final actions = Wrap(spacing: 14, runSpacing: 10,
       crossAxisAlignment: WrapCrossAlignment.center, children: [
         Text(_checking ? 'Checking…' : verified ? 'Verified online' : 'Awaiting verification',
-            key: const ValueKey('ui04-status'), style: _hint),
+            key: const ValueKey('ui04-status'), style: _hint.copyWith(color: workspaceTone(context, _slate))),
         OutlinedButton(key: const ValueKey('ui04-recheck'),
           onPressed: _editable && !_checking && _batch != null
               ? () => _verifyBatch(_batch!) : null, child: const Text('Recheck')),
@@ -461,16 +460,16 @@ extension _DeskLayout on _DeskState {
       insetPadding: const EdgeInsets.all(12),
       title: const Text('Confirm one dispense?'),
       content: _stack([
-        Text(_patientText, style: _heading),
+        Text(_patientText, style: _heading.copyWith(color: workspaceTone(context, _ink))),
         Text('Rx #${r.prescriptionId}  ·  Item #${r.prescriptionItemId}'),
-        _gap, Text(_product!.title, style: _heading),
+        _gap, Text(_product!.title, style: _heading.copyWith(color: workspaceTone(context, _ink))),
         Text('${r.quantity} units  ·  Batch ${r.batchNumber} (#${r.batchId})'),
         Text('Expires ${r.batchExpiry}  ·  ${r.batchQuantity} on hand'),
         if (r.isControlled) const Text('Controlled verification completed locally.'),
         if (_notes.text.trim().isNotEmpty) ...[_gap, Text(_notes.text.trim())],
-        _gap, const Text('The server will recheck this allocation. If the outcome is '
+        _gap, Text('The server will recheck this allocation. If the outcome is '
             'unclear, check the pharmacy record before taking any further action.',
-            style: _hint),
+            style: _hint.copyWith(color: workspaceTone(context, _slate))),
       ]),
       actions: [
         TextButton(onPressed: _cancel, child: const Text('Back to review')),
@@ -487,12 +486,12 @@ extension _DeskLayout on _DeskState {
         const LinearProgressIndicator(), _gap,
         const Text('Checking the allocation and reading back the result…'),
       ] else if (record != null) ...[
-        Text('Dispense #${record.id} confirmed', style: _heading),
+        Text('Dispense #${record.id} confirmed', style: _heading.copyWith(color: workspaceTone(context, _ink))),
         Text('Rx #${record.prescriptionId}  ·  ${_product!.title}  ·  ${_batch!.name}'),
         Text('${record.lines.single.quantityDispensed} units  ·  ${record.status}'),
         _gap, const Text('Confirmed by server readback. Close this desk before the next dispense.'),
       ] else Text(_notice ?? 'Review the pharmacy record before continuing.',
-          style: const TextStyle(color: _amber)),
+          style: TextStyle(color: workspaceTone(context, _amber))),
     ]));
   }
 }

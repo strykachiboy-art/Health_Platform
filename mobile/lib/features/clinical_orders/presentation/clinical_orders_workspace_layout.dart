@@ -6,10 +6,7 @@ const clinicalOrdersWorkspaceStaged = premiumWorkspaceThemeStaged &&
     bool.fromEnvironment('CSP_CLINICAL_ORDERS_WORKSPACE_UI_STAGED');
 
 Widget clinicalOrdersTheme(Widget child) => clinicalOrdersWorkspaceStaged
-    ? Theme(
-        data: applyPremiumWorkspaceTheme(ThemeData.dark(useMaterial3: true)),
-        child: child,
-      )
+    ? workspaceThemeBoundary(applyPremiumWorkspaceTheme(ThemeData.dark(useMaterial3: true)), child)
     : child;
 
 /// Forms retain ordinary ListView semantics, with a sensible desktop measure.
@@ -32,8 +29,8 @@ class ClinicalOrderPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
-      color: PremiumWorkspacePalette.panel,
-      border: Border.all(color: PremiumWorkspacePalette.border),
+      color: workspaceTone(context, PremiumWorkspacePalette.panel),
+      border: Border.all(color: workspaceTone(context, PremiumWorkspacePalette.border)),
       borderRadius: BorderRadius.circular(8),
     ),
     padding: padding,
@@ -91,10 +88,10 @@ class ClinicalOrderTag extends StatelessWidget {
   Widget build(BuildContext context) {
     final normalized = label.toLowerCase().replaceAll(' ', '_');
     final color = switch (normalized) {
-      'stat' => const Color(0xFFF3A5A5),
-      'urgent' || 'on_hold' || 'pending' => const Color(0xFFE5C17C),
-      'active' || 'in_progress' => PremiumWorkspacePalette.mintInk,
-      _ => emphasis ? PremiumWorkspacePalette.ink : PremiumWorkspacePalette.secondaryInk,
+      'stat' => workspaceTone(context, const Color(0xFFF3A5A5)),
+      'urgent' || 'on_hold' || 'pending' => workspaceTone(context, const Color(0xFFE5C17C)),
+      'active' || 'in_progress' => workspaceTone(context, PremiumWorkspacePalette.mintInk),
+      _ => emphasis ? workspaceTone(context, PremiumWorkspacePalette.ink) : workspaceTone(context, PremiumWorkspacePalette.secondaryInk),
     };
     return Align(
       alignment: Alignment.centerLeft,
@@ -102,8 +99,8 @@ class ClinicalOrderTag extends StatelessWidget {
       heightFactor: 1,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: PremiumWorkspacePalette.rail,
-          border: Border.all(color: PremiumWorkspacePalette.border),
+          color: workspaceTone(context, PremiumWorkspacePalette.rail),
+          border: Border.all(color: workspaceTone(context, PremiumWorkspacePalette.border)),
           borderRadius: BorderRadius.circular(5),
         ),
         child: Padding(
@@ -123,7 +120,7 @@ class ClinicalOrderField extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label, style: const TextStyle(fontSize: 12, color: PremiumWorkspacePalette.muted)),
+      Text(label, style: TextStyle(fontSize: 12, color: workspaceTone(context, PremiumWorkspacePalette.muted))),
       const SizedBox(height: 3),
       Text(value?.isNotEmpty == true ? value! : 'Not supplied'),
     ]),

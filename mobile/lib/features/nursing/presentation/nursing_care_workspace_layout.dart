@@ -21,11 +21,11 @@ class NursingCarePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final inherited = Theme.of(context);
-    final theme = applyPremiumWorkspaceTheme(
+    final theme = workspaceThemeFor(context, applyPremiumWorkspaceTheme(
       inherited.brightness == Brightness.dark
           ? inherited
           : ThemeData.dark(useMaterial3: true),
-    );
+    ));
     return Theme(
       data: theme,
       child: Builder(builder: (context) => ColoredBox(
@@ -209,7 +209,7 @@ class _NursingLocalListState<T> extends State<NursingLocalList<T>> {
                   ListTileTheme(
                     dense: true,
                     selectedColor: colors.primary,
-                    selectedTileColor: PremiumWorkspacePalette.selection,
+                    selectedTileColor: workspaceTone(context, PremiumWorkspacePalette.selection),
                     child: widget.row(context, rows[i]),
                   ),
                 ],

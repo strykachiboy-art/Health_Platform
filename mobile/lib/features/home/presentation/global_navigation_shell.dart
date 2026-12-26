@@ -165,23 +165,23 @@ class _GlobalNavigationShellState extends State<GlobalNavigationShell> {
         autofocus: true,
         child: Scaffold(
           key: widget.scaffoldKey,
-          backgroundColor: PremiumWorkspacePalette.canvas,
+          backgroundColor: workspaceTone(context, PremiumWorkspacePalette.canvas),
           appBar: AppBar(
             automaticallyImplyLeading: false,
-            backgroundColor: PremiumWorkspacePalette.rail,
-            foregroundColor: PremiumWorkspacePalette.ink,
+            backgroundColor: workspaceTone(context, PremiumWorkspacePalette.rail),
+            foregroundColor: workspaceTone(context, PremiumWorkspacePalette.ink),
             surfaceTintColor: Colors.transparent,
             elevation: 0,
             toolbarHeight: 56,
             titleSpacing: 8,
-            shape: const Border(bottom: BorderSide(
-              color: PremiumWorkspacePalette.border,
+            shape: Border(bottom: BorderSide(
+              color: workspaceTone(context, PremiumWorkspacePalette.border),
             )),
             title: Row(
               children: [
                 if (titleWide) ...[
-                  const Icon(Icons.health_and_safety_outlined,
-                    color: PremiumWorkspacePalette.mint, size: 22),
+                  Icon(Icons.health_and_safety_outlined,
+                    color: workspaceTone(context, PremiumWorkspacePalette.mint), size: 22),
                   const SizedBox(width: 8),
                   const Text('Clinic System Pro',
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
@@ -196,15 +196,15 @@ class _GlobalNavigationShellState extends State<GlobalNavigationShell> {
                       focusNode: _launcherFocus,
                       onPressed: _canOpen ? _toggle : null,
                       style: TextButton.styleFrom(
-                        foregroundColor: _open ? PremiumWorkspacePalette.mint
-                            : PremiumWorkspacePalette.ink,
-                        backgroundColor: _open ? PremiumWorkspacePalette.selection
-                            : PremiumWorkspacePalette.elevated,
+                        foregroundColor: _open ? workspaceTone(context, PremiumWorkspacePalette.mint)
+                            : workspaceTone(context, PremiumWorkspacePalette.ink),
+                        backgroundColor: _open ? workspaceTone(context, PremiumWorkspacePalette.selection)
+                            : workspaceTone(context, PremiumWorkspacePalette.elevated),
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         minimumSize: const Size(0, 44),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(6),
-                          side: const BorderSide(color: PremiumWorkspacePalette.border),
+                          side: BorderSide(color: workspaceTone(context, PremiumWorkspacePalette.border)),
                         ),
                       ),
                       child: Row(
@@ -225,10 +225,10 @@ class _GlobalNavigationShellState extends State<GlobalNavigationShell> {
                 ),
                 if (widget.homeAction != null) widget.homeAction!,
                 if (widget.homeAction == null && titleWide)
-                  const Padding(
-                    padding: EdgeInsets.only(left: 12),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 12),
                     child: Text('Home', style: TextStyle(fontSize: 14,
-                      color: PremiumWorkspacePalette.secondaryInk)),
+                      color: workspaceTone(context, PremiumWorkspacePalette.secondaryInk))),
                   ),
               ],
             ),
@@ -243,10 +243,12 @@ class _GlobalNavigationShellState extends State<GlobalNavigationShell> {
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Text(contextText,
                       key: const ValueKey('live01-active-clinic'),
-                      style: const TextStyle(fontSize: 12,
-                        color: PremiumWorkspacePalette.secondaryInk)),
+                      style: TextStyle(fontSize: 12,
+                        color: workspaceTone(context, PremiumWorkspacePalette.secondaryInk))),
                   ),
                 ),
+              if (ivoryWorkspaceThemeStaged && widget.available)
+                const WorkspaceAppearanceButton(),
               widget.accountAction,
               widget.sessionAction,
               const SizedBox(width: 4),
@@ -258,13 +260,13 @@ class _GlobalNavigationShellState extends State<GlobalNavigationShell> {
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  color: PremiumWorkspacePalette.rail,
+                  color: workspaceTone(context, PremiumWorkspacePalette.rail),
                   child: Text(contextText,
                     key: const ValueKey('live01-active-clinic'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11,
-                      color: PremiumWorkspacePalette.secondaryInk)),
+                    style: TextStyle(fontSize: 11,
+                      color: workspaceTone(context, PremiumWorkspacePalette.secondaryInk))),
                 ),
               if (widget.statusStrip != null) widget.statusStrip!,
               Expanded(
@@ -359,11 +361,11 @@ class _WorkspaceLauncherState extends State<_WorkspaceLauncher> {
         matches.any((entry) => entry.group == group)).toList();
     return Material(
       key: const ValueKey('csp-global-launcher-panel'),
-      color: PremiumWorkspacePalette.panel,
+      color: workspaceTone(context, PremiumWorkspacePalette.panel),
       elevation: 10,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
-        side: const BorderSide(color: PremiumWorkspacePalette.border),
+        side: BorderSide(color: workspaceTone(context, PremiumWorkspacePalette.border)),
       ),
       clipBehavior: Clip.antiAlias,
       child: FocusTraversalGroup(
@@ -376,8 +378,8 @@ class _WorkspaceLauncherState extends State<_WorkspaceLauncher> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-                    child: Text(_title(group), style: const TextStyle(
-                      color: PremiumWorkspacePalette.muted, fontSize: 10,
+                    child: Text(_title(group), style: TextStyle(
+                      color: workspaceTone(context, PremiumWorkspacePalette.muted), fontSize: 10,
                       fontWeight: FontWeight.w600, letterSpacing: 0.5)),
                   ),
                   for (final entry in matches.where((item) => item.group == group))
@@ -385,12 +387,12 @@ class _WorkspaceLauncherState extends State<_WorkspaceLauncher> {
                       padding: const EdgeInsets.only(bottom: 2),
                       child: Material(
                         key: entry.itemKey ?? ValueKey('csp-global-dest-${entry.id}'),
-                        color: entry.selected ? PremiumWorkspacePalette.selection
+                        color: entry.selected ? workspaceTone(context, PremiumWorkspacePalette.selection)
                             : Colors.transparent,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(6),
                           side: BorderSide(color: entry.selected
-                              ? PremiumWorkspacePalette.selectionBorder : Colors.transparent),
+                              ? workspaceTone(context, PremiumWorkspacePalette.selectionBorder) : Colors.transparent),
                         ),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(6),
@@ -402,15 +404,15 @@ class _WorkspaceLauncherState extends State<_WorkspaceLauncher> {
                               children: [
                                 IconTheme(
                                   data: IconThemeData(size: 18,
-                                    color: entry.selected ? PremiumWorkspacePalette.mint
-                                        : PremiumWorkspacePalette.secondaryInk),
+                                    color: entry.selected ? workspaceTone(context, PremiumWorkspacePalette.mint)
+                                        : workspaceTone(context, PremiumWorkspacePalette.secondaryInk)),
                                   child: entry.icon,
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(child: Text(entry.label,
                                   style: TextStyle(fontSize: 13,
-                                    color: entry.selected ? PremiumWorkspacePalette.mint
-                                        : PremiumWorkspacePalette.ink))),
+                                    color: entry.selected ? workspaceTone(context, PremiumWorkspacePalette.mint)
+                                        : workspaceTone(context, PremiumWorkspacePalette.ink)))),
                               ],
                             ),
                           ),
@@ -430,43 +432,43 @@ class _WorkspaceLauncherState extends State<_WorkspaceLauncher> {
                     child: TextField(
                       key: const ValueKey('csp-global-filter'),
                       autofocus: true,
-                      style: const TextStyle(color: PremiumWorkspacePalette.ink,
+                      style: TextStyle(color: workspaceTone(context, PremiumWorkspacePalette.ink),
                         fontSize: 13),
                       onChanged: (value) => setState(() => _query = value),
                       decoration: InputDecoration(
                         hintText: 'Filter workspaces',
-                        hintStyle: const TextStyle(color: PremiumWorkspacePalette.muted),
-                        prefixIcon: const Icon(Icons.search,
-                          color: PremiumWorkspacePalette.muted),
+                        hintStyle: TextStyle(color: workspaceTone(context, PremiumWorkspacePalette.muted)),
+                        prefixIcon: Icon(Icons.search,
+                          color: workspaceTone(context, PremiumWorkspacePalette.muted)),
                         suffixIcon: IconButton(
                           tooltip: 'Close workspace navigation',
                           onPressed: widget.onClose,
-                          icon: const Icon(Icons.close,
-                            color: PremiumWorkspacePalette.secondaryInk),
+                          icon: Icon(Icons.close,
+                            color: workspaceTone(context, PremiumWorkspacePalette.secondaryInk)),
                         ),
                         filled: true,
-                        fillColor: PremiumWorkspacePalette.input,
+                        fillColor: workspaceTone(context, PremiumWorkspacePalette.input),
                         isDense: true,
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(6),
-                          borderSide: const BorderSide(color: PremiumWorkspacePalette.border)),
+                          borderSide: BorderSide(color: workspaceTone(context, PremiumWorkspacePalette.border))),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(6),
-                          borderSide: const BorderSide(color: PremiumWorkspacePalette.focus)),
+                          borderSide: BorderSide(color: workspaceTone(context, PremiumWorkspacePalette.focus))),
                       ),
                     ),
                   ),
-                  const Divider(height: 1, color: PremiumWorkspacePalette.divider),
+                  Divider(height: 1, color: workspaceTone(context, PremiumWorkspacePalette.divider)),
                   Flexible(
                     child: SingleChildScrollView(
                       primary: false,
                       child: matches.isEmpty
-                          ? const Padding(
-                              padding: EdgeInsets.all(24),
+                          ? Padding(
+                              padding: const EdgeInsets.all(24),
                               child: Text('No matching workspaces',
-                                key: ValueKey('csp-global-empty'),
-                                style: TextStyle(color: PremiumWorkspacePalette.muted)),
+                                key: const ValueKey('csp-global-empty'),
+                                style: TextStyle(color: workspaceTone(context, PremiumWorkspacePalette.muted))),
                             )
                           : bounds.maxWidth >= 700
                             ? Row(
@@ -482,18 +484,18 @@ class _WorkspaceLauncherState extends State<_WorkspaceLauncher> {
                     ),
                   ),
                   if (bounds.maxHeight >= 180) ...[
-                    const Divider(height: 1, color: PremiumWorkspacePalette.divider),
+                    Divider(height: 1, color: workspaceTone(context, PremiumWorkspacePalette.divider)),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       child: Row(
                         children: [
-                          const Expanded(child: Text('Tab · Enter · Esc',
-                            style: TextStyle(fontSize: 11, color: PremiumWorkspacePalette.muted))),
+                          Expanded(child: Text('Tab · Enter · Esc',
+                            style: TextStyle(fontSize: 11, color: workspaceTone(context, PremiumWorkspacePalette.muted)))),
                           if (bounds.maxWidth >= 460)
                             Expanded(child: Text(widget.contextLabel,
                               textAlign: TextAlign.end, overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 11,
-                                color: PremiumWorkspacePalette.muted))),
+                              style: TextStyle(fontSize: 11,
+                                color: workspaceTone(context, PremiumWorkspacePalette.muted)))),
                         ],
                       ),
                     ),

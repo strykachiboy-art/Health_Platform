@@ -52,10 +52,10 @@ class Rad01AcquisitionShell extends StatelessWidget {
     ),
   ));
 
-  Widget _panel(String heading, List<Widget> children) => Container(
+  Widget _panel(BuildContext context, String heading, List<Widget> children) => Container(
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
-      color: _surface, border: Border.all(color: _edge),
+      color: workspaceTone(context, _surface), border: Border.all(color: workspaceTone(context, _edge)),
       borderRadius: BorderRadius.circular(premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.cardRadius : 10),
     ),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -64,9 +64,9 @@ class Rad01AcquisitionShell extends StatelessWidget {
     ]),
   );
 
-  Widget _header() {
+  Widget _header(BuildContext context) {
     final o = operation;
-    return _panel('Acquisition workspace', [
+    return _panel(context, 'Acquisition workspace', [
       Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center,
         alignment: WrapAlignment.spaceBetween, children: [
           if (o == null) const Text('No verified operational state')
@@ -77,9 +77,9 @@ class Rad01AcquisitionShell extends StatelessWidget {
           ),
         ]),
       const SizedBox(height: 8),
-      const Text('SYNTHETIC ONLY — NOT FOR DIAGNOSIS, CLINICAL SIGNATURE OR CHART RELEASE',
-        key: ValueKey('rad01-f2-boundary'),
-        style: TextStyle(color: _amber, fontWeight: FontWeight.w600)),
+      Text('SYNTHETIC ONLY — NOT FOR DIAGNOSIS, CLINICAL SIGNATURE OR CHART RELEASE',
+        key: const ValueKey('rad01-f2-boundary'),
+        style: TextStyle(color: workspaceTone(context, _amber), fontWeight: FontWeight.w600)),
       if (busy) ...[const SizedBox(height: 8), const LinearProgressIndicator()],
       if (notice != null) ...[
         const SizedBox(height: 8), Text(notice!, key: const ValueKey('rad01-f2-notice')),
@@ -88,37 +88,37 @@ class Rad01AcquisitionShell extends StatelessWidget {
     ]);
   }
 
-  Widget _fact(String label, String value) => Padding(
+  Widget _fact(BuildContext context, String label, String value) => Padding(
     padding: const EdgeInsets.only(bottom: 9),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label, style: const TextStyle(fontSize: 12, color: PremiumWorkspaceTokens.radMutedText)),
+      Text(label, style: TextStyle(fontSize: 12, color: workspaceTone(context, PremiumWorkspaceTokens.radMutedText))),
       const SizedBox(height: 2), Text(value, style: const TextStyle(fontWeight: FontWeight.w500)),
     ]),
   );
 
-  Widget _evidence() {
+  Widget _evidence(BuildContext context) {
     final o = operation;
-    return _panel('Examination & acquisition', [
+    return _panel(context, 'Examination & acquisition', [
       if (o == null) const Text('Refresh the current authorized examination.'),
       if (o != null) ...[
         Text(o.exam.label, key: const ValueKey('rad01-ui02b-exam'),
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
         const SizedBox(height: 12),
-        _fact('Exact reference', 'Patient #${o.exam.patientId} · Order #${o.exam.orderId}'),
-        _fact('Versions', 'Exam v${o.exam.examVersion} · Order v${o.exam.orderVersion}'),
-        _fact('Station / scope', '${o.exam.stationCode ?? "Not assigned"} · ${o.exam.capability.name}'),
+        _fact(context, 'Exact reference', 'Patient #${o.exam.patientId} · Order #${o.exam.orderId}'),
+        _fact(context, 'Versions', 'Exam v${o.exam.examVersion} · Order v${o.exam.orderVersion}'),
+        _fact(context, 'Station / scope', '${o.exam.stationCode ?? "Not assigned"} · ${o.exam.capability.name}'),
         if (o.exam.scheduledAtClinic != null)
-          _fact('Clinic schedule', '${o.exam.scheduledAtClinic} · ${o.exam.clinicTimezone}'),
+          _fact(context, 'Clinic schedule', '${o.exam.scheduledAtClinic} · ${o.exam.clinicTimezone}'),
         const Divider(),
-        _fact('Publication', '${o.publication ?? "Not current"} · ${o.localState}'),
-        _fact('Recorded archive delivery', o.delivery),
-        _fact('Synthetic device receipt', o.deviceCurrent
+        _fact(context, 'Publication', '${o.publication ?? "Not current"} · ${o.localState}'),
+        _fact(context, 'Recorded archive delivery', o.delivery),
+        _fact(context, 'Synthetic device receipt', o.deviceCurrent
           ? 'current' : o.deviceRecorded ? 'recorded but not current' : 'not recorded'),
-        _fact('Recorded study', '${o.studyState} · ${o.count} instances'),
+        _fact(context, 'Recorded study', '${o.studyState} · ${o.count} instances'),
         const Text('Recorded evidence is not live archive verification or modality acknowledgement.'),
         if (o.studyState == 'quarantined')
-          const Text('Quarantined — image retrieval and reporting unavailable.',
-            style: TextStyle(color: _amber)),
+          Text('Quarantined — image retrieval and reporting unavailable.',
+            style: TextStyle(color: workspaceTone(context, _amber))),
         const SizedBox(height: 12),
         if (operations.isEmpty) const Text('No permitted acquisition actions for this scope.'),
         ...operations,
@@ -126,7 +126,7 @@ class Rad01AcquisitionShell extends StatelessWidget {
     ]);
   }
 
-  Widget _preview(double height) {
+  Widget _preview(BuildContext context, double height) {
     final o = operation;
     final ct = o?.exam.modality == 'ct';
     final sc = o?.exam.modality == 'xray';
@@ -136,16 +136,16 @@ class Rad01AcquisitionShell extends StatelessWidget {
         slice >= 0 && slice < study!.slices.length;
     final visibleImage = o != null && o.viewable && supported &&
         (validStudy || (sc && study == null)) ? image : null;
-    return _panel('Image preview', [
+    return _panel(context, 'Image preview', [
       if (o != null && supported)
         Text(ct ? 'CT · ordered synthetic slices' : 'SC / X-ray · single synthetic image',
-          style: const TextStyle(color: _accent, fontWeight: FontWeight.w600)),
+          style: TextStyle(color: workspaceTone(context, _accent), fontWeight: FontWeight.w600)),
       const SizedBox(height: 8),
       Container(
         key: const ValueKey('rad01-ui02b-viewport'),
         height: height,
         padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(color: Colors.black, border: Border.all(color: _edge),
+        decoration: BoxDecoration(color: Colors.black, border: Border.all(color: workspaceTone(context, _edge)),
           borderRadius: BorderRadius.circular(8)),
         child: visibleImage != null
           ? RawImage(key: const ValueKey('rad01-ui02b-pixels'),
@@ -159,14 +159,15 @@ class Rad01AcquisitionShell extends StatelessWidget {
                   !supported ? 'No supported preview for this modality' :
                   !o.viewable ? 'Preview held by current authority or study state' :
                   'Open the authorized non-diagnostic preview',
+                  style: const TextStyle(color: PremiumWorkspaceTokens.radInk),
                   textAlign: TextAlign.center),
               ],
             )))),
       ),
       const SizedBox(height: 8),
       if (visibleImage != null) ...[
-        const Text('NON-DIAGNOSTIC SYNTHETIC PREVIEW · illustrative grayscale',
-          style: TextStyle(color: _amber)),
+        Text('NON-DIAGNOSTIC SYNTHETIC PREVIEW · illustrative grayscale',
+          style: TextStyle(color: workspaceTone(context, _amber))),
         Text('${visibleImage.width} × ${visibleImage.height} pixels · in memory only'),
       ],
       if (o != null && o.viewable && supported) ...[
@@ -192,7 +193,7 @@ class Rad01AcquisitionShell extends StatelessWidget {
     ]);
   }
 
-  Widget _reports() => _panel('Report & result workflow', [
+  Widget _reports(BuildContext context) => _panel(context, 'Report & result workflow', [
     if (operation == null) const Text('No verified examination.'),
     if (operation != null && reporting.isEmpty)
       const Text('No available reporting actions for this scope.'),
@@ -204,7 +205,7 @@ class Rad01AcquisitionShell extends StatelessWidget {
   Widget _scroll(Widget child) => SingleChildScrollView(child: child);
 
   @override
-  Widget build(BuildContext context) => Theme(data: _theme(), child: Scaffold(
+  Widget build(BuildContext context) => Theme(data: workspaceThemeFor(context, _theme()), child: Scaffold(
     key: const ValueKey('rad01-ui02b-workstation'),
     appBar: AppBar(title: const Text('Radiology · acquisition')),
     body: SafeArea(child: LayoutBuilder(builder: (context, c) {
@@ -216,26 +217,26 @@ class Rad01AcquisitionShell extends StatelessWidget {
         return SingleChildScrollView(padding: const EdgeInsets.all(10), child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _header(), const SizedBox(height: 10),
+            _header(context), const SizedBox(height: 10),
             if (operation?.viewable == true) ...[
-              _preview(h), const SizedBox(height: 10), _evidence(),
+              _preview(context, h), const SizedBox(height: 10), _evidence(context),
             ] else ...[
-              _evidence(), const SizedBox(height: 10), _preview(h),
+              _evidence(context), const SizedBox(height: 10), _preview(context, h),
             ],
-            const SizedBox(height: 10), _reports(),
+            const SizedBox(height: 10), _reports(context),
           ],
         ));
       }
       return Padding(padding: const EdgeInsets.all(12), child: Column(children: [
-        _header(), const SizedBox(height: 10),
+        _header(context), const SizedBox(height: 10),
         Expanded(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(flex: 3, child: _scroll(_evidence())), const SizedBox(width: 10),
+          Expanded(flex: 3, child: _scroll(_evidence(context))), const SizedBox(width: 10),
           if (wide) ...[
-            Expanded(flex: 5, child: _scroll(_preview(h))), const SizedBox(width: 10),
-            Expanded(flex: 3, child: _scroll(_reports())),
+            Expanded(flex: 5, child: _scroll(_preview(context, h))), const SizedBox(width: 10),
+            Expanded(flex: 3, child: _scroll(_reports(context))),
           ] else Expanded(flex: 5, child: _scroll(Column(
             crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              _preview(h), const SizedBox(height: 10), _reports(),
+              _preview(context, h), const SizedBox(height: 10), _reports(context),
             ],
           ))),
         ])),

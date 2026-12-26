@@ -390,7 +390,9 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen>
     }
   }
 
-  ColorScheme get _colors => Theme.of(context).brightness == Brightness.dark
+  ColorScheme get _colors => workspaceIvoryActive(context)
+      ? Theme.of(context).colorScheme
+      : Theme.of(context).brightness == Brightness.dark
       ? premiumWorkspaceColorScheme(const ColorScheme.dark(
           primary: Color(0xFF39D6AB), onPrimary: Color(0xFF082A22),
           primaryContainer: Color(0xFF194237), onPrimaryContainer: Color(0xFFD3F8E8),
