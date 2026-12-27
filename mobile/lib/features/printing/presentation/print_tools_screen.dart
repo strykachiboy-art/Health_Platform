@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/features/specialist_tools/presentation/specialist_workspace_layout.dart';
 
 import '../data/print_tools_remote.dart';
 
@@ -163,6 +164,110 @@ class _PrintToolsScreenState extends State<PrintToolsScreen> {
     }
   }
 
+  Widget _specialistBody() => SpecialistPage(
+    contextLabel: 'Controlled verification',
+    description: const Text('Verification status and file hash are separate. A matching hash does not override revocation, expiry or clinical and payment restrictions.'),
+    children: [
+      SpecialistSplit(
+        primaryShare: 0.5,
+        primary: SpecialistPanel(
+          title: 'Issuance verification',
+          icon: Icons.qr_code_scanner,
+          children: [
+              TextField(
+                controller: _token,
+                key: const ValueKey('ui24-verification-reference'),
+                enabled: !_busy && widget.source.guard.canAccessProtectedRoutes,
+                maxLength: 32,
+                decoration: const InputDecoration(
+                  labelText: 'Verification reference',
+                  helperText: 'Last 32 characters of the QR URL',
+                ),
+              ),
+              TextField(
+                controller: _hash,
+                key: const ValueKey('ui24-verification-hash'),
+                enabled: !_busy && widget.source.guard.canAccessProtectedRoutes,
+                maxLength: 64,
+                decoration: const InputDecoration(
+                  labelText: 'PDF SHA-256 (optional)',
+                  helperText: 'Exact PDF hash, not source hash',
+                ),
+              ),
+              FilledButton(
+                onPressed: _busy || !widget.source.guard.canAccessProtectedRoutes
+                    ? null : () => unawaited(_run(thermal: false)),
+                child: const Text('Verify issuance'),
+              ),
+
+          ],
+        ),
+        secondary: SpecialistPanel(
+          title: 'Thermal proof',
+          icon: Icons.receipt_long_outlined,
+          children: [
+            if (!_thermal) const Text('Thermal proof is limited to authorized Accountant sessions.'),
+            if (_thermal) ...[
+                const Text(
+                  'Thermal payment-record validation only. Physical and silent printing are locked.',
+                ),
+                TextField(
+                  controller: _payment,
+                  enabled: !_busy,
+                  keyboardType: TextInputType.number,
+                  maxLength: 10,
+                  decoration: const InputDecoration(
+                    labelText: 'Payment record ID (not invoice ID)',
+                  ),
+                ),
+                Wrap(
+                  spacing: 12,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('58 mm'),
+                      selected: _paper == 58,
+                      onSelected: _busy
+                          ? null
+                          : (_) => setState(() => _paper = 58),
+                    ),
+                    ChoiceChip(
+                      label: const Text('80 mm'),
+                      selected: _paper == 80,
+                      onSelected: _busy
+                          ? null
+                          : (_) => setState(() => _paper = 80),
+                    ),
+                  ],
+                ),
+                OutlinedButton(
+                  onPressed: _busy
+                      ? null
+                      : () => unawaited(_run(thermal: true)),
+                  child: const Text('Validate thermal stream'),
+                ),
+                OutlinedButton(
+                  onPressed: _busy ? null : () => unawaited(_run(thermal: true, paired: true)),
+                  child: const Text('Issue and validate QR-linked PDF and thermal pair'),
+                ),
+
+            ],
+          ],
+        ),
+      ),
+      if (_busy || _message != null)
+        SpecialistPanel(
+          title: 'Returned evidence',
+          icon: Icons.fact_check_outlined,
+          children: [
+              if (_busy) const LinearProgressIndicator(),
+              if (_message != null)
+                Text(_message!, key: const ValueKey('document-tools-result')),
+            
+          ],
+        ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -172,7 +277,7 @@ class _PrintToolsScreenState extends State<PrintToolsScreen> {
         ? const Center(
             child: Text('Document tools locked pending certification.'),
           )
-        : ListView(
+        : specialistWorkspaceStaged ? _specialistBody() : ListView(
             padding: const EdgeInsets.all(20),
             children: [
               const Text('Verification status and file hash are separate. A matching hash does not override revocation, expiry or clinical and payment restrictions.'),

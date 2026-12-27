@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/features/specialist_tools/presentation/specialist_workspace_layout.dart';
 import 'package:clinic_system_pro/features/hie/data/fhir_export_preview.dart';
 import 'package:clinic_system_pro/features/hie/data/hie_remote_data_source.dart';
 
@@ -148,6 +149,102 @@ class _FhirExportPanelState extends State<FhirExportPanel> {
       return const SizedBox.shrink();
     }
     final preview = _preview;
+    if (specialistWorkspaceStaged) {
+      return SpecialistSplit(
+        key: const ValueKey('fhir-export-panel'),
+        primary: SpecialistPanel(
+          title: 'FHIR R4 local preview',
+          icon: Icons.medical_information_outlined,
+          children: [
+            const Text(
+              'Staged synthetic approval required. Online only; no external delivery, download or clipboard.',
+            ),
+            if (widget.patientId == null)
+              TextField(
+                key: const ValueKey('fhir-preview-patient-id'),
+                controller: _id,
+                enabled: !_busy,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Local patient ID',
+                ),
+                onChanged: (_) => setState(() {
+                  _preview = null;
+                  _message = null;
+                }),
+              )
+            else
+              Text('Verified chart patient #${widget.patientId}'),
+            DropdownButton<String>(
+              key: const ValueKey('fhir-preview-section'),
+              value: _section,
+              isExpanded: true,
+              items: [
+                for (final section in fhirExportSections)
+                  DropdownMenuItem(
+                    value: section,
+                    child: Text(
+                      section == 'all' ? 'All permitted resources' : section,
+                    ),
+                  ),
+              ],
+              onChanged: _busy
+                  ? null
+                  : (section) {
+                      if (section != null) {
+                        setState(() {
+                          _section = section;
+                          _preview = null;
+                          _message = null;
+                        });
+                      }
+                    },
+            ),
+            OutlinedButton(
+              key: const ValueKey('fhir-preview-request'),
+              onPressed: _busy ? null : () => unawaited(_load()),
+              child: const Text('Request approved local preview'),
+            ),
+
+          ],
+        ),
+        secondary: SpecialistPanel(
+          title: 'Approved resource summaries',
+          icon: Icons.list_alt_outlined,
+          children: [
+            if (preview == null && !_busy && _message == null)
+              const Text('Request a local preview to inspect approved resource summaries.'),
+            if (_busy) const LinearProgressIndicator(),
+            if (_message != null)
+              Text(_message!, key: const ValueKey('fhir-preview-status')),
+            if (preview != null) ...[
+              Text(
+                'Patient #${preview.patientId} · ${preview.rows.length} validated resource(s)',
+                key: const ValueKey('fhir-preview-count'),
+              ),
+              const Text(
+                'Selected fields only. This preview is not a complete clinical chart.',
+              ),
+              for (final row in preview.rows.take(20))
+                SpecialistRecord(
+                  title: '${row.resourceType} / ${row.id}',
+                  detail: row.description,
+                  icon: Icons.medical_information_outlined,
+                ),
+              if (preview.rows.length > 20)
+                const Text(
+                  'Showing first 20 resource summaries. Choose a narrower section.',
+                ),
+              TextButton(
+                onPressed: () => setState(() => _preview = null),
+                child: const Text('Clear preview'),
+              ),
+            ],
+          
+          ],
+        ),
+      );
+    }
     return Card(
       key: const ValueKey('fhir-export-panel'),
       child: Padding(

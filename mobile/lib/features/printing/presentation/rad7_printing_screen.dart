@@ -4,6 +4,7 @@ import 'package:clinic_system_pro/features/printing/data/clinic_print_service.da
 import 'package:clinic_system_pro/features/printing/presentation/clinic_print_action.dart';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/features/specialist_tools/presentation/specialist_workspace_layout.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/dashboard/data/dashboard_remote_data_source.dart';
@@ -114,11 +115,94 @@ class _Rad7PrintingScreenState extends State<Rad7PrintingScreen> {
     super.dispose();
   }
 
+  Widget _specialistBody() => SpecialistPage(
+    contextLabel: 'Controlled documents',
+    description: const Text('Select an authorized copy type and enter its known source ID.'),
+    children: [
+      if (!_printingEnabled) const SpecialistContext(
+        label: 'Release hold',
+        child: Text(
+          'Printing integration is protected until the backend release gate is approved.',
+          key: ValueKey('rad7-print-release-locked'),
+        ),
+      ),
+      SpecialistSplit(
+        primary: SpecialistPanel(
+          title: 'Source selection',
+          icon: Icons.description_outlined,
+          children: [
+          for (final kind in _kinds)
+            Material(
+              type: MaterialType.transparency,
+              child: ListTile(
+                dense: true,
+                selected: _selected == kind,
+                title: Text(kind.label),
+                leading: Icon(
+                  _selected == kind
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                ),
+                onTap: () => setState(() {
+                  if (_selected != kind) _recordId.clear();
+                  _selected = kind;
+                }),
+              ),
+            ),
+          TextField(
+            controller: _recordId,
+            key: const ValueKey('rad7-print-record-id'),
+            keyboardType: TextInputType.number,
+            onChanged: (_) {
+              if (_printingEnabled) setState(() {});
+            },
+            decoration: const InputDecoration(labelText: 'Source record ID'),
+          ),
+
+          ],
+        ),
+        secondary: SpecialistPanel(
+          title: 'Current server copy',
+          icon: Icons.picture_as_pdf_outlined,
+          caption: 'Preview or print the authorized current copy.',
+          children: [
+            if (_selected != null) Text('Selected: ${_selected!.label}'),
+          if (_printingEnabled && _selected != null)
+            ClinicPrintAction(
+              api: widget.dashboard.apiClient,
+              loadSession: widget.dashboard.loadSession,
+              guard: widget.guard,
+              source: _selected!,
+              recordId: int.tryParse(_recordId.text) ?? 0,
+            )
+          else
+            const FilledButton(
+              onPressed: null,
+              child: Text('Download / print (pending approval)'),
+            ),
+          if (_printingEnabled && _selected?.historyKind != null)
+            DocumentHistoryButton(
+              source: PrintToolsRemote(api: widget.dashboard.apiClient,
+                guard: widget.guard, loadSession: widget.dashboard.loadSession),
+              kind: _selected!.historyKind!, recordId: int.tryParse(_recordId.text) ?? 0,
+              patient: false,
+            ),
+          Text(_printingEnabled
+            ? 'Staged test only. Server authorization and audit are required for every copy. No automatic print or offline replay.'
+            : 'A PDF will only be available after server authorization, audit, and a separate device printing release. No automatic print or offline replay.'),
+          if (_notice != null) Text(_notice!),
+        
+          ],
+        ),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Hospital document printing')),
     body: SafeArea(
-      child: ListView(
+      child: specialistWorkspaceStaged ? _specialistBody() : ListView(
         padding: const EdgeInsets.all(16),
         children: [
           if (!_printingEnabled) const Text(

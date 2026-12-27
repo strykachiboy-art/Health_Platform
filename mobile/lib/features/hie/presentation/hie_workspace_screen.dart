@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/features/specialist_tools/presentation/specialist_workspace_layout.dart';
 import 'package:clinic_system_pro/features/hie/data/hie_remote_data_source.dart';
 import 'package:clinic_system_pro/features/hie/presentation/fhir_export_panel.dart';
 
@@ -242,13 +243,212 @@ class _HieWorkspaceScreenState extends State<HieWorkspaceScreen> {
         decoration: InputDecoration(labelText: label),
       );
 
+  Widget _specialistBody(HieIntegration? record, HieSubmissionPage? history) => SpecialistPage(
+    contextLabel: 'Clinic integration · external access held',
+    description: const Text('External HIE access is on hold. Partner approval and sandbox evidence are required.'),
+    children: [
+      if (_message != null) Text(_message!, key: const ValueKey('hie-message')),
+      if (_busy) const LinearProgressIndicator(),
+      if (_role != null) ...[
+        SpecialistSplit(
+          primaryShare: 0.35,
+          primary: SpecialistPanel(
+            title: 'Integration record',
+            icon: Icons.hub_outlined,
+            children: [
+            TextField(
+              controller: _id,
+              onChanged: (_) => setState(() {
+                _record = null;
+                _history = null;
+                _historyFilter = null;
+                _message = null;
+                for (final controller in [_provider, _endpoint, _organization, _facility]) {
+                  controller.clear();
+                }
+              }),
+              enabled: _ready,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Known integration ID',
+              ),
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton(
+                  onPressed: _ready ? () => unawaited(_read()) : null,
+                  child: const Text('Read integration'),
+                ),
+                OutlinedButton(
+                  onPressed: _ready ? () => unawaited(_list()) : null,
+                  child: const Text('Submission history'),
+                ),
+              ],
+            ),
+            if (record != null) ...[
+              Text(
+                'Integration #${record.id} · ${record.provider} · ${record.status}',
+              ),
+              Text(
+                record.holdConfirmed
+                    ? 'Partner approval required'
+                    : 'Readiness not verified',
+              ),
+              Text(
+                'Provider registered: ${record.providerRegistered?.toString() ?? "unknown"}',
+              ),
+              SpecialistRecord(
+                title: 'Recorded clinic #${record.clinicId}',
+                detail: [
+                  if (record.endpoint != null) 'Endpoint: ${record.endpoint}',
+                  if (record.organization != null) 'Organization: ${record.organization}',
+                  if (record.facility != null) 'Facility: ${record.facility}',
+                  if (record.endpoint == null && record.organization == null && record.facility == null)
+                    'No optional integration metadata recorded.',
+                ].join('\n'),
+                icon: Icons.domain_outlined,
+              ),
+            ],
+            const OutlinedButton(
+              onPressed: null,
+              child: Text('Query external patient (held)'),
+            ),
+            const OutlinedButton(
+              onPressed: null,
+              child: Text('Query external clinical data (held)'),
+            ),
+
+            ],
+          ),
+          secondary: SpecialistPanel(
+            title: 'Submission records',
+            icon: Icons.list_alt_outlined,
+            children: [
+              if (history == null) const Text('Request submission history for the known integration or leave the ID blank for authorized history.'),
+            if (history != null) ...[
+              Text(
+                'Submission history · page ${history.page} · ${history.total} records',
+              ),
+              if (history.items.isNotEmpty)
+                SpecialistLedger(
+                  headers: const ['Submission', 'Operation', 'Status', 'Failure', 'HTTP', 'Retries', 'Created'],
+                  rows: [
+                    for (final item in history.items)
+                      [
+                        '#${item.id} / integration #${item.integrationId}',
+                        item.operation,
+                        item.status,
+                        item.failureClass ?? '—',
+                        item.statusCode?.toString() ?? '—',
+                        '${item.retryCount}',
+                        item.createdAt,
+                      ],
+                  ],
+                ),
+              if (history.items.isEmpty)
+                const Text('No matching submission metadata.'),
+              Wrap(
+                spacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: _ready && history.page > 1
+                        ? () => unawaited(
+                            _list(page: history.page - 1, reuseFilter: true),
+                          )
+                        : null,
+                    child: const Text('Previous'),
+                  ),
+                  TextButton(
+                    onPressed: _ready && history.hasNext
+                        ? () => unawaited(
+                            _list(page: history.page + 1, reuseFilter: true),
+                          )
+                        : null,
+                    child: const Text('Next'),
+                  ),
+                ],
+              ),
+            ],
+
+            ],
+          ),
+        ),
+        if (_role == 'doctor') FhirExportPanel(source: widget.source),
+        if (_admin) SpecialistPanel(
+          title: 'Pending configuration',
+          icon: Icons.settings_outlined,
+          caption: 'Only permitted clinic configuration changes; no external activation.',
+          children: [
+              const Text(
+                'Non-secret pending configuration only. Do not enter credentials.',
+              ),
+              SpecialistFields(children: [
+                _field(_provider, 'Provider name', 50),
+                _field(_endpoint, 'Approved HTTPS endpoint (optional)', 255),
+                _field(_organization, 'External organization ID (optional)', 100),
+                _field(_facility, 'External facility ID (optional)', 100),
+              ]),
+              const Text('Blank optional fields are omitted, not cleared.'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton(
+                    onPressed: _canWrite
+                        ? () => unawaited(_mutate(create: true))
+                        : null,
+                    child: const Text('Create pending'),
+                  ),
+                  OutlinedButton(
+                    onPressed:
+                        _canWrite &&
+                            record != null &&
+                            record.holdConfirmed &&
+                            record.status != 'active'
+                        ? () => unawaited(_mutate(create: false))
+                        : null,
+                    child: const Text('Update metadata'),
+                  ),
+                  for (final status in ['pending', 'suspended', 'disabled'])
+                    OutlinedButton(
+                      onPressed:
+                          _canWrite &&
+                              record != null &&
+                              record.holdConfirmed &&
+                              record.status != status &&
+                              !(record.status == 'active' &&
+                                  status == 'pending')
+                          ? () => unawaited(
+                              _mutate(create: false, status: status),
+                            )
+                          : null,
+                      child: Text('Set $status'),
+                    ),
+                  const OutlinedButton(
+                    onPressed: null,
+                    child: Text('Activate (held)'),
+                  ),
+                ],
+              ),
+              if (widget.source.writesBlocked && !_busy)
+                const Text(
+                  'Writes blocked; reconcile with clinic administrator before further changes.',
+                ),
+          ],
+        ),
+      ],
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final record = _record;
     final history = _history;
     return Scaffold(
       appBar: AppBar(title: const Text('Health information exchange')),
-      body: ListView(
+      body: specialistWorkspaceStaged ? _specialistBody(record, history) : ListView(
         padding: const EdgeInsets.all(16),
         children: [
           const Text(

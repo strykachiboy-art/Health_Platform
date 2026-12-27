@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/features/specialist_tools/presentation/specialist_workspace_layout.dart';
 
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 
@@ -128,6 +129,51 @@ class _DocumentHistoryScreenState extends State<DocumentHistoryScreen> {
     }
   }
 
+  Widget _specialistBody(DocumentHistoryPage? page) => SpecialistPage(
+    contextLabel: '${widget.kind.replaceAll('_',' ')} #${widget.recordId}',
+    description: const Text('Recorded issuance status only. Not proof of payment, signature, clinical validity or physical delivery. Times shown in UTC.'),
+    children: [
+      SpecialistPanel(
+        title: 'Issuance ledger',
+        icon: Icons.history,
+        children: [
+        if (_busy) const LinearProgressIndicator(),
+        if (_notice != null) Text(_notice!),
+        if (page == null && !_busy && _notice == null)
+          const Text('No issuance page loaded. Refresh to check authorized history.'),
+        if (page != null) ...[
+          if (page.items.isEmpty) const Text('No authorized issuance records returned.'),
+          if (page.items.isNotEmpty)
+            SpecialistLedger(
+              headers: const ['Status', 'Version', 'Issued (UTC)', 'Expires (UTC)', 'Changed (UTC)'],
+              rows: [
+                for (final item in page.items)
+                  [
+                    documentStatusLabel(item.status),
+                    '${item.sourceVersion}',
+                    readableDocumentUtc(item.issuedAt),
+                    item.expiresAt == null ? '—' : readableDocumentUtc(item.expiresAt!),
+                    item.terminalAt == null ? '—' : readableDocumentUtc(item.terminalAt!),
+                  ],
+              ],
+            ),
+          Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            TextButton(onPressed: _busy || page.page <= 1 ? null : () => unawaited(_load(page.page-1)), child: const Text('Previous')),
+            Text('Page ${page.page}'),
+            TextButton(onPressed: _busy || !page.hasNext || page.page >= 1000 ? null : () => unawaited(_load(page.page+1)), child: const Text('Next')),
+          ]),
+          if (!widget.patient && _manager.isNotEmpty && !_writeAttempted) ...[
+            const Divider(),
+            OutlinedButton(onPressed: _busy ? null : () => unawaited(_write(voidInvoice: false)), child: const Text('Revoke existing document copies')),
+          ],
+        ],
+        if (_writeAttempted) const Text('Mutation controls remain locked in this view. Reconcile the authoritative source before opening another action.'),
+
+        ],
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final page = _page;
@@ -136,7 +182,7 @@ class _DocumentHistoryScreenState extends State<DocumentHistoryScreen> {
         IconButton(tooltip: 'Refresh history', onPressed: _busy || _invalidated
           ? null : () => unawaited(_load(1)), icon: const Icon(Icons.refresh)),
       ]),
-      body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
+      body: SafeArea(child: specialistWorkspaceStaged ? _specialistBody(page) : ListView(padding: const EdgeInsets.all(16), children: [
         Text('${widget.kind.replaceAll('_',' ')} #${widget.recordId}',
           style: Theme.of(context).textTheme.titleLarge),
         const Text('Recorded issuance status only. Not proof of payment, signature, clinical validity or physical delivery. Times shown in UTC.'),
