@@ -1,5 +1,6 @@
 import 'package:clinic_system_pro/features/administration/presentation/platform_workspace_layout.dart';
 import 'platform_dashboard_content.dart';
+import 'dashboard_workspace_layout.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'dart:async';
 
@@ -271,8 +272,14 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> with Wi
         widget.expectedClinicId == null;
     return Card(
       key: const ValueKey('p22-dashboard-panel'),
+      color: currentDashboardUiStaged && !platform ? Colors.transparent : null,
+      elevation: currentDashboardUiStaged && !platform ? 0 : null,
+      margin: currentDashboardUiStaged && !platform ? EdgeInsets.zero : null,
+      shape: currentDashboardUiStaged && !platform ? const RoundedRectangleBorder() : null,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: currentDashboardUiStaged && !platform
+            ? const EdgeInsets.symmetric(vertical: 12)
+            : const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -281,7 +288,9 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> with Wi
                 Expanded(
                   child: Text(
                     platform ? 'Platform dashboard' : 'Live dashboard',
-                    style: Theme.of(context).textTheme.titleLarge,
+                    style: currentDashboardUiStaged
+                        ? Theme.of(context).textTheme.headlineSmall
+                        : Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
                 IconButton(
@@ -360,6 +369,11 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> with Wi
                 '${snapshot.period.to.toIso8601String().substring(0, 10)}',
                 key: const ValueKey('p22-dashboard-period'),
               ),
+              if (currentDashboardUiStaged) ...[
+                const SizedBox(height: 8),
+                DashboardScopeLine(icon: Icons.schedule,
+                  text: 'Server snapshot: ${snapshot.context.generatedAt.toIso8601String()} UTC'),
+              ],
               const SizedBox(height: 12),
               if (roleContext != null) ...[
                 Text(
@@ -381,6 +395,8 @@ class _DashboardOverviewPanelState extends State<DashboardOverviewPanel> with Wi
                   'No role-specific KPI cards are supplied for this role.',
                   key: ValueKey('wd07b-s10b-no-role-metrics'),
                 )
+              else if (currentDashboardUiStaged)
+                CurrentDashboardFacts(role: widget.expectedRole, metrics: visibleMetrics)
               else
                 LayoutBuilder(
                   builder: (context, constraints) {

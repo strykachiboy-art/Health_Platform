@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/features/administration/presentation/platform_workspace_layout.dart';
+import 'dashboard_workspace_layout.dart';
 
 import 'package:clinic_system_pro/features/dashboard/data/models/dashboard_extended_sections.dart';
 
@@ -11,6 +13,32 @@ class DashboardExtendedSectionPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (currentDashboardUiStaged) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 16),
+        child: PlatformPanel(title: section.title, children: [
+          if (section.metrics.isNotEmpty)
+            DashboardFactGrid(cards: [
+              for (final metric in section.metrics)
+                DashboardFact(label: metric.label, value: metric.value),
+            ]),
+          if (section.title == 'Hospital bed capacity' ||
+              section.metrics.any((metric) => metric.label == 'Total beds'))
+            DashboardBedCapacity(section: section),
+          for (final breakdown in section.breakdowns) ...[
+            const Divider(),
+            Text(breakdown.title, style: Theme.of(context).textTheme.titleSmall),
+            if (breakdown.entries.isEmpty)
+              const Text('No entries returned for this period.')
+            else
+              PlatformLoadedPage(key: ObjectKey(breakdown), rows: [
+                for (final entry in breakdown.entries)
+                  Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(entry)),
+              ]),
+          ],
+        ]),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(top: 16),
       child: Card(

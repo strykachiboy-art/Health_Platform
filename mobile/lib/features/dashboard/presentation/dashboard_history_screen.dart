@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import '../data/dashboard_remote_data_source.dart';
 import '../data/models/dashboard_history.dart';
+import 'dashboard_workspace_layout.dart';
+import 'package:clinic_system_pro/features/administration/presentation/platform_workspace_layout.dart';
 
 /// Explicit opt-in historical workspace. No extra network request on Home.
 class DashboardHistoryScreen extends StatefulWidget {
@@ -119,34 +121,68 @@ class _DashboardHistoryScreenState extends State<DashboardHistoryScreen> with Wi
       return Scaffold(appBar:AppBar(title:const Text('Historical analytics')),
         body:const Center(child:Text('Session changed. Close and reopen analytics.',key:ValueKey('dash-hist-session-cleared'))));
     }
+    final periodPicker = InputDecorator(decoration:const InputDecoration(labelText:'Reporting period',border:OutlineInputBorder()),
+      child:DropdownButtonHideUnderline(child:DropdownButton<String>(key:const ValueKey('dash-hist-preset'),value:_preset,
+        isExpanded:true,items:[for(final e in historyPresets.entries) DropdownMenuItem(value:e.key,enabled:e.key!='custom'||_clinicToday!=null,child:Text(e.value))],
+        onChanged:_loading?null:(value)=>unawaited(_choose(value)))));
+    final rangeButton = _preset=='custom' && _custom!=null
+        ? OutlinedButton(onPressed:_loading?null:()=>unawaited(_choose('custom')),
+            child:Text('${historyDate(_custom!.start)} – ${historyDate(_custom!.end)} · Change dates'))
+        : null;
+    final expandedToggle = SwitchListTile(
+      contentPadding: historicalDashboardUiStaged ? EdgeInsets.zero : null,
+      title: const Text('Expanded recorded activity'),
+      subtitle: const Text('Additional authorized metrics from retained events.'),
+      value: _expanded,
+      onChanged: _loading ? null : (value) {
+        setState(() { _expanded=value; _data=null; });
+        unawaited(_load());
+      },
+    );
     return Scaffold(appBar:AppBar(title:const Text('Historical analytics'),actions:[
       IconButton(tooltip:'Refresh analytics',onPressed:_loading?null:()=>unawaited(_load()),icon:const Icon(Icons.refresh)),
-    ]),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
-      Text('Compare recorded activity',style:Theme.of(context).textTheme.headlineSmall),
-      const SizedBox(height:8),
-      const Text('Live queues, balances and occupancy remain on the live dashboard. Historical values use retained event records, not reconstructed snapshots.'),
-      const SizedBox(height:16),
-      InputDecorator(decoration:const InputDecoration(labelText:'Reporting period',border:OutlineInputBorder()),
-        child:DropdownButtonHideUnderline(child:DropdownButton<String>(key:const ValueKey('dash-hist-preset'),value:_preset,
-          isExpanded:true,items:[for(final e in historyPresets.entries) DropdownMenuItem(value:e.key,enabled:e.key!='custom'||_clinicToday!=null,child:Text(e.value))],
-          onChanged:_loading?null:(value)=>unawaited(_choose(value))))),
-      if (_preset=='custom' && _custom!=null) ...[
-        const SizedBox(height:8), OutlinedButton(onPressed:_loading?null:()=>unawaited(_choose('custom')),
-          child:Text('${historyDate(_custom!.start)} – ${historyDate(_custom!.end)} · Change dates')),
+    ]),body:SafeArea(child:ListView(padding: historicalDashboardUiStaged
+      ? EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 12 : 24)
+      : const EdgeInsets.all(20),children:[
+      if (historicalDashboardUiStaged)
+        const PlatformHeading(title: 'Compare recorded activity',
+          subtitle: 'Live queues, balances and occupancy remain on the live dashboard. Historical values use retained event records, not reconstructed snapshots.')
+      else ...[
+        Text('Compare recorded activity',style:Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height:8),
+        const Text('Live queues, balances and occupancy remain on the live dashboard. Historical values use retained event records, not reconstructed snapshots.'),
       ],
       const SizedBox(height:16),
-      SwitchListTile(
-        title: const Text('Expanded recorded activity'),
-        subtitle: const Text('Additional authorized metrics from retained events.'),
-        value: _expanded,
-        onChanged: _loading ? null : (value) {
-          setState(() { _expanded=value; _data=null; });
-          unawaited(_load());
-        },
-      ),
+      if (historicalDashboardUiStaged)
+        PlatformPanel(title: 'Reporting controls', children: [
+          LayoutBuilder(builder: (context, box) {
+            final dateControls = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              periodPicker,
+              if (rangeButton != null) ...[const SizedBox(height: 8), rangeButton],
+            ]);
+            return box.maxWidth >= 720
+                ? Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                    Expanded(child: dateControls),
+                    const SizedBox(width: 24),
+                    Expanded(child: expandedToggle),
+                  ])
+                : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    dateControls, const SizedBox(height: 8), expandedToggle,
+                  ]);
+          }),
+        ])
+      else ...[
+        periodPicker,
+        if (rangeButton != null) ...[const SizedBox(height: 8), rangeButton],
+        const SizedBox(height: 16),
+        expandedToggle,
+      ],
       if (_loading) const LinearProgressIndicator(key:ValueKey('dash-hist-loading')),
       if (_failed) const Text('Historical analytics could not be verified. No historical values are shown. Use Refresh to try again.',key:ValueKey('dash-hist-error')),
-      if (data!=null) ...[
+      if (historicalDashboardUiStaged && data != null && !_loading)
+        PremiumHistoryContent(data: data, selectedKey: _metricKey,
+          onSelect: (key) => setState(() => _metricKey = key))
+      else if (!historicalDashboardUiStaged && data!=null) ...[
         Text('Clinic reporting timezone: ${data.timezone}',key:const ValueKey('dash-hist-zone')),
         Text('Current: ${data.current.label}'),Text('Previous: ${data.previous.label}'),
         Text('Compared with the immediately preceding ${data.current.days} calendar day(s).'),
