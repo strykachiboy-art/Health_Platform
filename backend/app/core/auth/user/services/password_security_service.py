@@ -9,6 +9,7 @@ import secrets
 from urllib.parse import quote, urlparse
 
 from flask import current_app
+from sqlalchemy import select
 from redis.exceptions import ConnectionError, TimeoutError
 
 from app import extensions
@@ -16,6 +17,7 @@ from app.core.audit.services.audit_service import (
     create_audit_log,
 )
 from app.core.auth.user.models.user_model import User
+from app.core.auth.user.models.user_auth_identity_model import UserAuthIdentity
 from app.core.auth.user.services.recovery_factor_service import (
     resolve_super_admin_recovery_factor_state,
     verify_super_admin_recovery_factor,
@@ -27,6 +29,7 @@ from app.core.auth.user.services.user_service import (
     get_user_by_email,
 )
 from app.core.enums.audit_enums import AuditAction
+from app.core.enums.role_enums import Role
 from app.core.exceptions import (
     RateLimitError,
     ServiceUnavailableError,
@@ -230,6 +233,46 @@ def _password_reset_identity_digest(
         email.encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
+
+
+def _first_password_binding(user: User) -> str | None:
+    """Bind first-password recovery to the verified Google patient account.
+
+    A Google identity is persisted only after provider verification. Email
+    recovery still requires the ordinary single-use reset link; no OAuth-only
+    staff or orphan account receives a new password credential.
+    """
+    if not user.is_active or user.role is not Role.PATIENT or not user.is_oauth_only:
+        return None
+
+    identity = db.session.scalar(
+        select(UserAuthIdentity).where(
+            UserAuthIdentity.user_id == user.id,
+            UserAuthIdentity.provider == "google",
+        )
+    )
+    if identity is None or not identity.provider_user_id:
+        return None
+
+    # Domain-separated HMAC: never put the identity subject or email in Redis.
+    return _password_reset_identity_digest(json.dumps([
+        "first-password-google-patient-v1",
+        user.id,
+        _normalize_email(user.email),
+        identity.id,
+        identity.provider_user_id,
+    ], separators=(",", ":")))
+
+
+def _password_reset_binding_matches(user: User, payload: dict) -> bool:
+    expected = payload.get("first_password_binding")
+    if not user.is_oauth_only:
+        # A setup token can never later become a password-reset token.
+        return expected is None
+    if not isinstance(expected, str):
+        return False
+    current = _first_password_binding(user)
+    return current is not None and hmac.compare_digest(current, expected)
 
 
 def _token_digest(
@@ -823,6 +866,12 @@ def _issue_password_reset_token(
         ),
     }
 
+    if user.is_oauth_only:
+        binding = _first_password_binding(user)
+        if binding is None:
+            raise ValidationError(PASSWORD_RESET_GENERIC_ERROR)
+        token_payload["first_password_binding"] = binding
+
     if recovery_state.required:
         token_payload[
             "recovery_factor_provider"
@@ -968,15 +1017,15 @@ def _send_password_reset_email(
 
     payload = _SecurityEmail(
         title=(
-            "Reset your Clinic System Pro password"
+            "Set or reset your Clinic System Pro password"
         ),
         message=(
-            "A password reset was requested for your account.\n\n"
+            "A password setup or reset was requested for your account.\n\n"
             f"Use this single-use link within {ttl_minutes} minutes:\n"
             f"{reset_link}"
             f"{verification_message}\n\n"
             "If you did not request this change, you can ignore this "
-            "message. Your current password remains unchanged."
+            "message. Your sign-in credentials remain unchanged."
         ),
     )
 
@@ -1044,7 +1093,7 @@ def _process_password_reset_request(
     if (
         user is None
         or not user.is_active
-        or user.is_oauth_only
+        or (user.is_oauth_only and _first_password_binding(user) is None)
     ):
         return False
 
@@ -1218,6 +1267,14 @@ def _load_reset_payload(
     ):
         return None
 
+    first_password_binding = payload.get("first_password_binding")
+    if "first_password_binding" in payload and (
+        not isinstance(first_password_binding, str)
+        or len(first_password_binding) != 64
+        or any(ch not in "0123456789abcdef" for ch in first_password_binding)
+    ):
+        return None
+
     recovery_factor_provider = None
     recovery_factor_binding = None
 
@@ -1286,6 +1343,8 @@ def _load_reset_payload(
         "recovery_factor_binding": (
             recovery_factor_binding
         ),
+        **({"first_password_binding": first_password_binding}
+           if first_password_binding is not None else {}),
     }
 
 
@@ -1641,9 +1700,9 @@ def confirm_password_reset(
         if (
             user is None
             or not user.is_active
-            or user.is_oauth_only
             or user.token_version
             != payload["token_version"]
+            or not _password_reset_binding_matches(user, payload)
         ):
             _discard_reset_token(
                 digest=digest,
