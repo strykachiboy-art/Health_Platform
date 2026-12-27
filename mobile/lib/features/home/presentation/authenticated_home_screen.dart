@@ -27,6 +27,9 @@ import 'package:clinic_system_pro/core/session/system_roles.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/dashboard/data/dashboard_remote_data_source.dart';
 import 'package:clinic_system_pro/features/dashboard/presentation/dashboard_overview_panel.dart';
+import 'package:clinic_system_pro/features/dashboard/data/models/dashboard_history.dart';
+import 'package:clinic_system_pro/features/dashboard/presentation/dashboard_history_screen.dart';
+import 'package:clinic_system_pro/features/home/presentation/staff_home_layout.dart';
 import 'package:clinic_system_pro/features/home/presentation/windows_workstation_shortcuts.dart';
 import 'package:clinic_system_pro/features/home/presentation/global_navigation_shell.dart';
 import 'package:clinic_system_pro/features/home/presentation/wd04_clinical_workflow_hub.dart';
@@ -598,6 +601,7 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
   bool _tenantBound = false;
   bool _loading = true;
   int _generation = 0;
+  bool _showStaffDashboard = false;
 
   @override
   void initState() {
@@ -644,6 +648,7 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
       return;
     }
     setState(() {
+      _showStaffDashboard = false;
       _role = null;
       _clinicId = null;
       _tenantBound = false;
@@ -657,6 +662,7 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
     final revision = guard?.revision;
     if (!mounted) return;
     setState(() {
+      _showStaffDashboard = false;
       _role = null;
       _clinicId = null;
       _tenantBound = false;
@@ -836,6 +842,8 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
                   padding: EdgeInsets.all(24),
                   child: Text('Authenticated session unavailable. Return to sign in.',
                     key: ValueKey('p22-home-session-unavailable'))))
+              : staffHomeStaged && staffHomeRoles.contains(role.trim().toLowerCase())
+              ? _staffHome(role, destinations, actions)
               : _overview(role, destinations, wide: wideScreen),
         ),
       );
@@ -949,6 +957,125 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _staffHome(
+    String role,
+    List<HomeDestination> destinations,
+    List<IconButton> actions,
+  ) {
+    final normalized = role.trim().toLowerCase();
+    final generation = _generation;
+    final clinicId = _clinicId;
+    final source = widget.dashboardDataSource;
+    final guard = widget.sessionNavigationGuard;
+    bool current() => mounted && !_loading && generation == _generation &&
+        _role?.trim().toLowerCase() == normalized && _clinicId == clinicId &&
+        guard?.canAccessProtectedRoutes != false;
+    VoidCallback fenced(VoidCallback callback) => () {
+      if (current()) callback();
+    };
+    final platformLinks = destinations.where((d) => d.id == 'platform_dashboard');
+    final platform = platformLinks.isEmpty ? null : platformLinks.first;
+    final canDashboard = normalized == 'super_admin' ? clinicId == null : (clinicId ?? 0) > 0;
+    final VoidCallback? openDashboard = platform != null
+        ? fenced(() => _openDestination(platform))
+        : source != null && canDashboard
+        ? fenced(() => setState(() => _showStaffDashboard = true))
+        : null;
+    final VoidCallback? openHistory = source != null && guard != null &&
+        guard.canAccessProtectedRoutes &&
+        identical(source.sessionNavigationGuard, guard) &&
+        historyAvailableFor(normalized, clinicId)
+        ? fenced(() => unawaited(Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(builder: (_) => DashboardHistoryScreen(
+              source: source, role: normalized, clinicId: clinicId,
+              guard: guard, refreshHints: widget.dashboardRefreshHints,
+            )),
+          )))
+        : null;
+    if (_showStaffDashboard && source != null && canDashboard) {
+      return PopScope<void>(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && current()) setState(() => _showStaffDashboard = false);
+        },
+        child: ListView(
+          key: const ValueKey('ui26a-dashboard-view'),
+          padding: const EdgeInsets.all(16),
+          children: [
+            Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+              key: const ValueKey('ui26a-back-home'),
+              onPressed: fenced(() => setState(() => _showStaffDashboard = false)),
+              icon: const Icon(Icons.arrow_back),
+              label: const Text('Back to home'),
+            )),
+            DashboardOverviewPanel(
+              key: ValueKey('p22-dashboard-$normalized-${clinicId ?? 'none'}'),
+              dataSource: source,
+              expectedRole: role,
+              expectedClinicId: clinicId,
+              sessionNavigationGuard: guard,
+              refreshHints: widget.dashboardRefreshHints,
+            ),
+          ],
+        ),
+      );
+    }
+    // Use the identical route suggestions provided by the authenticated home.
+    // Admin shortcuts come only from the existing WD05 scoped catalogue.
+    final links = <StaffHomeLink>[];
+    final paths = <String>{};
+    for (final destination in destinations) {
+      if (destination.id == 'platform_dashboard') continue;
+      if (!paths.add(destination.path)) continue;
+      links.add(StaffHomeLink(
+        id: destination.id, label: destination.label, icon: Icon(destination.icon),
+        description: switch (destination.id) {
+          'doctor_clinical_workspace' => 'Open your assigned visit worklist',
+          'appointments' => 'Review appointments in the current clinic',
+          'wards' => 'Open ward and bed operations',
+          'pharmacy_inventory' => 'Review authorized medication stock',
+          'lab_release' => 'Review laboratory release records',
+          'billing' => 'Open invoices and billing workflows',
+          'patients' => 'Select a verified patient record',
+          'administration' => 'Open your authorized administration workspace',
+          _ => null,
+        },
+        open: fenced(() => _openDestination(destination)),
+      ));
+    }
+    if (normalized == 'super_admin' ||
+        destinations.any((destination) => destination.id == 'administration')) {
+      for (final link in wd05AdministrationLinks(role: role, clinicContextId: clinicId)) {
+        // Its dashboard and account links are owned by the dashboard entry
+        // and the existing authenticated header, respectively.
+        if (link.id == 'dashboard' || link.id == 'account' || !paths.add(link.path)) continue;
+        links.add(StaffHomeLink(
+          id: 'admin-${link.id}', label: link.title, icon: Icon(link.icon),
+          description: link.description,
+          open: fenced(() => _openDestination(HomeDestination(
+            link.id, link.title, link.path, link.icon,
+          ))),
+        ));
+      }
+    }
+    // Existing guarded workflow callbacks, never a new route or transport.
+    for (final action in actions) {
+      final key = action.key;
+      if (key is ValueKey<String> && key.value.startsWith('role-gap-') &&
+          action.onPressed != null && action.tooltip != null) {
+        links.add(StaffHomeLink(
+          id: key.value, label: action.tooltip!, icon: action.icon,
+          open: fenced(action.onPressed!),
+        ));
+      }
+    }
+    return StaffHomeLayout(
+      key: ValueKey('ui26a-$normalized-$generation'),
+      role: normalized, clinicId: clinicId, links: links,
+      onDashboard: openDashboard, onHistory: openHistory,
     );
   }
 
