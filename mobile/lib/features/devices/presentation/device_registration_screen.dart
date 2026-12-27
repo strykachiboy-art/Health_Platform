@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
 
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
@@ -99,8 +100,11 @@ class _DeviceRegistrationScreenState extends State<DeviceRegistrationScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Register this device')),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
+        child: SharedApplicationPage(
+          title: 'Push registration',
+          icon: Icons.phonelink_setup_outlined,
+          maxWidth: 680,
+          legacyPadding: 20,
           children: [
             const Text(
               'Registration uses a private token supplied by an authorized push provider. '

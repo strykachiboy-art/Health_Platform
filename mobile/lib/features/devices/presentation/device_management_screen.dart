@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -214,8 +215,10 @@ class _DeviceManagementScreenState extends State<DeviceManagementScreen> {
       key: const ValueKey('p24e-device-management-screen'),
       appBar: AppBar(title: const Text('My devices')),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: SharedApplicationPage(
+          title: 'Registered devices',
+          icon: Icons.devices_outlined,
+          maxWidth: 1160,
           children: [
             const Text(
               'Only devices registered to your account appear here. '
@@ -257,6 +260,41 @@ class _DeviceManagementScreenState extends State<DeviceManagementScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (sharedApplicationStaged)
+                          LayoutBuilder(builder: (context, box) {
+                            final name = device.name?.isNotEmpty == true
+                                ? device.name! : 'Device #${device.id}';
+                            final colors = Theme.of(context).colorScheme;
+                            return Wrap(
+                              spacing: 16,
+                              runSpacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                SizedBox(
+                                  width: box.maxWidth >= 650 ? box.maxWidth * .40 : box.maxWidth,
+                                  child: Row(children: [
+                                    Icon(Icons.devices_outlined, color: colors.primary),
+                                    const SizedBox(width: 10),
+                                    Expanded(child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(name, style: Theme.of(context).textTheme.titleSmall),
+                                        Text('${device.platform.toUpperCase()} · Device #${device.id}'),
+                                        if (page.confirmedCurrentDeviceId == device.id)
+                                          const Text('Confirmed on this device in this session'),
+                                      ],
+                                    )),
+                                  ]),
+                                ),
+                                Chip(
+                                  avatar: Icon(device.active ? Icons.check_circle_outline : Icons.pause_circle_outline, size: 16),
+                                  label: Text(device.active ? 'Active' : 'Inactive'),
+                                ),
+                                Text(_lastSeen(device)),
+                              ],
+                            );
+                          })
+                        else ...[
                         Text(
                           device.name?.isNotEmpty == true
                               ? device.name!
@@ -271,6 +309,8 @@ class _DeviceManagementScreenState extends State<DeviceManagementScreen> {
                           const Text(
                             'Confirmed on this device in this session',
                           ),
+                        ],
+                        if (sharedApplicationStaged) const SizedBox(height: 8),
                         Wrap(
                           spacing: 8,
                           children: [

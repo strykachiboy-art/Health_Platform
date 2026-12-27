@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -241,8 +242,11 @@ class _SessionSecurityScreenState extends State<SessionSecurityScreen> {
       key: const ValueKey('p24f-security-screen'),
       appBar: AppBar(title: const Text('Security and sessions')),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
+        child: SharedApplicationPage(
+          title: 'Session controls',
+          icon: Icons.shield_outlined,
+          maxWidth: 820,
+          legacyPadding: 20,
           children: [
             const Text(
               'Account security',

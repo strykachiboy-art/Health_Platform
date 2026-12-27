@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:clinic_system_pro/features/notifications/data/notification_models.dart';
@@ -56,6 +57,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> with 
   bool _unreadOnly = false;
   String _category = 'all';
   bool _operationalRole = false;
+  int? _selection;
   static const _categories = ['all', 'general', 'appointment', 'consultation',
     'lab', 'pharmacy', 'prescription', 'inventory', 'billing', 'ward',
     'ambulance', 'hie', 'system'];
@@ -134,6 +136,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> with 
     if (!mounted) return;
     setState(() {
       _page = null;
+      _selection = null;
       _category = 'all';
       _operationalRole = false;
       _loading = false;
@@ -149,6 +152,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> with 
     if (!mounted) return;
     setState(() {
       _page = null;
+      _selection = null;
       _error = null;
       _loading = true;
       _pageNumber = requestedPage;
@@ -171,6 +175,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> with 
       if (!mounted || generation != _generation) return;
       setState(() {
         _page = null;
+      _selection = null;
         _error = notificationErrorMessage(error);
         _loading = false;
       });
@@ -185,6 +190,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> with 
     setState(() {
       _writing = true;
       _page = null;
+      _selection = null;
       _error = null;
     });
     try {
@@ -281,7 +287,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> with 
                       value: value, child: Text(value == 'all' ? 'All' : value),
                     )).toList(),
                     onChanged: _loading || _writing ? null : (value) {
-                      if (value != null) setState(() => _category = value);
+                      if (value != null) setState(() { _category = value; _selection = null; });
                     },
                   ),
                 ]),
@@ -382,7 +388,13 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> with 
     if (items.isEmpty) {
       return const Center(child: Text('No notifications on this page.'));
     }
-    return ListView.builder(
+    return LayoutBuilder(builder: (context, constraints) {
+      final wide = sharedApplicationStaged && constraints.maxWidth >= 960;
+      final matching = items.where((item) => item.id == _selection);
+      final selected = matching.isEmpty ? null : matching.first;
+      final list = ListView.separated(
+      separatorBuilder: (_, _) => sharedApplicationStaged
+          ? const Divider(height: 1) : const SizedBox.shrink(),
       key: const ValueKey('p24a-notification-list'),
       itemCount: items.length,
       itemBuilder: (context, index) {
@@ -392,15 +404,67 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> with 
           leading: Icon(
             item.isRead ? Icons.mark_email_read_outlined : Icons.markunread,
           ),
+          selected: wide && selected?.id == item.id,
+          selectedTileColor: Theme.of(context).colorScheme.primaryContainer,
           title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text(
             '${item.type.replaceAll('_', ' ')} · ${item.priority.toUpperCase()} · ${item.isRead ? 'Read' : 'Unread'}',
           ),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => unawaited(_openDetail(item.id)),
+          onTap: wide
+              ? () => setState(() => _selection = item.id)
+              : () => unawaited(_openDetail(item.id)),
         );
       },
     );
+      if (!wide) return list;
+      final colors = Theme.of(context).colorScheme;
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              flex: 6,
+              child: Material(
+                color: colors.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  side: BorderSide(color: colors.outlineVariant),
+                ),
+                child: list,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              flex: 4,
+              child: SingleChildScrollView(
+                child: SharedApplicationPanel(
+                  title: 'Selected notification',
+                  icon: Icons.notifications_outlined,
+                  children: [
+                    if (selected == null)
+                      const Text('Select a notification to review its status.')
+                    else ...[
+                      Text(selected.title, style: Theme.of(context).textTheme.titleMedium),
+                      Text('Priority: ${selected.priority}'),
+                      Text(selected.isRead ? 'Read' : 'Unread'),
+                      Text('Created: ${selected.createdAt ?? 'Unknown'}'),
+                      FilledButton(
+                        key: const ValueKey('ui25-open-notification-detail'),
+                        onPressed: () => unawaited(_openDetail(selected.id)),
+                        child: const Text('Open verified detail'),
+                      ),
+                      const Text('The notification is checked again before its detail or linked record opens.'),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    });
   }
 }
 
@@ -662,8 +726,11 @@ class _NotificationDetailScreenState extends State<NotificationDetailScreen> {
               )
             : detail == null
             ? const Center(child: Text('Notification detail unavailable.'))
-            : ListView(
-                padding: const EdgeInsets.all(20),
+            : SharedApplicationPage(
+                title: 'Verified notification',
+                icon: Icons.notifications_outlined,
+                maxWidth: 760,
+                legacyPadding: 20,
                 children: [
                   Text(
                     detail.title,

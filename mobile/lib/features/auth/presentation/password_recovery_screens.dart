@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -43,7 +44,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       await widget.authRemoteDataSource.requestPasswordReset(email: email);
       if (!mounted) return;
       setState(
-        () => _message = 'If an eligible account exists, reset instructions will be emailed.',
+        () => _message = 'If an eligible account exists, instructions to set or reset a password will be emailed.',
       );
     } catch (_) {
       if (!mounted) return;
@@ -60,8 +61,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Forgot password')),
-    body: Center(
+    appBar: AppBar(title: const Text('Set or reset password')),
+    body: _RecoveryLayout(title: 'Set or reset password', icon: Icons.mark_email_read_outlined, child: Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: ConstrainedBox(
@@ -73,8 +74,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               const Icon(Icons.mark_email_read_outlined, size: 48),
               const SizedBox(height: 16),
               const Text(
-                'Enter the email used by your password account. '
-                'Google-only accounts should use Google sign-in.',
+                'Enter your account email. Eligible patients who registered with Google can set their first CSP password here.',
               ),
               const SizedBox(height: 16),
               TextField(
@@ -92,7 +92,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               FilledButton(
                 key: const ValueKey('auth-r01-forgot-submit'),
                 onPressed: _busy || _submitted ? null : _send,
-                child: Text(_busy ? 'Sending...' : 'Send reset instructions'),
+                child: Text(_busy ? 'Sending...' : 'Send secure instructions'),
               ),
               if (_message != null) ...[
                 const SizedBox(height: 16),
@@ -112,7 +112,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           ),
         ),
       ),
-    ),
+    )),
   );
 }
 
@@ -209,7 +209,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Reset password')),
-    body: Center(
+    body: _RecoveryLayout(title: 'Reset password', icon: Icons.password_outlined, child: Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: ConstrainedBox(
@@ -308,6 +308,33 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
           ),
         ),
       ),
-    ),
+    )),
   );
+}
+
+class _RecoveryLayout extends StatelessWidget {
+  const _RecoveryLayout({required this.title, required this.icon, required this.child});
+  final String title;
+  final IconData icon;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!sharedApplicationStaged) return child;
+    return LayoutBuilder(builder: (context, box) {
+      if (box.maxWidth < 960) return child;
+      return Row(
+        children: [
+          Expanded(child: Center(child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: SharedApplicationPanel(title: title, icon: icon, children: const [
+              Text('Secure account recovery'),
+              Text('Use the instructions sent to your account email. A recovery link does not itself sign you in.'),
+            ]),
+          ))),
+          SizedBox(width: box.maxWidth * .55, child: child),
+        ],
+      );
+    });
+  }
 }

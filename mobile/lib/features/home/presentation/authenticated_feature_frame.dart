@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -52,7 +53,12 @@ class _AuthenticatedFeatureFrameState extends State<AuthenticatedFeatureFrame> {
   @override
   void didUpdateWidget(covariant AuthenticatedFeatureFrame oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.location != widget.location) _workspaceEpoch++;
+    if (oldWidget.location != widget.location &&
+        (!sharedApplicationStaged ||
+            (!_notificationLocation(oldWidget.location) &&
+                !_notificationLocation(widget.location)))) {
+      _workspaceEpoch++;
+    }
     if (!identical(
       oldWidget.sessionNavigationGuard,
       widget.sessionNavigationGuard,
@@ -143,10 +149,19 @@ class _AuthenticatedFeatureFrameState extends State<AuthenticatedFeatureFrame> {
     }
   }
 
+  bool _notificationLocation(String path) =>
+      path == '/notifications' || path.startsWith('/notifications/');
+
   void _go(String path) {
     if (_loading ||
         _role == null ||
         widget.sessionNavigationGuard?.canAccessProtectedRoutes == false) {
+      return;
+    }
+    if (sharedApplicationStaged && path == '/notifications') {
+      if (widget.location != path && !widget.location.startsWith('$path/')) {
+        unawaited(context.push<void>(path));
+      }
       return;
     }
     context.go(path);
@@ -247,7 +262,7 @@ class _AuthenticatedFeatureFrameState extends State<AuthenticatedFeatureFrame> {
             key: const ValueKey('csp-global-notifications'),
             tooltip: 'Notifications',
             onPressed: available ? () => _go(notification.path) : null,
-            icon: const Icon(Icons.notifications_outlined),
+            icon: const SharedNotificationIcon(),
           ),
           statusStrip: available ? widget.statusStripBuilder?.call() : null,
           child: _loading

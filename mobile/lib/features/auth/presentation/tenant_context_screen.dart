@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_remote_data_source.dart';
@@ -162,8 +163,11 @@ class _TenantContextScreenState extends State<TenantContextScreen> {
     final verified = _context;
     return Scaffold(
       appBar: AppBar(title: const Text('Hospital and clinic access')),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
+      body: SharedApplicationPage(
+          title: 'Authorized clinic access',
+          icon: Icons.business_outlined,
+          maxWidth: 820,
+          legacyPadding: 20,
         children: [
           const Text(
             'Your hospital and clinic access is granted and checked by the server. '

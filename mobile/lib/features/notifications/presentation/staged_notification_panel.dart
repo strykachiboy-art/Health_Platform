@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/foundation.dart' as foundation;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -53,7 +54,7 @@ class StagedNotificationPanel extends StatefulWidget {
     this.clock,
   });
   final NotificationRemoteDataSource source;
-  final ClinicChatReadRemoteDataSource chat;
+  final ClinicChatReadRemoteDataSource? chat;
   final VoidCallback openInbox;
   final void Function(int id, bool video) openCall;
   final Widget child;
@@ -192,7 +193,6 @@ class _StagedNotificationPanelState extends State<StagedNotificationPanel>
         setState(() { _count = null; _latestUnread = null; _call = null; _notice = null; });
       }
       _identity = identity;
-      final origin = widget.chat.apiClient.config.baseUri;
       if (!ChatFScopedClient.protectedEndpoint(widget.source.apiClient.config.baseUri)) {
         throw const FormatException('Secure notification transport required');
       }
@@ -210,12 +210,14 @@ class _StagedNotificationPanelState extends State<StagedNotificationPanel>
         _latestUnread = latest;
       });
       if (changed) widget.onInboxChanged?.call();
-      if (const ['patient', 'super_admin'].contains(actor.role.toLowerCase())) return;
+      final chat = widget.chat;
+      if (chat == null || const ['patient', 'super_admin'].contains(actor.role.toLowerCase())) return;
+      final origin = chat.apiClient.config.baseUri;
       try {
       if (!ChatFScopedClient.protectedEndpoint(origin)) {
         throw const FormatException('Secure chat transport required');
       }
-      final api = _api ??= widget.createClient(widget.chat);
+      final api = _api ??= widget.createClient(chat);
       final checked = await api.check();
       if (!_current(epoch) || checked.accessToken != actor.accessToken) throw const NotificationSessionUnavailable();
       if (_socket == null) {
@@ -311,9 +313,9 @@ class _StagedNotificationPanelState extends State<StagedNotificationPanel>
   @override
   Widget build(BuildContext context) {
     final call = _call;
-    return Column(children: [
-      if (_active) Material(child: SafeArea(bottom: false, child: Column(children: [
-        Row(children: [
+    final content = Column(children: [
+      if (_active && (!sharedApplicationStaged || (_identity != null && (_notice != null || call != null)))) Material(child: SafeArea(bottom: false, child: Column(children: [
+        if (!sharedApplicationStaged) Row(children: [
           StagedNotificationAction(key: const ValueKey('final-notification-bell'), label: 'Notification inbox',
             onPressed: widget.openInbox, icon: Icons.notifications_outlined),
           Expanded(child: Text(_count == null ? 'Unread unavailable' : '$_count unread')),
@@ -329,5 +331,10 @@ class _StagedNotificationPanelState extends State<StagedNotificationPanel>
       ]))),
       Expanded(child: widget.child),
     ]);
+    if (!sharedApplicationStaged) return content;
+    return SharedUnreadScope(
+      count: _active && !_busy ? _count : null,
+      child: content,
+    );
   }
 }

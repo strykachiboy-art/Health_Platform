@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
 
 import 'package:clinic_system_pro/features/appointments/data/appointment_create_queue_state_read_model.dart';
@@ -227,8 +228,10 @@ class _PendingWorkCenterScreenState extends State<PendingWorkCenterScreen> {
       key: const ValueKey('p25-pending-work-center'),
       appBar: AppBar(title: const Text('Pending Work')),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: SharedApplicationPage(
+          title: 'Local work status',
+          icon: Icons.pending_actions_outlined,
+          maxWidth: 1160,
           children: [
             const Text(
               'Local appointment-create operations only. A queued or acknowledged request is not independent confirmation of a clinical appointment.',

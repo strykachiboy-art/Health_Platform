@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 import 'package:flutter/foundation.dart' as platform show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:go_router/go_router.dart';
@@ -560,14 +562,7 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Sign in')),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Card(
+    final form = Card(
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Column(
@@ -576,7 +571,7 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
                   children: [
                     Icon(
                       Icons.local_hospital_outlined,
-                      size: 48,
+                      size: sharedApplicationStaged ? 30 : 48,
                       color: colors.primary,
                     ),
                     const SizedBox(height: 16),
@@ -585,7 +580,7 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
-                    const SizedBox(height: 24),
+                    SizedBox(height: sharedApplicationStaged ? 14 : 24),
                     _buildSessionContent(context),
                     if (_errorMessage != null) ...[
                       const SizedBox(height: 16),
@@ -607,10 +602,25 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
                   ],
                 ),
               ),
-            ),
-          ),
-        ),
+            );
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Sign in'),
+        actions: [
+          if (sharedApplicationStaged) const WorkspaceAppearanceButton(),
+        ],
       ),
+      body: sharedApplicationStaged
+          ? SharedSignInLayout(form: form)
+          : Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: form,
+                ),
+              ),
+            ),
     );
   }
 
@@ -698,7 +708,7 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen> {
             onPressed: _busy
                 ? null
                 : () => context.push<void>('/forgot-password'),
-            child: const Text('Forgot password?'),
+            child: const Text('Set or reset password'),
           ),
           if (widget.enableNativeGoogleSignIn ||
               widget.enableDesktopGoogleSignIn) ...[

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -215,8 +216,11 @@ class _SuperAdminMfaEnrollmentScreenState
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Super Admin authenticator')),
     body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(24),
+      child: SharedApplicationPage(
+          title: 'Authenticator verification',
+          icon: Icons.lock_outline,
+          maxWidth: 680,
+          legacyPadding: 24,
         children: [
           if (_loading) const LinearProgressIndicator(),
           if (_message != null)

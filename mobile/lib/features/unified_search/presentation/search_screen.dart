@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
@@ -237,8 +238,10 @@ class _UnifiedSearchScreenState extends State<UnifiedSearchScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Unified search')),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: SharedApplicationPage(
+          title: 'Authorized record search',
+          icon: Icons.search,
+          maxWidth: 1160,
           children: [
             const Text(
               'Search authorized patient records and clinical worklists. Use a name, patient number, phone, email or #record ID.',

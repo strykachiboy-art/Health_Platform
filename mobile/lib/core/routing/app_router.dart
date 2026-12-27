@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/platform_workspace_layout.dart';
 import 'package:clinic_system_pro/features/dashboard/presentation/dashboard_overview_panel.dart';
 import 'package:clinic_system_pro/features/administration/presentation/clinic_governance_screen.dart';
@@ -1450,7 +1451,7 @@ GoRouter createAppRouter({
                 );
               }
               return NotificationInboxScreen(
-                enableCategoryFilter: chatFStaged,
+                enableCategoryFilter: chatFStaged || sharedApplicationStaged,
                 refreshHints: notificationInboxHints,
                 source: source,
                 actions: actions,

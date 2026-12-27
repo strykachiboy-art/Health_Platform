@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'device_connectivity_cubit.dart';
@@ -71,7 +72,8 @@ class _DeviceConnectivityBannerState extends State<DeviceConnectivityBanner>
   @override
   Widget build(BuildContext context) {
     return BlocConsumer<DeviceConnectivityCubit, DeviceConnectivityViewState>(
-      listenWhen: (previous, next) => previous == DeviceConnectivityViewState.disconnected && next == DeviceConnectivityViewState.connected,
+      listenWhen: (previous, next) => next == DeviceConnectivityViewState.connected &&
+          (sharedApplicationStaged ? previous != next : previous == DeviceConnectivityViewState.disconnected),
       listener: (context, state) => widget.onReconnected?.call(),
       builder: (context, deviceStatus) {
         final deviceOffline =
@@ -79,7 +81,7 @@ class _DeviceConnectivityBannerState extends State<DeviceConnectivityBanner>
         final requestUnconfirmed =
             _communicationStatus == ApiCommunicationStatus.responseNotReceived;
 
-        if (!deviceOffline && !requestUnconfirmed) {
+        if (!sharedApplicationStaged && !deviceOffline && !requestUnconfirmed) {
           return widget.child;
         }
 
@@ -110,12 +112,17 @@ class _DeviceConnectivityBannerState extends State<DeviceConnectivityBanner>
           );
         }
 
-        return Column(
+        final content = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ...notices,
             Expanded(child: widget.child),
           ],
+        );
+        if (!sharedApplicationStaged) return content;
+        return SharedConnectivityScope(
+          online: deviceStatus == DeviceConnectivityViewState.connected,
+          child: content,
         );
       },
     );

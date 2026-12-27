@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 
 import 'package:flutter/material.dart';
@@ -595,7 +596,7 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
 
   void _refreshNotifications() {
     if (!mounted) return;
-    if (chatFStaged) _notificationHints.value++;
+    if (chatFStaged || sharedApplicationStaged) _notificationHints.value++;
     _refreshOpenInbox();
   }
 
@@ -641,6 +642,17 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
       final api = widget.healthDataSource.apiClient;
       _notifications = NotificationRemoteDataSource(apiClient: api, loadSession: loader, sessionNavigationGuard: guard);
       _chat = ClinicChatReadRemoteDataSource(apiClient: api, loadSession: loader, sessionNavigationGuard: guard);
+    }
+    if (sharedApplicationStaged && _notifications == null &&
+        guard != null && widget.patientAdmissionDataSource != null) {
+      final admissions = widget.patientAdmissionDataSource!;
+      if (identical(admissions.sessionNavigationGuard, guard)) {
+        _notifications = NotificationRemoteDataSource(
+          apiClient: admissions.apiClient,
+          loadSession: admissions.loadSession,
+          sessionNavigationGuard: guard,
+        );
+      }
     }
     widget.pushReceiver?.start(
       router: _router,
@@ -704,16 +716,16 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
         builder: (context, child) => DeviceConnectivityBanner(
           apiClient: widget.healthDataSource.apiClient,
           onReconnected: _refreshNotifications,
-          child: _notifications == null || _chat == null
+          child: _notifications == null || (!sharedApplicationStaged && _chat == null)
               ? child ?? const SizedBox.shrink()
               : StagedNotificationPanel(
-                  source: _notifications!, chat: _chat!,
+                  source: _notifications!, chat: _chat,
                   openInbox: () => _router.go('/notifications'),
                   refreshHints: _notificationHints,
                   onInboxChanged: _refreshOpenInbox,
                   openCall: (id, video) {
                     final navigator = _router.routerDelegate.navigatorKey.currentState;
-                    if (navigator != null && widget.sessionNavigationGuard?.canAccessProtectedRoutes == true) {
+                    if (_chat != null && navigator != null && widget.sessionNavigationGuard?.canAccessProtectedRoutes == true) {
                       unawaited(navigator.push<void>(MaterialPageRoute<void>(builder: (_) => ChatFLiveRoom(read: _chat!, kind: 'staff', sessionId: id, video: video))));
                     }
                   },

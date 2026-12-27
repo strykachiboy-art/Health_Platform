@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
 import '../data/win09_account_remote.dart';
 import 'win09_account_panel.dart';
@@ -245,24 +246,20 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
     final superAdmin = session?.role.trim().toUpperCase() == 'SUPER_ADMIN';
     final win09 = win09AccountEnabled && session != null && !superAdmin
         ? widget.profileDataSource.win09Account(session) : null;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Profile and clinic')),
-      body: _loading
-          ? const Center(
-              child: CircularProgressIndicator(
+    if (_loading || session == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Profile and clinic')),
+        body: _loading
+            ? const Center(child: CircularProgressIndicator(
                 key: ValueKey('p22-s05-account-loading'),
-              ),
-            )
-          : session == null
-          ? Center(
-              child: Text(
+              ))
+            : Center(child: Text(
                 _error ?? 'Authenticated account unavailable.',
                 key: const ValueKey('p22-s05-account-unavailable'),
-              ),
-            )
-          : ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
+              )),
+      );
+    }
+    final identity = <Widget>[
                 Text(
                   'Role: ${session.role}',
                   key: const ValueKey('p22-s05-account-role'),
@@ -292,6 +289,9 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
                 if (win09 != null && !_changing)
                   Win09AccountPanel(remote: win09, actor: session,
                       signOut: widget.signOutCoordinator),
+
+    ];
+    final actions = <Widget>[
                 const SizedBox(height: 16),
                 OutlinedButton.icon(
                   key: const ValueKey('p24f-account-security'),
@@ -339,7 +339,11 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
                     icon: const Icon(Icons.edit_outlined),
                     label: const Text('Manage own profile'),
                   ),
-                if (!superAdmin) ...[
+
+    ];
+    final profile = <Widget>[
+      if (!superAdmin) ...[
+
                   Text(
                     'Email: ${_profile?.email ?? 'Unavailable'}',
                     key: const ValueKey('p22-s05-profile-email'),
@@ -358,7 +362,12 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
                       _profile!.clinicHoursStatus!.summary,
                       key: const ValueKey('clinic-hours-02-profile-status'),
                     ),
-                ] else ...[
+
+      ],
+    ];
+    final clinic = <Widget>[
+      if (superAdmin) ...[
+
                   const Text(
                     'The profile/me endpoint does not authorize super administrators. '
                     'Only verified clinic-context information is shown.',
@@ -398,11 +407,48 @@ class _AccountClinicScreenState extends State<AccountClinicScreen> {
                     'before new credentials are accepted.',
                     key: ValueKey('p22-s05-switch-warning'),
                   ),
-                ],
+
+      ],
+    ];
+    final notices = <Widget>[
                 if (_error != null)
                   Text(_error!, key: const ValueKey('p22-s05-account-error')),
-              ],
-            ),
+    ];
+    return Scaffold(
+      appBar: AppBar(title: const Text('Profile and clinic')),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: sharedApplicationStaged
+            ? [
+                SharedApplicationSplit(
+                  primary: SharedApplicationPanel(
+                    title: 'Verified account identity',
+                    icon: Icons.person_outline,
+                    children: [...identity, ...profile],
+                  ),
+                  secondary: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SharedApplicationPanel(
+                        title: 'Account access and security',
+                        icon: Icons.shield_outlined,
+                        children: actions,
+                      ),
+                      if (superAdmin) ...[
+                        const SizedBox(height: 14),
+                        SharedApplicationPanel(
+                          title: 'Clinic context',
+                          icon: Icons.business_outlined,
+                          children: clinic,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                ...notices,
+              ]
+            : [...identity, ...actions, ...profile, ...clinic, ...notices],
+      ),
     );
   }
 }

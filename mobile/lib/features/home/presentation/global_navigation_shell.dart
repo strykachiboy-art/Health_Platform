@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
@@ -235,7 +236,7 @@ class _GlobalNavigationShellState extends State<GlobalNavigationShell> {
             actions: [
               if (width >= 760 && widget.searchAction != null)
                 widget.searchAction!,
-              if (width >= 560 && widget.notificationAction != null)
+              if (width >= (sharedApplicationStaged ? 390 : 560) && widget.notificationAction != null)
                 widget.notificationAction!,
               if (width >= 1050 && widget.available)
                 Center(

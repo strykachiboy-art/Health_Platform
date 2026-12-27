@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 
@@ -101,7 +102,7 @@ class PatientCareShell extends StatelessWidget {
                 key: const ValueKey('csp-global-notifications'),
                 tooltip: 'Notifications',
                 onPressed: busy ? null : onNotifications,
-                icon: const Icon(Icons.notifications_outlined),
+                icon: const SharedNotificationIcon(),
               ),
             if (onAccount != null || onAppHome != null || onSession != null)
               PopupMenuButton<String>(

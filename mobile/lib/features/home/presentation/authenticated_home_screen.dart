@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/platform_workspace_layout.dart';
 import 'dart:async';
 import 'package:clinic_system_pro/features/radiology/data/rad01_f1_source.dart';
@@ -823,7 +824,7 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
           notificationAction: notification == null ? null : IconButton(
             key: const ValueKey('csp-global-notifications'),
             tooltip: 'Notifications',
-            icon: const Icon(Icons.notifications_outlined),
+            icon: const SharedNotificationIcon(),
             onPressed: available ? () => _openDestination(notification) : null,
           ),
           statusStrip: widget.statusStripBuilder?.call(),

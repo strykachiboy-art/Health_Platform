@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/sync/run2_module_catalog.dart';
@@ -198,8 +199,10 @@ class _Run2ModuleScreenState extends State<Run2ModuleScreen>
     return Scaffold(
       appBar: AppBar(title: const Text('Module offline work')),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: SharedApplicationPage(
+          title: 'Snapshots and working drafts',
+          icon: Icons.folder_open_outlined,
+          maxWidth: 1160,
           children: [
             const Text(
               'Historical snapshots and unsigned working drafts only. Never use a stale record to administer medication, issue blood, treat a patient, settle payment or dispatch a vehicle. All clinical submissions require fresh online review in the original module.',

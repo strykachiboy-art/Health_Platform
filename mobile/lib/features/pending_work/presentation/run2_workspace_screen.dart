@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/sync/run2_policy.dart';
@@ -202,8 +203,10 @@ class _Run2WorkspaceScreenState extends State<Run2WorkspaceScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Offline work center')),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: SharedApplicationPage(
+          title: 'Offline work and verification',
+          icon: Icons.cloud_off_outlined,
+          maxWidth: 1160,
           children: [
             const Text(
               'Local work is not a clinical order, note, payment or proof of server acceptance. Module-specific snapshots and working drafts are available only under their explicit storage policy.',
