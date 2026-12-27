@@ -842,7 +842,8 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
                   padding: EdgeInsets.all(24),
                   child: Text('Authenticated session unavailable. Return to sign in.',
                     key: ValueKey('p22-home-session-unavailable'))))
-              : staffHomeStaged && staffHomeRoles.contains(role.trim().toLowerCase())
+              : (staffHomeStaged && staffHomeRoles.contains(role.trim().toLowerCase()) ||
+                    extendedHomeStaged && extendedHomeRoles.contains(role.trim().toLowerCase()))
               ? _staffHome(role, destinations, actions)
               : _overview(role, destinations, wide: wideScreen),
         ),
@@ -978,7 +979,11 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
     };
     final platformLinks = destinations.where((d) => d.id == 'platform_dashboard');
     final platform = platformLinks.isEmpty ? null : platformLinks.first;
-    final canDashboard = normalized == 'super_admin' ? clinicId == null : (clinicId ?? 0) > 0;
+    final extended = extendedHomeRoles.contains(normalized);
+    final canDashboard = normalized == 'super_admin' ? clinicId == null
+        : (clinicId ?? 0) > 0 && (!extended ||
+            _tenantBound && guard != null && guard.canAccessProtectedRoutes &&
+            source != null && identical(source.sessionNavigationGuard, guard));
     final VoidCallback? openDashboard = platform != null
         ? fenced(() => _openDestination(platform))
         : source != null && canDashboard
@@ -987,7 +992,8 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
     final VoidCallback? openHistory = source != null && guard != null &&
         guard.canAccessProtectedRoutes &&
         identical(source.sessionNavigationGuard, guard) &&
-        historyAvailableFor(normalized, clinicId)
+        historyAvailableFor(normalized, clinicId) &&
+        (!extended || (canDashboard && normalized != 'patient'))
         ? fenced(() => unawaited(Navigator.of(context).push<void>(
             MaterialPageRoute<void>(builder: (_) => DashboardHistoryScreen(
               source: source, role: normalized, clinicId: clinicId,
@@ -1002,11 +1008,11 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
           if (!didPop && current()) setState(() => _showStaffDashboard = false);
         },
         child: ListView(
-          key: const ValueKey('ui26a-dashboard-view'),
+          key: ValueKey(extended ? 'ui26b-dashboard-view' : 'ui26a-dashboard-view'),
           padding: const EdgeInsets.all(16),
           children: [
             Align(alignment: Alignment.centerLeft, child: TextButton.icon(
-              key: const ValueKey('ui26a-back-home'),
+              key: ValueKey(extended ? 'ui26b-back-home' : 'ui26a-back-home'),
               onPressed: fenced(() => setState(() => _showStaffDashboard = false)),
               icon: const Icon(Icons.arrow_back),
               label: const Text('Back to home'),
@@ -1041,6 +1047,8 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
           'billing' => 'Open invoices and billing workflows',
           'patients' => 'Select a verified patient record',
           'administration' => 'Open your authorized administration workspace',
+          'patient_portal' => 'Open your personal care and released records',
+          'ambulance' => 'Open the existing authorized trip workspace',
           _ => null,
         },
         open: fenced(() => _openDestination(destination)),

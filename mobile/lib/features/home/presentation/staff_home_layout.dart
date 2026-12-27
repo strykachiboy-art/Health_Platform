@@ -6,6 +6,15 @@ import 'package:clinic_system_pro/features/home/presentation/global_navigation_s
 const staffHomeStaged = globalNavigationStaged &&
     bool.fromEnvironment('CSP_STAFF_HOME_UI_STAGED');
 
+/// Extended role Homes are independently staged; UI26A remains the parent.
+const extendedHomeStaged = staffHomeStaged &&
+    bool.fromEnvironment('CSP_EXTENDED_ROLE_HOME_UI_STAGED');
+
+const extendedHomeRoles = <String>{
+  'patient', 'paramedic', 'emt', 'driver', 'ambulance_dispatcher',
+  'ambulance_coordinator', 'support_staff',
+};
+
 const staffHomeRoles = <String>{
   'doctor', 'nurse', 'receptionist', 'pharmacist', 'lab_technician',
   'accountant', 'admin', 'super_admin',
@@ -88,6 +97,47 @@ const _plans = <String, _HomePlan>{
     ]),
 };
 
+/// Presentation order only. Support staff retain their dedicated route and
+/// compose their Home with the same panel vocabulary in that workspace.
+const _extendedPlans = <String, _HomePlan>{
+  'patient': _HomePlan('Patient home', 'Your care, personal records and account',
+    _HomeGroup('My care', ['patient_portal', 'lab_release', 'rad01_f3_copies', 'radc_staged']),
+    [
+      _HomeGroup('Communication and support', ['notifications', 'feedback', 'coordination']),
+      _HomeGroup('My account', ['device_management', 'device_registration']),
+    ]),
+  'paramedic': _HomePlan('Paramedic home', 'Assigned ambulance trips and patient-scoped care',
+    _HomeGroup('Field care', ['ambulance', 'patients', 'clinical_workflows']),
+    [
+      _HomeGroup('Clinical safety', ['clinical_safety', 'emergency_request']),
+      _HomeGroup('Team coordination', ['staff_directory', 'coordination', 'notifications']),
+    ]),
+  'emt': _HomePlan('EMT home', 'Emergency response and patient-scoped work',
+    _HomeGroup('Response work', ['ambulance', 'patients', 'clinical_workflows']),
+    [
+      _HomeGroup('Safety and access', ['clinical_safety', 'emergency_request']),
+      _HomeGroup('Team coordination', ['staff_directory', 'coordination', 'notifications']),
+    ]),
+  'driver': _HomePlan('Ambulance driver home', 'Authorized trip work and transport coordination',
+    _HomeGroup('Trip operations', ['ambulance']),
+    [
+      _HomeGroup('Coordination', ['coordination', 'notifications', 'feedback']),
+      _HomeGroup('My account', ['device_management', 'device_registration']),
+    ]),
+  'ambulance_dispatcher': _HomePlan('Ambulance dispatch home', 'Dispatch work and authorized trip handoffs',
+    _HomeGroup('Dispatch operations', ['ambulance', 'coordination']),
+    [
+      _HomeGroup('Operational communication', ['notifications', 'staff_directory', 'feedback']),
+      _HomeGroup('My account', ['device_management', 'device_registration']),
+    ]),
+  'ambulance_coordinator': _HomePlan('Ambulance coordination home', 'Trip coordination and authorized team oversight',
+    _HomeGroup('Trip coordination', ['ambulance', 'coordination']),
+    [
+      _HomeGroup('Operational communication', ['staff_directory', 'notifications', 'feedback']),
+      _HomeGroup('My account', ['device_management', 'device_registration']),
+    ]),
+};
+
 /// The visual plan cannot add an action; each entry is selected exclusively
 /// from the caller's already-available, identity-fenced links.
 class StaffHomeLayout extends StatelessWidget {
@@ -104,7 +154,7 @@ class StaffHomeLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final plan = _plans[role];
+    final plan = _plans[role] ?? (extendedHomeStaged ? _extendedPlans[role] : null);
     if (plan == null) return const SizedBox.shrink();
     final remaining = {for (final link in links) link.id: link};
     List<StaffHomeLink> take(_HomeGroup group) => [
@@ -143,8 +193,8 @@ class StaffHomeLayout extends StatelessWidget {
       children: [
         if (onDashboard != null)
           _WorkflowRow(link: StaffHomeLink(
-            id: 'current-dashboard', label: 'Current dashboard',
-            description: 'Operational overview and current performance',
+            id: 'current-dashboard', label: role == 'patient' ? 'Personal dashboard' : 'Current dashboard',
+            description: role == 'patient' ? 'Your own care activity and account overview' : 'Operational overview and current performance',
             icon: const Icon(Icons.space_dashboard_outlined), open: onDashboard!,
           ))
         else
@@ -155,6 +205,8 @@ class StaffHomeLayout extends StatelessWidget {
             description: 'Reporting periods and historical comparisons',
             icon: const Icon(Icons.bar_chart_outlined), open: onHistory!,
           )),
+        if (role == 'patient' && onDashboard != null)
+          const Text('Historical analytics is available through the existing personal dashboard.'),
       ],
     );
     return LayoutBuilder(builder: (context, box) {
@@ -188,7 +240,7 @@ class StaffHomeLayout extends StatelessWidget {
         padding: EdgeInsets.all(padding),
         children: [
           Center(child: SizedBox(width: width, child: Column(
-            key: ValueKey('ui26a-home-$role'),
+            key: ValueKey(staffHomeRoles.contains(role) ? 'ui26a-home-$role' : 'ui26b-home-$role'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               PlatformHeading(title: plan.name, subtitle: plan.description),
@@ -199,6 +251,13 @@ class StaffHomeLayout extends StatelessWidget {
                 Expanded(child: Text(scope, style: typography.bodySmall)),
               ]),
               const SizedBox(height: 20),
+              if (role == 'patient' && (clinicId ?? 0) <= 0) ...[
+                const PlatformPanel(title: 'Clinical enrollment', children: [
+                  Text('You are signed in, but this session has no verified clinic. Open My care to check enrollment status. Your clinic must link your account before personal records can be accessed.',
+                    key: ValueKey('s14-patient-enrollment-notice')),
+                ]),
+                const SizedBox(height: 16),
+              ],
               if (wide)
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(flex: 3, child: Column(

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:clinic_system_pro/features/support_profile/data/support_profile_source.dart';
 import 'package:clinic_system_pro/features/support_profile/presentation/support_workspace_layout.dart';
+import 'package:clinic_system_pro/features/home/presentation/staff_home_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/platform_workspace_layout.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 
@@ -31,6 +32,7 @@ class _SupportProfileScreenState extends State<SupportProfileScreen> {
   String? _message, _designation, _capability;
   int _epoch = 0;
   bool _profileTab = false;
+  bool _homeTab = true;
   String? _selectedGrantKey;
   BuildContext? _confirmationContext;
   final _clinic = TextEditingController();
@@ -92,6 +94,7 @@ class _SupportProfileScreenState extends State<SupportProfileScreen> {
     }
     setState(() {
       _clear();
+      if (extendedHomeStaged) { _homeTab = true; _profileTab = false; }
       _busy = false;
       _message = 'Session changed. Refresh or sign in again.';
     });
@@ -566,14 +569,60 @@ class _SupportProfileScreenState extends State<SupportProfileScreen> {
     ], action: const Icon(Icons.lock_outline, size: 18)),
   );
 
+  // Support has a dedicated route and no generic dashboard authority. These
+  // local tabs reuse already verified data and the existing record/profile
+  // actions; selecting a tab does not initiate any new request.
+  void _openSupportTab(int epoch, SupportWorkspace workspace, {required bool home, required bool profile}) {
+    if (!_current(epoch) || _busy || _session?.role != supportRole ||
+        !identical(_workspace, workspace)) {
+      return;
+    }
+    setState(() { _homeTab = home; _profileTab = profile; });
+  }
+
+  Widget _supportHome(SupportWorkspace workspace) {
+    final epoch = _epoch;
+    return SupportSplit(
+      key: const ValueKey('ui26b-home-support_staff'),
+      leftWeight: 3, rightWeight: 2,
+      left: PlatformPanel(title: 'Approved operations', children: [
+        Text('Staff #${workspace.staffId} · Department ${workspace.departmentId ?? 'not classified'}'),
+        PlatformRecordTile(
+          key: const ValueKey('ui26b-support-records'),
+          title: 'Approved records',
+          subtitle: workspace.grants.isEmpty
+              ? 'No currently approved operational records'
+              : '${workspace.grants.length} individually approved record(s)',
+          icon: Icons.fact_check_outlined,
+          onTap: _busy ? null : () => _openSupportTab(epoch, workspace, home: false, profile: false),
+        ),
+        const Text('Access is limited to approved record grants.'),
+      ]),
+      right: PlatformPanel(title: 'Personal account', children: [
+        PlatformRecordTile(
+          key: const ValueKey('ui26b-support-profile'),
+          title: 'My profile & devices',
+          subtitle: _unread == null ? 'Notification count unavailable' : 'Unread notifications: $_unread',
+          icon: Icons.manage_accounts_outlined,
+          onTap: _busy ? null : () => _openSupportTab(epoch, workspace, home: false, profile: true),
+        ),
+        const Text('Notification content and generic analytics are not available for this role.'),
+      ]),
+    );
+  }
+
   Widget _stagedBody(BuildContext context) {
     final role = _session?.role;
     final w = _workspace;
+    final supportHome = extendedHomeStaged && !widget.administrative && role == supportRole;
+    final onHome = supportHome && _homeTab;
+    final epoch = _epoch;
     return LayoutBuilder(builder: (context, box) {
       final compact = box.maxWidth < 960;
       return SupportDesk(
+        key: supportHome ? ValueKey('ui26b-support-${onHome ? 'home' : _profileTab ? 'profile' : 'records'}') : null,
         title: role == supportRole
-            ? (_profileTab ? 'My profile & devices' : 'Approved records')
+            ? (onHome ? 'Support home' : _profileTab ? 'My profile & devices' : 'Approved records')
             : role == 'admin' ? 'Support accounts'
             : role == 'super_admin' ? 'Support onboarding' : 'Support workspace',
         scope: role == supportRole && w != null
@@ -583,12 +632,23 @@ class _SupportProfileScreenState extends State<SupportProfileScreen> {
             ? (_session?.actor.clinicContextId == null ? 'Platform scope · Super Admin'
                 : 'Clinic ${_session?.actor.clinicContextId} · Super Admin')
             : 'Online verification required',
-        navigation: role == supportRole && w != null
+        navigation: role == supportRole && w != null && !onHome
           ? Wrap(spacing: 8, runSpacing: 4, children: [
+            if (supportHome) ActionChip(
+              key: const ValueKey('ui26b-support-back-home'),
+              avatar: const Icon(Icons.arrow_back, size: 16),
+              label: const Text('Home'),
+              onPressed: _busy ? null : () => _openSupportTab(epoch, w, home: true, profile: false)),
             ChoiceChip(label: const Text('Records'), selected: !_profileTab,
-              onSelected: _busy ? null : (_) => setState(() => _profileTab = false)),
+              onSelected: _busy ? null : (_) {
+                if (supportHome) { _openSupportTab(epoch, w, home: false, profile: false); }
+                else { setState(() => _profileTab = false); }
+              }),
             ChoiceChip(label: const Text('My profile & devices'), selected: _profileTab,
-              onSelected: _busy ? null : (_) => setState(() => _profileTab = true)),
+              onSelected: _busy ? null : (_) {
+                if (supportHome) { _openSupportTab(epoch, w, home: false, profile: true); }
+                else { setState(() => _profileTab = true); }
+              }),
           ]) : null,
         children: [
           if (_busy) const Padding(padding: EdgeInsets.only(bottom: 12),
@@ -601,7 +661,8 @@ class _SupportProfileScreenState extends State<SupportProfileScreen> {
             const SizedBox(height: 12),
           ],
           if (role == supportRole && w != null) ...[
-            if (!_profileTab) ...[
+            if (onHome) _supportHome(w)
+            else if (!_profileTab) ...[
               Text('Staff #${w.staffId} · Department ${w.departmentId ?? 'not classified'}',
                 style: Theme.of(context).textTheme.bodySmall),
               const SizedBox(height: 10),
