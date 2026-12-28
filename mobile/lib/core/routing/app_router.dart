@@ -166,6 +166,7 @@ import 'package:clinic_system_pro/features/radiology/data/rad7_ris_remote_data_s
 import 'package:clinic_system_pro/features/radiology/presentation/rad7_radiology_screen.dart';
 import 'package:clinic_system_pro/features/radiology/data/radc_staged_remote_data_source.dart';
 import 'package:clinic_system_pro/features/radiology/data/rad01_f1_source.dart';
+import 'package:clinic_system_pro/features/support_profile/presentation/support_radiology_navigation.dart';
 import 'package:clinic_system_pro/features/radiology/presentation/rad01_f1_workspace.dart';
 import 'package:clinic_system_pro/features/radiology/presentation/rad01_f3_workspace.dart';
 import 'package:clinic_system_pro/features/radiology/presentation/radc_workspace_screen.dart';
@@ -708,7 +709,15 @@ GoRouter createAppRouter({
             return '/home';
           }
           if (isRetiredSystemRole(role)) return '/login?session=1';
-          if (role == supportRole && path != '/support-profile') return '/support-profile';
+          if (role == supportRole && path != '/support-profile' &&
+              (rad01F1Source == null ||
+                  !supportAssignedRadiologyAllowed(
+                    actor: actor, uri: state.uri,
+                    sessionReady: guard.canAccessProtectedRoutes &&
+                        guard.revision == revision,
+                  ))) {
+            return '/support-profile';
+          }
           if (path == '/support-profile' && role != supportRole) return '/home';
           if (path == '/support-administration' && !const {'admin','super_admin'}.contains(role)) return '/home';
           if (communicationPath && (!chatFStaged || (actor.clinicContextId ?? 0) <= 0 ||
@@ -917,7 +926,9 @@ GoRouter createAppRouter({
         path: '/support-profile',
         builder: (context, state) {
           final source = supportSource;
-          return source == null ? const Scaffold(body: Center(child: Text('Support workspace unavailable.'))) : SupportProfileScreen(source: source, administrative: false);
+          return source == null ? const Scaffold(body: Center(child: Text('Support workspace unavailable.'))) : SupportProfileScreen(source: source, administrative: false,
+            assignedRadiologyConfigured: rad01F1Source != null &&
+                identical(rad01F1Source.guard, source.guard));
         },
       ),
       GoRoute(

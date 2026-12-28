@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 import 'package:clinic_system_pro/presentation/widgets/specialty_workspace_layout.dart';
 
 import '../data/blood_bank_contract.dart';
@@ -873,6 +874,32 @@ class _BbOperationState extends State<BbOperation> {
           ]));
         }
         final height = (MediaQuery.sizeOf(context).height - 270).clamp(300.0, 600.0).toDouble();
+        if (finalWorkspacePolishStaged) {
+          return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(flex: 56, child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: height),
+              child: SpecialtyPanel(child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SpecialtyHeading('Loaded records', subtitle: '${rows.length} on this page'),
+                  const SizedBox(height: 12),
+                  Flexible(child: ListView(
+                    primary: false, shrinkWrap: true, children: list,
+                  )),
+                ],
+              )),
+            )),
+            const SizedBox(width: 12),
+            Expanded(flex: 44, child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: height),
+              child: SpecialtyPanel(
+                padding: const EdgeInsets.all(8),
+                child: SingleChildScrollView(primary: false, child: detail),
+              ),
+            )),
+          ]);
+        }
         return SizedBox(height: height, child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(flex: 56, child: SpecialtyPanel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             SpecialtyHeading('Loaded records', subtitle: '${rows.length} on this page'),

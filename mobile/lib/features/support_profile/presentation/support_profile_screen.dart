@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:clinic_system_pro/features/support_profile/data/support_profile_source.dart';
 import 'package:clinic_system_pro/features/support_profile/presentation/support_workspace_layout.dart';
+import 'package:clinic_system_pro/features/support_profile/presentation/support_radiology_navigation.dart';
 import 'package:clinic_system_pro/features/home/presentation/staff_home_layout.dart';
 import 'package:clinic_system_pro/features/administration/presentation/platform_workspace_layout.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
@@ -11,9 +12,11 @@ import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dar
 /// Dedicated online-only workspace: no generic dashboard, cached patient data,
 /// offline replay or notification content is mounted for support staff.
 class SupportProfileScreen extends StatefulWidget {
-  const SupportProfileScreen({super.key, required this.source, required this.administrative});
+  const SupportProfileScreen({super.key, required this.source, required this.administrative,
+    this.assignedRadiologyConfigured = false});
   final SupportProfileSource source;
   final bool administrative;
+  final bool assignedRadiologyConfigured;
 
   @override
   State<SupportProfileScreen> createState() => _SupportProfileScreenState();
@@ -580,6 +583,35 @@ class _SupportProfileScreenState extends State<SupportProfileScreen> {
     setState(() { _homeTab = home; _profileTab = profile; });
   }
 
+  bool get _assignedRadiologyAvailable {
+    final session = _session;
+    return widget.assignedRadiologyConfigured && !widget.administrative &&
+        !_busy && !_mutationUnconfirmed && _workspace != null &&
+        session != null && supportAssignedRadiologyAllowed(
+          actor: session.actor, uri: Uri.parse(supportAssignedRadiologyPath),
+          sessionReady: _current(_epoch) &&
+              session.revision == widget.source.guard.revision,
+        );
+  }
+
+  Future<void> _openAssignedRadiology() async {
+    final session = _session;
+    final epoch = _epoch;
+    if (!_assignedRadiologyAvailable || session == null) {
+      return;
+    }
+    try {
+      await widget.source.current(session);
+      if (!mounted || !_current(epoch) || !identical(session, _session) ||
+          !_assignedRadiologyAvailable) {
+        return;
+      }
+      unawaited(context.push<void>(supportAssignedRadiologyPath));
+    } on Object {
+      if (_current(epoch)) _invalidate();
+    }
+  }
+
   Widget _supportHome(SupportWorkspace workspace) {
     final epoch = _epoch;
     return SupportSplit(
@@ -596,6 +628,14 @@ class _SupportProfileScreenState extends State<SupportProfileScreen> {
           icon: Icons.fact_check_outlined,
           onTap: _busy ? null : () => _openSupportTab(epoch, workspace, home: false, profile: false),
         ),
+        if (_assignedRadiologyAvailable)
+          PlatformRecordTile(
+            key: const ValueKey('ui28-support-assigned-radiology'),
+            title: 'Assigned radiology worklist',
+            subtitle: 'Server-verified station and acquisition scope',
+            icon: Icons.medical_services_outlined,
+            onTap: () => unawaited(_openAssignedRadiology()),
+          ),
         const Text('Access is limited to approved record grants.'),
       ]),
       right: PlatformPanel(title: 'Personal account', children: [
@@ -684,6 +724,14 @@ class _SupportProfileScreenState extends State<SupportProfileScreen> {
     final screen = Scaffold(
       appBar: AppBar(title: Text(widget.administrative ? 'Support account administration' : 'Support workspace'), actions: [
         if (widget.administrative) IconButton(tooltip: 'Home', onPressed: () => context.go('/home'), icon: const Icon(Icons.home_outlined)),
+        if (_assignedRadiologyAvailable &&
+            !(supportWorkspaceUiStaged && extendedHomeStaged && _homeTab))
+          IconButton(
+            key: const ValueKey('ui28-support-assigned-radiology'),
+            tooltip: 'Assigned radiology worklist',
+            onPressed: () => unawaited(_openAssignedRadiology()),
+            icon: const Icon(Icons.medical_services_outlined),
+          ),
         if (supportWorkspaceUiStaged) const WorkspaceAppearanceButton(),
         IconButton(tooltip: 'Refresh verified data', onPressed: _busy ? null : () => unawaited(_load()), icon: const Icon(Icons.refresh)),
         IconButton(tooltip: 'Session and sign out', onPressed: () => context.go('/login?session=1'), icon: const Icon(Icons.logout)),

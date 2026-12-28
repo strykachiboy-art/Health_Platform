@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 import 'package:clinic_system_pro/presentation/widgets/specialty_workspace_layout.dart';
 import 'package:go_router/go_router.dart';
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
@@ -385,18 +386,30 @@ class _SurgeryWorklistScreenState extends State<SurgeryWorklistScreen> {
                 heading,
                 const SizedBox(height: 12),
                 Expanded(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Expanded(flex: 58, child: SpecialtyPanel(child: Column(
+                  Expanded(flex: 58, child: workspaceContentPanel(SpecialtyPanel(child: Column(
+                    mainAxisSize: workspacePanelAxis(true),
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       filter,
                       const SizedBox(height: 8),
-                      Expanded(child: ListView(children: rows)),
+                      Flexible(fit: workspacePanelFit, child: ListView(
+                        shrinkWrap: finalWorkspacePolishStaged,
+                        primary: finalWorkspacePolishStaged ? false : null,
+                        children: rows)),
                       const Divider(),
                       footer,
                     ],
-                  ))),
+                  )))),
                   const SizedBox(width: 12),
-                  Expanded(flex: 42, child: SpecialtyPanel(
+                  Expanded(flex: 42, child: finalWorkspacePolishStaged && selected == null
+                      ? workspaceContentPanel(const SpecialtyPanel(
+                          padding: EdgeInsets.zero,
+                          child: SingleChildScrollView(
+                            primary: false,
+                            child: SpecialtyEmpty('Select a surgical case', 'Open an exact case to read its documentation.', key: ValueKey('surgery-no-selection')),
+                          ),
+                        ))
+                      : SpecialtyPanel(
                     padding: EdgeInsets.zero,
                     child: selected == null
                         ? const SpecialtyEmpty('Select a surgical case', 'Open an exact case to read its documentation.', key: ValueKey('surgery-no-selection'))

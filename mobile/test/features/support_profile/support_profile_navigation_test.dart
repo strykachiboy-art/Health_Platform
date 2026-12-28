@@ -9,8 +9,11 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 import 'package:clinic_system_pro/features/auth/data/models/auth_token_response.dart';
 import 'package:clinic_system_pro/features/backend_health/data/backend_health_remote_data_source.dart';
 import 'package:clinic_system_pro/features/dashboard/data/dashboard_remote_data_source.dart';
+import 'package:clinic_system_pro/features/home/presentation/authenticated_feature_frame.dart';
 import 'package:clinic_system_pro/features/support_profile/data/support_profile_source.dart';
 import 'package:clinic_system_pro/features/support_profile/presentation/support_profile_screen.dart';
+import 'package:clinic_system_pro/features/support_profile/presentation/support_radiology_navigation.dart';
+import 'package:clinic_system_pro/features/radiology/presentation/rad01_f1_workspace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -70,6 +73,76 @@ bool _workspaceReady() =>
     find.byType(LinearProgressIndicator).evaluate().isEmpty;
 
 void main(){
+  if (supportAssignedRadiologyStaged) {
+    testWidgets('UI28 support worklist is reachable but specialist paths remain denied', (tester) async {
+      final guard = SessionNavigationGuard()..markSessionAvailable();
+      addTearDown(guard.dispose);
+      final paths = <String>[];
+      final client = _WidgetSupportClient(paths);
+      addTearDown(client.close);
+      final api = ApiClient(config: const BackendConfig(baseUrl: 'https://clinic.example'), client: client);
+      addTearDown(api.close);
+      Future<AuthSessionState> load() async => session(supportRole);
+      final router = createAppRouter(
+        healthDataSource: BackendHealthRemoteDataSource(apiClient: api),
+        loginScreen: const Scaffold(body: Text('Login sentinel')),
+        loadHomeSession: load,
+        dashboardDataSource: DashboardRemoteDataSource(apiClient: api, loadSession: load, sessionNavigationGuard: guard),
+        sessionNavigationGuard: guard,
+      );
+      addTearDown(router.dispose);
+      tester.view.physicalSize = const Size(1440, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await _pumpUntil(tester, _workspaceReady, 'Support profile must load');
+      final entry = find.byKey(const ValueKey('ui28-support-assigned-radiology'));
+      expect(entry, findsOneWidget);
+      await tester.tap(entry);
+      await _pumpUntil(tester,
+          () => find.byType(Rad01F1Workspace).evaluate().length == 1,
+          'The existing assigned worklist must actually mount');
+      // A pushed page can retain its underlying declarative match-list URI.
+      // Check the exact matched location on the live frame owning this child.
+      final worklist = find.byType(Rad01F1Workspace);
+      final worklistFrame = find.ancestor(
+        of: worklist, matching: find.byType(AuthenticatedFeatureFrame),
+      );
+      expect(worklistFrame, findsOneWidget);
+      expect(tester.widget<AuthenticatedFeatureFrame>(worklistFrame).location,
+          supportAssignedRadiologyPath);
+      expect(find.byKey(const ValueKey('ui28-support-back')), findsOneWidget);
+      expect(find.byKey(const ValueKey('p22-feature-shell')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('ui28-support-back')));
+      await _pumpUntil(tester, _workspaceReady, 'Return to support profile');
+      for (final path in [
+        '/rad01-f1?clinic=9', '/rad01-f1#unsafe',
+        '/rad01-f1/consultation/4/7', '/radiology',
+        '/radiology-staged/7', '/rad01-f3/copies', '/patients/4',
+      ]) {
+        router.go(path);
+        await tester.pump();
+        await _pumpUntil(tester, () => _workspaceReady() &&
+            router.routerDelegate.currentConfiguration.uri.path == '/support-profile',
+            'Denied route must return to dedicated support profile: $path');
+        expect(find.byType(Rad01F1Workspace), findsNothing);
+      }
+      router.go(supportAssignedRadiologyPath);
+      await _pumpUntil(tester,
+          () => find.byType(Rad01F1Workspace).evaluate().length == 1,
+          'Exact assigned route is available');
+      expect(router.routerDelegate.currentConfiguration.uri.path,
+          supportAssignedRadiologyPath);
+      expect(find.byKey(const ValueKey('ui28-support-back')), findsOneWidget);
+      guard.invalidate();
+      await _pumpUntil(tester,
+          () => find.text('Login sentinel').evaluate().length == 1 &&
+              find.byType(Rad01F1Workspace).evaluate().isEmpty,
+          'Sign out destroys the acquisition child');
+      expect(paths.every((path) => path.startsWith('$_root/me')), isTrue);
+    });
+  }
   testWidgets('F1 support session deep links land only in the dedicated workspace',(tester) async {
     final guard=SessionNavigationGuard()..markSessionAvailable();addTearDown(guard.dispose);
     final paths=<String>[];final client=_WidgetSupportClient(paths);addTearDown(client.close);

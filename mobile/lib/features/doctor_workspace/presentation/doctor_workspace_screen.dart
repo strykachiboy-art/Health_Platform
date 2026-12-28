@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 import 'package:flutter/services.dart';
 
 import 'package:clinic_system_pro/core/config/integration_profile.dart';
@@ -410,7 +411,7 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen>
           error: Color(0xFFA3343D),
         );
 
-  Widget _panel({required Widget child}) => Container(
+  Widget _panel({required Widget child}) => workspaceContentPanel(Container(
     decoration: BoxDecoration(
       color: _colors.surface,
       border: Border.all(color: _colors.outlineVariant),
@@ -419,7 +420,7 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen>
     ),
     padding: const EdgeInsets.all(12),
     child: child,
-  );
+  ));
 
   Widget _counts(C8AppointmentPage page) => Wrap(
     spacing: 8, runSpacing: 8,
@@ -438,6 +439,7 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen>
   );
 
   Widget _queue(C8AppointmentPage? page) => _panel(child: Column(
+    mainAxisSize: workspacePanelAxis(true),
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Text('Care queue', style: Theme.of(context).textTheme.titleLarge),
@@ -457,11 +459,12 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen>
       ),
       const SizedBox(height: 8),
       if (_loading) const LinearProgressIndicator(),
-      Expanded(child: page == null
-        ? Center(child: Text(_loading ? 'Loading assigned visits…' : 'No verified worklist available.'))
+      Flexible(fit: workspacePanelFit, child: page == null
+        ? Center(heightFactor: finalWorkspacePolishStaged ? 1 : null, child: Text(_loading ? 'Loading assigned visits…' : 'No verified worklist available.'))
         : page.rows.isEmpty
-          ? const Center(child: Text('No appointments in this view.'))
+          ? Center(heightFactor: finalWorkspacePolishStaged ? 1 : null, child: const Text('No appointments in this view.'))
           : ListView.builder(
+              shrinkWrap: finalWorkspacePolishStaged,
               key: const PageStorageKey('doctor-workspace-queue'),
               controller: _scroll,
               itemExtent: _rowHeight(context),
@@ -518,6 +521,8 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen>
     final vitalsEnabled = p != null && widget.vitalsSource != null &&
         identical(widget.vitalsSource!.sessionNavigationGuard, widget.guard);
     return _panel(child: ListView(
+      shrinkWrap: finalWorkspacePolishStaged,
+      primary: finalWorkspacePolishStaged ? false : null,
       children: [
         if (narrow) Align(alignment: Alignment.centerLeft, child: TextButton.icon(
           key: const ValueKey('doctor-workspace-back-to-queue'),
@@ -604,7 +609,10 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen>
     ]),
   );
 
-  Widget _review() => _panel(child: ListView(children: [
+  Widget _review() => _panel(child: ListView(
+    shrinkWrap: finalWorkspacePolishStaged,
+    primary: finalWorkspacePolishStaged ? false : null,
+    children: [
     Text('Review & tasks', style: Theme.of(context).textTheme.titleLarge),
     const SizedBox(height: 12),
     if (widget.onAlerts != null) OutlinedButton.icon(

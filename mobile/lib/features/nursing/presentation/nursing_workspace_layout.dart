@@ -81,18 +81,19 @@ Widget _column(List<Widget> children) => Column(
 Widget _frame(BuildContext context, {required Widget header, required Widget body, Widget? footer,
     required bool bounded}) {
   final content = Padding(padding: const EdgeInsets.all(12), child: body);
-  return Container(
+  final panel = Container(
     decoration: BoxDecoration(color: workspaceTone(context, _panel),
       borderRadius: BorderRadius.circular(8),
       border: Border.all(color: workspaceTone(context, _rule))),
     child: Column(
-      mainAxisSize: bounded ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisSize: workspacePanelAxis(bounded),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(padding: const EdgeInsets.all(14), child: header),
         const Divider(height: 1),
         if (bounded)
-          Expanded(child: SingleChildScrollView(child: content))
+          Flexible(fit: workspacePanelFit, child: SingleChildScrollView(
+            primary: finalWorkspacePolishStaged ? false : null, child: content))
         else content,
         if (footer != null) ...[
           const Divider(height: 1),
@@ -101,6 +102,7 @@ Widget _frame(BuildContext context, {required Widget header, required Widget bod
       ],
     ),
   );
+  return bounded ? workspaceContentPanel(panel) : panel;
 }
 
 Widget _mutedText(BuildContext context, String text) => Text(text,

@@ -10,6 +10,7 @@ import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.da
 import 'package:clinic_system_pro/features/home/presentation/authenticated_home_screen.dart';
 import 'package:clinic_system_pro/features/home/presentation/windows_workstation_shortcuts.dart';
 import 'package:clinic_system_pro/features/home/presentation/global_navigation_shell.dart';
+import 'package:clinic_system_pro/features/support_profile/presentation/support_radiology_navigation.dart';
 import 'package:clinic_system_pro/features/patient_portal/presentation/patient_portal_layout.dart';
 
 /// Shared navigation around existing feature routes. It never authenticates a
@@ -70,7 +71,10 @@ class _AuthenticatedFeatureFrameState extends State<AuthenticatedFeatureFrame> {
           oldWidget.sessionNavigationGuard,
           widget.sessionNavigationGuard,
         ) ||
-        !identical(oldWidget.loadSession, widget.loadSession)) {
+          !identical(oldWidget.loadSession, widget.loadSession) ||
+        (supportAssignedRadiologyStaged && oldWidget.location != widget.location &&
+            (widget.location == supportAssignedRadiologyPath ||
+                oldWidget.location == supportAssignedRadiologyPath))) {
       unawaited(_load());
     }
   }
@@ -130,7 +134,13 @@ class _AuthenticatedFeatureFrameState extends State<AuthenticatedFeatureFrame> {
         setState(() => _loading = false);
         return;
       }
-      if (isRetiredSystemRole(session.role) || session.role.trim().toLowerCase() == 'support_staff') {
+      final support = session.role.trim().toLowerCase() == 'support_staff';
+      if (isRetiredSystemRole(session.role) ||
+          (support && !supportAssignedRadiologyAllowed(
+            actor: session, uri: Uri.parse(widget.location),
+            sessionReady: guard?.canAccessProtectedRoutes == true &&
+                guard?.revision == revision,
+          ))) {
         setState(() => _loading = false);
         return;
       }
@@ -170,9 +180,40 @@ class _AuthenticatedFeatureFrameState extends State<AuthenticatedFeatureFrame> {
   @override
   Widget build(BuildContext context) {
     final role = _role;
+    final support = role?.trim().toLowerCase() == 'support_staff';
+    // Support never enters the generic shell. Its only exception is the
+    // existing assigned acquisition worklist, with a dedicated return path.
+    if (support && supportAssignedRadiologyStaged &&
+        widget.location == supportAssignedRadiologyPath &&
+        !_loading && widget.sessionNavigationGuard?.canAccessProtectedRoutes == true) {
+      return Scaffold(
+        body: SafeArea(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Material(
+            color: Theme.of(context).colorScheme.surface,
+            child: Wrap(alignment: WrapAlignment.spaceBetween, children: [
+              TextButton.icon(
+                key: const ValueKey('ui28-support-back'),
+                onPressed: () => context.go('/support-profile'),
+                icon: const Icon(Icons.arrow_back),
+                label: const Text('Support workspace'),
+              ),
+              TextButton.icon(
+                onPressed: () => context.go('/login?session=1'),
+                icon: const Icon(Icons.logout),
+                label: const Text('Session and sign out'),
+              ),
+            ]),
+          ),
+          Expanded(child: KeyedSubtree(
+            key: ValueKey('ui28-support-radiology-$_workspaceEpoch'),
+            child: widget.child,
+          )),
+        ])),
+      );
+    }
     final available =
         !_loading &&
-        role != null &&
+        role != null && !support &&
         widget.sessionNavigationGuard?.canAccessProtectedRoutes != false;
     final destinations = available
         ? homeDestinationsFor(role: role, clinicContextId: _clinicId)

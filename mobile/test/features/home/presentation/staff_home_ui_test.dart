@@ -17,11 +17,13 @@ import 'package:clinic_system_pro/features/home/presentation/authenticated_home_
 import 'package:clinic_system_pro/features/home/presentation/global_navigation_shell.dart';
 import 'package:clinic_system_pro/features/home/presentation/staff_home_layout.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 
-AuthSessionState _ready(String role, {int? clinic = 3}) =>
+AuthSessionState _ready(String role, {int? clinic = 3, String? tenant = 'synthetic-tenant'}) =>
     AuthSessionState.ready(AuthTokenResponse(
       accessToken: 'synthetic-home-token', refreshToken: 'synthetic-refresh',
       userId: 42, role: role, clinicContextId: clinic,
+      tenantId: finalWorkspacePolishStaged ? tenant : null,
     ));
 
 void _viewport(WidgetTester tester, double width) {
@@ -100,7 +102,9 @@ void main() {
         expect(find.text('Dashboards'), findsOneWidget);
         expect(_link(focal[role]!), findsOneWidget);
         final shell = tester.widget<GlobalNavigationShell>(find.byType(GlobalNavigationShell));
-        final expected = homeDestinationsFor(role: role, clinicContextId: clinic);
+        final expected = homeDestinationsFor(role: role, clinicContextId: clinic)
+            .where((destination) => !finalWorkspacePolishStaged ||
+                destination.id != 'platform_dashboard').toList();
         expect(shell.entries.where((entry) => !entry.id.startsWith('action-'))
             .map((entry) => entry.id), orderedEquals(expected.map((entry) => entry.id)));
         for (final destination in expected) {
@@ -170,6 +174,66 @@ void main() {
     await tester.pumpAndSettle();
     expect(_home('doctor'), findsOneWidget);
   });
+
+  if (finalWorkspacePolishStaged) {
+    for (final failure in ['missing tenant', 'mismatched guard', 'missing source']) {
+      testWidgets('UI28 primary dashboard denies $failure before any read', (tester) async {
+        _viewport(tester, 1440);
+        final guard = SessionNavigationGuard()..markSessionAvailable();
+        final foreign = SessionNavigationGuard()..markSessionAvailable();
+        addTearDown(guard.dispose);
+        addTearDown(foreign.dispose);
+        var calls = 0;
+        final client = MockClient((request) async {
+          calls++;
+          return http.Response('{}', 403);
+        });
+        addTearDown(client.close);
+        Future<AuthSessionState> loader() async => _ready('doctor',
+          tenant: failure == 'missing tenant' ? null : 'synthetic-tenant');
+        await tester.pumpWidget(MaterialApp(home: AuthenticatedHomeScreen(
+          loadSession: loader, sessionNavigationGuard: guard,
+          dashboardDataSource: failure == 'missing source' ? null :
+              _source(client, loader, failure == 'mismatched guard' ? foreign : guard),
+        )));
+        await tester.pumpAndSettle();
+        expect(_home('doctor'), findsOneWidget);
+        expect(_link('current-dashboard'), findsNothing);
+        expect(_link('historical-dashboard'), findsNothing);
+        expect(calls, 0);
+      });
+    }
+    testWidgets('UI28 platform dashboard opens only its dedicated route', (tester) async {
+      _viewport(tester, 1440);
+      final guard = SessionNavigationGuard()..markSessionAvailable();
+      addTearDown(guard.dispose);
+      var calls = 0;
+      final client = MockClient((request) async {
+        calls++;
+        return http.Response('{}', 403);
+      });
+      addTearDown(client.close);
+      Future<AuthSessionState> loader() async => _ready('super_admin', clinic: null, tenant: null);
+      final source = _source(client, loader, guard);
+      final router = GoRouter(initialLocation: '/home', routes: [
+        GoRoute(path: '/home', builder: (_, _) => AuthenticatedHomeScreen(
+          loadSession: loader, sessionNavigationGuard: guard, dashboardDataSource: source,
+        )),
+        GoRoute(path: '/administration/platform-dashboard', builder: (_, _) =>
+          const Scaffold(body: Text('Dedicated platform dashboard sentinel'))),
+      ]);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+      expect(_link('current-dashboard'), findsOneWidget);
+      await tester.ensureVisible(_link('current-dashboard'));
+      await tester.tap(_link('current-dashboard'));
+      await tester.pumpAndSettle();
+      expect(find.text('Dedicated platform dashboard sentinel'), findsOneWidget);
+      expect(find.byKey(const ValueKey('p22-dashboard-panel')), findsNothing);
+      expect(calls, 0);
+    });
+  }
 
   testWidgets('dashboard only reads when opened, with independent home return and scoped history', (tester) async {
     _viewport(tester, 1440);

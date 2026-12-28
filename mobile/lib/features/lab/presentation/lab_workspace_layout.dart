@@ -120,14 +120,20 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
     );
   }
 
-  Widget _labRail(bool available) {
+  List<LabPatientOrder> _labVisibleOrders() {
     final query = _query.trim().toLowerCase();
-    final visible = available ? _orders.where((order) {
+    return _orders.where((order) {
       final matches = _filter == null || order.status == _filter;
       final text = '${order.id} ${_status(order.status)} '
           '${order.items.map(_labTestName).join(' ')}'.toLowerCase();
       return matches && (query.isEmpty || text.contains(query));
-    }).toList() : <LabPatientOrder>[];
+    }).toList();
+  }
+
+  Widget _labRail(bool available) {
+    final visible = available ? _labVisibleOrders() : <LabPatientOrder>[];
+    final window = LoadedWorkspacePage(visible, _displayPage,
+      _LabPatientOrdersScreenState._displaySize);
     return _labPanelBox(context, [
       _labTitle(context, 'Patient orders',
         subtitle: available && _total != null
@@ -166,11 +172,23 @@ extension _LaboratoryWorkspaceLayout on _LabPatientOrdersScreenState {
             key: ValueKey('lab-orders-empty'))
         else if (visible.isEmpty)
           const Text('No loaded orders match this filter.'),
-        for (final order in visible) ...[
+        for (final order in (_pagedLab ? window.rows : visible)) ...[
           _labOrderCard(order),
           const SizedBox(height: 8),
         ],
-        if (_orders.length < _total!)
+        if (_pagedLab && (visible.isNotEmpty || _orders.length < _total!))
+          WorkspaceLoadedPager(
+            prefix: 'ui28-lab-page',
+            start: window.start, end: window.end, total: window.total,
+            index: window.index, pageCount: window.pageCount,
+            enabled: _idle && _error == null,
+            hasMore: _orders.length < _total!,
+            fetching: _loading,
+            onPrevious: () => _moveLabPage(window.index - 1),
+            onNext: () => _moveLabPage(window.index + 1),
+            onFetch: () => unawaited(_fetchLabPage()),
+          )
+        else if (!_pagedLab && _orders.length < _total!)
           OutlinedButton.icon(
             key: const ValueKey('lab-orders-load-more'),
             onPressed: _idle ? () => unawaited(_load(more: true)) : null,

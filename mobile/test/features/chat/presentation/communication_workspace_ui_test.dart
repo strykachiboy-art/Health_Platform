@@ -14,6 +14,8 @@ import 'package:clinic_system_pro/features/chat/presentation/clinic_chat_inbox_s
 import 'package:clinic_system_pro/features/chat/presentation/clinic_chat_text_conversation_screen.dart';
 import 'package:clinic_system_pro/features/chat/presentation/communication_workspace_layout.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
+import 'package:clinic_system_pro/presentation/theme/workspace_status_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -221,6 +223,12 @@ void main() {
       )));
       await tester.pumpAndSettle();
       expect(find.text('Verified note'), findsOneWidget);
+      if (finalWorkspacePolishStaged) {
+        final priority = find.text('URGENT');
+        expect(priority, findsOneWidget);
+        expect(tester.widget<Text>(priority).style?.color,
+          workspaceStatusColors(tester.element(priority), WorkspaceStatusTone.warning).foreground);
+      }
       expect(find.byKey(const ValueKey('chat-c-compose')), findsOneWidget);
       expect(find.byKey(const ValueKey('chat-c-submit')), findsOneWidget);
       expect(find.text('Conversation details'), width >= 960 ? findsOneWidget : findsNothing);

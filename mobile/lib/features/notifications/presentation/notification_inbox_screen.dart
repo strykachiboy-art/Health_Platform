@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
 import 'package:clinic_system_pro/features/notifications/data/notification_models.dart';
 import 'package:clinic_system_pro/features/notifications/data/notification_read_actions.dart';
@@ -393,6 +394,8 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> with 
       final matching = items.where((item) => item.id == _selection);
       final selected = matching.isEmpty ? null : matching.first;
       final list = ListView.separated(
+      shrinkWrap: wide && finalWorkspacePolishStaged,
+      primary: wide && finalWorkspacePolishStaged ? false : null,
       separatorBuilder: (_, _) => sharedApplicationStaged
           ? const Divider(height: 1) : const SizedBox.shrink(),
       key: const ValueKey('p24a-notification-list'),
@@ -426,14 +429,14 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> with 
           children: [
             Expanded(
               flex: 6,
-              child: Material(
+              child: workspaceContentPanel(Material(
                 color: colors.surface,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8),
                   side: BorderSide(color: colors.outlineVariant),
                 ),
                 child: list,
-              ),
+              )),
             ),
             const SizedBox(width: 14),
             Expanded(

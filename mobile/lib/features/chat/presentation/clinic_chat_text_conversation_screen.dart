@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'communication_workspace_layout.dart';
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
+import 'package:clinic_system_pro/presentation/theme/workspace_status_colors.dart';
 
 import 'chat_lazy_list.dart';
 
@@ -660,7 +662,8 @@ class _ClinicChatTextConversationScreenState
               Text(
                 'Clinical history is hidden until verified.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Colors.grey.shade600,
+                      color: finalWorkspacePolishStaged
+                          ? Theme.of(context).colorScheme.onSurfaceVariant : Colors.grey.shade600,
                     ),
                 textAlign: TextAlign.center,
               ),
@@ -682,17 +685,20 @@ class _ClinicChatTextConversationScreenState
               Text(
                 'Clinical history is hidden until verified.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Colors.grey.shade600,
+                      color: finalWorkspacePolishStaged
+                          ? Theme.of(context).colorScheme.onSurfaceVariant : Colors.grey.shade600,
                     ),
                 textAlign: TextAlign.center,
               ),
             ],
             if (_uncertain) ...[
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Write outcome unconfirmed. Do not resend.',
-                key: ValueKey('chat-c-unconfirmed'),
-                style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold),
+                key: const ValueKey('chat-c-unconfirmed'),
+                style: TextStyle(color: finalWorkspacePolishStaged
+                    ? workspaceStatusColors(context, WorkspaceStatusTone.error).foreground
+                    : Colors.redAccent, fontWeight: FontWeight.bold),
               ),
             ],
             if (!isInitializing) ...[
@@ -753,17 +759,24 @@ class _ClinicChatTextConversationScreenState
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                   decoration: BoxDecoration(
-                    color: item.priority == ClinicMessagePriority.stat
-                        ? Colors.red.shade700
-                        : Colors.amber.shade800,
+                    color: finalWorkspacePolishStaged
+                        ? workspaceStatusColors(context,
+                            item.priority == ClinicMessagePriority.stat
+                                ? WorkspaceStatusTone.error : WorkspaceStatusTone.warning).background
+                        : item.priority == ClinicMessagePriority.stat
+                            ? Colors.red.shade700 : Colors.amber.shade800,
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
                     item.priority.name.toUpperCase(),
-                    style: const TextStyle(
-                      fontSize: 10,
+                    style: TextStyle(
+                      fontSize: finalWorkspacePolishStaged ? 12 : 10,
                       fontWeight: FontWeight.bold,
-                      color: Colors.white,
+                      color: finalWorkspacePolishStaged
+                          ? workspaceStatusColors(context,
+                              item.priority == ClinicMessagePriority.stat
+                                  ? WorkspaceStatusTone.error : WorkspaceStatusTone.warning).foreground
+                          : Colors.white,
                     ),
                   ),
                 ),
@@ -894,7 +907,10 @@ class _ClinicChatTextConversationScreenState
                         minimumSize: communicationWorkspaceStaged ? const Size(44, 36) : Size.zero,
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
-                      child: const Text('Delete', style: TextStyle(fontSize: communicationWorkspaceStaged ? 12 : 11, color: Colors.redAccent)),
+                      child: Text('Delete', style: TextStyle(fontSize: communicationWorkspaceStaged ? 12 : 11,
+                        color: finalWorkspacePolishStaged
+                            ? workspaceStatusColors(context, WorkspaceStatusTone.error).foreground
+                            : Colors.redAccent)),
                     ),
                 ],
               ),
@@ -1023,13 +1039,15 @@ class _ClinicChatTextConversationScreenState
                     ),
                   ),
                 if (_uncertain || _media.outcomeUnconfirmed)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 4),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Text(
                       'Further writes are locked for this screen. '
                       'Review the server state before opening a new session.',
-                      key: ValueKey('chat-c-unconfirmed'),
-                      style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold),
+                      key: const ValueKey('chat-c-unconfirmed'),
+                      style: TextStyle(color: finalWorkspacePolishStaged
+                          ? workspaceStatusColors(context, WorkspaceStatusTone.error).foreground
+                          : Colors.redAccent, fontWeight: FontWeight.bold),
                     ),
                   ),
                 if (conversation != null)
@@ -1043,11 +1061,13 @@ class _ClinicChatTextConversationScreenState
                   ),
                 if (conversation?.status != ClinicChatStatus.active &&
                     conversation != null)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 4),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Text(
                       'This conversation is not active: read only.',
-                      style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold),
+                      style: TextStyle(color: finalWorkspacePolishStaged
+                          ? workspaceStatusColors(context, WorkspaceStatusTone.warning).foreground
+                          : Colors.orange, fontWeight: FontWeight.bold),
                     ),
                   ),
                 if (!_loading && page != null && page.items.isEmpty)

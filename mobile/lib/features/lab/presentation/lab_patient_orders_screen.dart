@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/presentation/widgets/workspace_loaded_pager.dart';
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 import 'dart:async';
 import 'package:clinic_system_pro/core/networking/role_gap_lab_policy.dart';
 import 'package:clinic_system_pro/features/chat/data/clinic_chat_read_remote_data_source.dart';
@@ -44,6 +46,45 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
   List<LabPatientOrder> _orders = const [];
   int? _total;
   int _page = 0;
+  static const _displaySize = 6;
+  int _displayPage = 0;
+  bool get _pagedLab => finalWorkspacePolishStaged && laboratoryWorkspaceUiStaged;
+
+  void _clearPageSelection() {
+    _detail = null;
+    _detailError = null;
+    _canRelease = false;
+    _canSpecimen = false;
+    _workspaceEvidence = null;
+    _technician = false;
+    _selectedItem = null;
+  }
+
+  void _moveLabPage(int next) {
+    if (!_pagedLab || !_idle || _error != null) {
+      return;
+    }
+    setState(() {
+      _clearPageSelection();
+      _displayPage = LoadedWorkspacePage(
+        _labVisibleOrders(), next, _displaySize).index;
+    });
+  }
+
+  Future<void> _fetchLabPage() async {
+    if (!_idle || _error != null || _total == null ||
+        _orders.length >= _total!) {
+      return;
+    }
+    final before = _labVisibleOrders().length;
+    final generation = _generation + 1;
+    setState(_clearPageSelection);
+    await _load(more: true);
+    if (mounted && _generation == generation && _idle && _error == null &&
+        _labVisibleOrders().length > before) {
+      _moveLabPage(before ~/ _displaySize);
+    }
+  }
   int _generation = 0;
   bool _loading = false;
   bool _detailLoading = false;
@@ -104,6 +145,7 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
     _orders = const [];
     _total = null;
     _page = 0;
+    _displayPage = 0;
     _detail = null;
     _detailLoading = false;
     _detailError = null;
@@ -371,8 +413,20 @@ class _LabPatientOrdersScreenState extends State<LabPatientOrdersScreen> {
     setState(() => _selectedItem = item);
   }
 
-  void _changeQuery(String value) => setState(() => _query = value);
-  void _changeFilter(LabOrderStatus? value) => setState(() => _filter = value);
+  void _changeQuery(String value) => setState(() {
+    _query = value;
+    if (_pagedLab) {
+      _displayPage = 0;
+      _clearPageSelection();
+    }
+  });
+  void _changeFilter(LabOrderStatus? value) => setState(() {
+    _filter = value;
+    if (_pagedLab) {
+      _displayPage = 0;
+      _clearPageSelection();
+    }
+  });
 
   // The existing clinical action route owns scoped, one-shot adapters. This
   // screen only proposes a reviewed order/item, and never sends a POST.

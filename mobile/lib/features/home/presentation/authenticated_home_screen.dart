@@ -27,6 +27,7 @@ import 'package:clinic_system_pro/core/session/system_roles.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
 import 'package:clinic_system_pro/features/dashboard/data/dashboard_remote_data_source.dart';
 import 'package:clinic_system_pro/features/dashboard/presentation/dashboard_overview_panel.dart';
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 import 'package:clinic_system_pro/features/dashboard/data/models/dashboard_history.dart';
 import 'package:clinic_system_pro/features/dashboard/presentation/dashboard_history_screen.dart';
 import 'package:clinic_system_pro/features/home/presentation/staff_home_layout.dart';
@@ -705,10 +706,25 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
     }
   }
 
+  bool get _dashboardSessionVerified {
+    final guard = widget.sessionNavigationGuard;
+    final source = widget.dashboardDataSource;
+    return !_loading && guard != null && guard.canAccessProtectedRoutes &&
+        source != null && identical(source.sessionNavigationGuard, guard);
+  }
+
+  bool get _platformDashboardAvailable =>
+      _dashboardSessionVerified && _role?.trim().toLowerCase() == 'super_admin' &&
+      _clinicId == null && superAdminWorkspaceStaged;
+
   void _openDestination(HomeDestination destination) {
     if (_loading ||
         _role == null ||
         widget.sessionNavigationGuard?.canAccessProtectedRoutes == false) {
+      return;
+    }
+    if (finalWorkspacePolishStaged && destination.id == 'platform_dashboard' &&
+        !_platformDashboardAvailable) {
       return;
     }
     context.push<void>(destination.path);
@@ -727,13 +743,17 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
         ])),
       );
     }
-    final destinations = role == null
+    final suggestedDestinations = role == null
         ? const <HomeDestination>[]
         : homeDestinationsFor(
             role: role,
             clinicContextId: _clinicId,
             deviceRegistrationConfigured: widget.deviceRegistrationConfigured,
           );
+    final destinations = finalWorkspacePolishStaged
+        ? suggestedDestinations.where((destination) =>
+            destination.id != 'platform_dashboard' || _platformDashboardAvailable).toList()
+        : suggestedDestinations;
     final wideScreen = MediaQuery.sizeOf(context).width >= 850;
     final patientLinks = destinations.where(
       (destination) => destination.id == 'patients',
@@ -980,20 +1000,28 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
     final platformLinks = destinations.where((d) => d.id == 'platform_dashboard');
     final platform = platformLinks.isEmpty ? null : platformLinks.first;
     final extended = extendedHomeRoles.contains(normalized);
-    final canDashboard = normalized == 'super_admin' ? clinicId == null
-        : (clinicId ?? 0) > 0 && (!extended ||
-            _tenantBound && guard != null && guard.canAccessProtectedRoutes &&
-            source != null && identical(source.sessionNavigationGuard, guard));
+    final canDashboard = normalized == 'super_admin'
+        ? clinicId == null && (!finalWorkspacePolishStaged || _platformDashboardAvailable)
+        : (clinicId ?? 0) > 0 && (!(extended || finalWorkspacePolishStaged) ||
+            _tenantBound && _dashboardSessionVerified);
+    final canInlineDashboard = canDashboard &&
+        (!finalWorkspacePolishStaged || normalized != 'super_admin');
     final VoidCallback? openDashboard = platform != null
         ? fenced(() => _openDestination(platform))
-        : source != null && canDashboard
-        ? fenced(() => setState(() => _showStaffDashboard = true))
+        : source != null && canInlineDashboard
+        ? fenced(() {
+            if (!finalWorkspacePolishStaged ||
+                (_dashboardSessionVerified && _tenantBound)) {
+              setState(() => _showStaffDashboard = true);
+            }
+          })
         : null;
     final VoidCallback? openHistory = source != null && guard != null &&
         guard.canAccessProtectedRoutes &&
         identical(source.sessionNavigationGuard, guard) &&
         historyAvailableFor(normalized, clinicId) &&
-        (!extended || (canDashboard && normalized != 'patient'))
+        (!extended || (canDashboard && normalized != 'patient')) &&
+        (!finalWorkspacePolishStaged || canDashboard)
         ? fenced(() => unawaited(Navigator.of(context).push<void>(
             MaterialPageRoute<void>(builder: (_) => DashboardHistoryScreen(
               source: source, role: normalized, clinicId: clinicId,
@@ -1001,7 +1029,7 @@ class _AuthenticatedHomeScreenState extends State<AuthenticatedHomeScreen> {
             )),
           )))
         : null;
-    if (_showStaffDashboard && source != null && canDashboard) {
+    if (_showStaffDashboard && source != null && canInlineDashboard) {
       return PopScope<void>(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {

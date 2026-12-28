@@ -113,17 +113,18 @@ Widget _statusPill(BuildContext context, String status) {
 
 Widget _surface(BuildContext context, {required Widget header, required Widget content,
     Widget? footer, required bool bounded}) {
-  return Container(
+  final panel = Container(
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(color: workspaceTone(context, _panel), borderRadius: BorderRadius.circular(premiumWorkspaceThemeStaged ? PremiumWorkspacePalette.cardRadius : 10),
       border: Border.all(color: workspaceTone(context, _rule))),
     child: Column(
-      mainAxisSize: bounded ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisSize: workspacePanelAxis(bounded),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(padding: const EdgeInsets.all(14), child: header),
         const Divider(height: 1),
-        if (bounded) Expanded(child: SingleChildScrollView(child: content))
+        if (bounded) Flexible(fit: workspacePanelFit, child: SingleChildScrollView(
+            primary: finalWorkspacePolishStaged ? false : null, child: content))
         else content,
         if (footer != null) ...[
           const Divider(height: 1),
@@ -132,6 +133,7 @@ Widget _surface(BuildContext context, {required Widget header, required Widget c
       ],
     ),
   );
+  return bounded ? workspaceContentPanel(panel) : panel;
 }
 
 extension _ReceptionLayout on _RoleGapReceptionWorkspaceState {

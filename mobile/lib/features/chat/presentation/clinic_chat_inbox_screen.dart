@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'communication_workspace_layout.dart';
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
+import 'package:clinic_system_pro/presentation/theme/workspace_status_colors.dart';
 
 import 'package:clinic_system_pro/features/chat/data/clinic_chat_read_remote_data_source.dart';
 import 'package:clinic_system_pro/features/chat/data/models/clinic_chat_read_models.dart';
@@ -420,7 +422,9 @@ class _ClinicChatInboxScreenState extends State<ClinicChatInboxScreen> {
             child: Text(
               _error!,
               key: const ValueKey('chat-b-error'),
-              style: const TextStyle(color: Colors.red),
+              style: TextStyle(color: finalWorkspacePolishStaged
+                  ? workspaceStatusColors(context, WorkspaceStatusTone.error).foreground
+                  : Colors.red),
             ),
           ),
         if (!_loading && page != null && page.items.isEmpty)

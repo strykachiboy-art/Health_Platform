@@ -7,6 +7,8 @@ import 'package:clinic_system_pro/features/pharmacy/data/pharmacy_dispense_remot
 import 'dart:async';
 import 'package:clinic_system_pro/features/inventory/presentation/inventory_workspace_layout.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
+import 'package:clinic_system_pro/presentation/theme/workspace_status_colors.dart';
 
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/core/networking/api_exception.dart';
@@ -370,7 +372,9 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
             ])),
             worklist: catalog == null || catalog.items.isEmpty
               ? InventoryEmpty(_catalogLoading ? 'Loading catalog…' : 'No current drug records.')
-              : ListView.separated(itemCount: catalog.items.length,
+              : ListView.separated(shrinkWrap: finalWorkspacePolishStaged,
+                  primary: finalWorkspacePolishStaged ? false : null,
+                  itemCount: catalog.items.length,
                   separatorBuilder: (_, _) => const Divider(height: 1),
                   itemBuilder: (context, i) {
                     final drug = catalog.items[i];
@@ -392,7 +396,9 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
               next: idle && catalog.hasNext ? () => unawaited(_loadCatalog(pageNumber: catalog.page+1)) : null),
             detail: stock == null
               ? InventoryEmpty(_stockLoading ? 'Checking selected drug…' : 'Select a drug to review its verified stock and batches.')
-              : ListView(padding: const EdgeInsets.all(14), children: [
+              : ListView(shrinkWrap: finalWorkspacePolishStaged,
+                  primary: finalWorkspacePolishStaged ? false : null,
+                  padding: const EdgeInsets.all(14), children: [
                 InventoryPanel(title: stock.drug.name, children: [
                   Text('Verified stock: ${stock.drug.name}', key: const ValueKey('p23h-s03a-stock-title')),
                   Wrap(spacing: 12, runSpacing: 12, children: [
@@ -496,7 +502,9 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
             Text(
               _error!,
               key: const ValueKey('p23h-s03a-error'),
-              style: const TextStyle(color: Colors.red),
+              style: TextStyle(color: finalWorkspacePolishStaged
+                  ? workspaceStatusColors(context, WorkspaceStatusTone.error).foreground
+                  : Colors.red),
             ),
           if (_busy) const LinearProgressIndicator(),
           if (_catalogLoading && catalog == null)
@@ -528,9 +536,10 @@ class _PharmacyStockScreenState extends State<PharmacyStockScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (_selectedId == drug.id)
-                      const Icon(
+                      Icon(
                         Icons.check_circle,
-                        color: Colors.green,
+                        color: finalWorkspacePolishStaged
+                            ? Theme.of(context).colorScheme.primary : Colors.green,
                         size: 20,
                       ),
                     const Icon(Icons.chevron_right),

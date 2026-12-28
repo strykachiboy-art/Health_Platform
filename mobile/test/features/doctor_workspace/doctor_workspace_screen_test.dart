@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -87,6 +88,14 @@ void main() {
         expect(Theme.of(title).colorScheme.primary, PremiumWorkspacePalette.mint);
       }
       expect(find.byKey(const ValueKey('doctor-workspace-visit-5')), findsOneWidget);
+      if (finalWorkspacePolishStaged && width >= 1440) {
+        final review = find.ancestor(
+          of: find.text('Review & tasks'), matching: find.byType(ListView));
+        expect(review, findsOneWidget);
+        expect(tester.getSize(review).height, lessThan(300));
+        final queue = find.byKey(const PageStorageKey('doctor-workspace-queue'));
+        expect(tester.getSize(queue).height, lessThan(400));
+      }
       expect(find.byKey(const ValueKey('doctor-workspace-selected-name')), findsNothing);
       expect(find.textContaining('Patient ID 19'), findsOneWidget);
       expect(find.textContaining('Patient ID 20'), findsOneWidget);

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 
 /// Presentation-only gate; existing role and transport gates remain authoritative.
 const inventoryWorkspaceStaged = premiumWorkspaceThemeStaged &&
@@ -142,21 +143,29 @@ class InventorySplit extends StatelessWidget {
     child: child,
   );
 
+  Widget _body(Widget child) => finalWorkspacePolishStaged && child is InventoryEmpty
+      ? SingleChildScrollView(primary: false, child: child)
+      : child;
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, constraints) {
     final wide = constraints.maxWidth >= 980;
-    final list = _panel(context, Column(children: [
+    final list = workspaceContentPanel(_panel(context, Column(
+      mainAxisSize: workspacePanelAxis(true),
+      children: [
       ?toolbar,
-      Expanded(child: worklist),
+      Flexible(fit: workspacePanelFit, child: _body(worklist)),
       if (footer != null) ...[const Divider(height: 1), footer!],
-    ]));
-    final selected = _panel(context, Column(children: [
+    ])));
+    final selected = workspaceContentPanel(_panel(context, Column(
+      mainAxisSize: workspacePanelAxis(true),
+      children: [
       if (!wide && hasDetail)
         Align(alignment: Alignment.centerLeft, child: TextButton.icon(
           onPressed: onBack, icon: const Icon(Icons.arrow_back),
           label: const Text('Back to worklist'))),
-      Expanded(child: detail),
-    ]));
+      Flexible(fit: workspacePanelFit, child: _body(detail)),
+    ])));
     if (!wide) return hasDetail ? selected : list;
     return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Expanded(flex: 57, child: list),

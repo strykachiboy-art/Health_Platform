@@ -10,6 +10,7 @@ import '../../pharmacy/presentation/specialized_picker.dart';
 import '../data/role_gap_procurement_source.dart';
 import 'inventory_workspace_layout.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 import '../../pharmacy/presentation/pharmacy_stock_screen.dart';
 import '../../pharmacy/data/pharmacy_inventory_remote_data_source.dart';
 
@@ -210,6 +211,8 @@ class _RoleGapProcurementWorkspaceState extends State<RoleGapProcurementWorkspac
                   : currentCount == 0
                     ? InventoryEmpty(_busy ? 'Loading current records…' : 'No matching records on this page.')
                     : ListView.separated(
+                        shrinkWrap: finalWorkspacePolishStaged,
+                        primary: finalWorkspacePolishStaged ? false : null,
                         itemCount: currentCount, separatorBuilder: (_, _) => const Divider(height: 1),
                         itemBuilder: (context, index) {
                           if (_stock) {
@@ -246,9 +249,13 @@ class _RoleGapProcurementWorkspaceState extends State<RoleGapProcurementWorkspac
                   ? const InventoryEmpty('Checking current server evidence…')
                   : _readFailed ? const InventoryEmpty('Details unavailable. Refresh and select the record again.')
                   : !_stock && selected != null
-                  ? ListView(padding: const EdgeInsets.all(14), children: [_stagedPurchaseDetail(selected)])
+                  ? ListView(shrinkWrap: finalWorkspacePolishStaged,
+                      primary: finalWorkspacePolishStaged ? false : null,
+                      padding: const EdgeInsets.all(14), children: [_stagedPurchaseDetail(selected)])
                   : _stock && disposition != null
-                    ? ListView(padding: const EdgeInsets.all(14), children: [_caseDetail(disposition)])
+                    ? ListView(shrinkWrap: finalWorkspacePolishStaged,
+                        primary: finalWorkspacePolishStaged ? false : null,
+                        padding: const EdgeInsets.all(14), children: [_caseDetail(disposition)])
                     : InventoryEmpty(_stock ? 'Select a stock disposition to review.' : 'Select a purchase order to review its verified lines, receipts and returns.'),
               )),
           ],

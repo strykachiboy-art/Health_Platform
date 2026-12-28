@@ -1,3 +1,5 @@
+import 'package:clinic_system_pro/presentation/widgets/workspace_loaded_pager.dart';
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 import 'dart:async';
 
@@ -42,6 +44,41 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
   Timer? _searchDebounce;
   List<Patient> _patients = <Patient>[];
   int _page = 0;
+  static const _displaySize = 8;
+  int _displayPage = 0;
+  final _pagedScroll = ScrollController();
+  bool get _pagedDirectory =>
+      finalWorkspacePolishStaged && patientWorkspaceUiStaged;
+  LoadedWorkspacePage<Patient> get _window =>
+      LoadedWorkspacePage(_patients, _displayPage, _displaySize);
+
+  void _moveDirectoryPage(int next) {
+    if (!_pagedDirectory || !_selectionFresh || _loadingMore) {
+      return;
+    }
+    setState(() {
+      _selectedPatientId = null;
+      _displayPage = LoadedWorkspacePage(_patients, next, _displaySize).index;
+    });
+    if (_pagedScroll.hasClients) {
+      _pagedScroll.jumpTo(0);
+    }
+  }
+
+  Future<void> _fetchDirectoryPage() async {
+    if (!_selectionFresh || _loadingMore || _total == null ||
+        _patients.length >= _total!) {
+      return;
+    }
+    final before = _patients.length;
+    final generation = _requestGeneration + 1;
+    setState(() => _selectedPatientId = null);
+    await _loadPage(reset: false);
+    if (mounted && generation == _requestGeneration &&
+        _selectionFresh && _patients.length > before) {
+      _moveDirectoryPage(before ~/ _displaySize);
+    }
+  }
   int? _total;
   int _requestGeneration = 0;
   bool _loadingInitial = true;
@@ -58,6 +95,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
       widget.dataSource.sessionNavigationGuard?.canAccessProtectedRoutes == true;
   bool get _selectionFresh => _canUseDirectory &&
       !_loadingInitial && !_refreshing && !_resultsStale &&
+      (!_pagedDirectory || !_loadingMore) &&
       _errorMessage == null;
   bool get _canRegister =>
       _canUseDirectory &&
@@ -81,6 +119,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
     _searchDebounce?.cancel();
     _searchController.dispose();
     _searchFocusNode.dispose();
+    _pagedScroll.dispose();
     super.dispose();
   }
 
@@ -101,6 +140,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
     _requestGeneration++;
     setState(() {
       _selectedPatientId = null;
+      _displayPage = 0;
       _invalidated = true;
       _role = null;
       _includeInactive = false;
@@ -178,6 +218,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
         _patients.isNotEmpty;
     setState(() {
       _selectedPatientId = null;
+      _displayPage = 0;
       if (!retain) {
         _patients = <Patient>[];
       }
@@ -212,6 +253,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
       _errorMessage = null;
       _lastError = null;
       if (reset) {
+        _displayPage = 0;
         _selectedPatientId = null;
         // Retained snapshots are visibly stale and noninteractive until confirmed.
         _loadingInitial = !hasExistingResults;
@@ -520,7 +562,23 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
               ],
             ),
           ),
-        if (_patients.isNotEmpty &&
+        if (_pagedDirectory && _patients.isNotEmpty && _total != null &&
+            _errorMessage == null && !_resultsStale && !_refreshing)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            child: WorkspaceLoadedPager(
+              prefix: 'ui28-patient-page',
+              start: _window.start, end: _window.end, total: _window.total,
+              index: _window.index, pageCount: _window.pageCount,
+              enabled: _selectionFresh && !_loadingMore,
+              hasMore: _patients.length < _total!,
+              fetching: _loadingMore,
+              onPrevious: () => _moveDirectoryPage(_window.index - 1),
+              onNext: () => _moveDirectoryPage(_window.index + 1),
+              onFetch: () => unawaited(_fetchDirectoryPage()),
+            ),
+          )
+        else if (!_pagedDirectory && _patients.isNotEmpty &&
             _total != null &&
             _patients.length < _total! &&
             _errorMessage == null &&
@@ -627,17 +685,19 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
       );
     }
 
+    final visible = _pagedDirectory ? _window.rows : _patients;
     return RefreshIndicator(
       onRefresh: () => _loadPage(reset: true),
       child: ListView.separated(
         key: const ValueKey('patient-directory-list'),
-        primary: inline ? false : null,
+        controller: _pagedDirectory ? _pagedScroll : null,
+        primary: inline || _pagedDirectory ? false : null,
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-        itemCount: _patients.length,
+        itemCount: visible.length,
         separatorBuilder: (_, _) => const Divider(height: 1),
         itemBuilder: (context, index) {
-          final patient = _patients[index];
+          final patient = visible[index];
           final selected = inline && _selectedPatientId == patient.id;
           return Card(
             color: patientWorkspaceUiStaged && selected
@@ -681,14 +741,14 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
                 tooltip: 'Copy clinical Patient ID',
                 icon: const Icon(Icons.copy_outlined),
                 onPressed: !_canUseDirectory || _resultsStale || _refreshing ||
-                        (inline && !_selectionFresh)
+                        ((inline || _pagedDirectory) && !_selectionFresh)
                     ? null
                     : () => Clipboard.setData(
                         ClipboardData(text: '${patient.id}'),
                       ),
               ),
               onTap: !_canUseDirectory || _resultsStale || _refreshing ||
-                      (inline && !_selectionFresh)
+                      ((inline || _pagedDirectory) && !_selectionFresh)
                   ? null
                   : () {
                       if (inline && _inlineAllowed && _selectionFresh &&

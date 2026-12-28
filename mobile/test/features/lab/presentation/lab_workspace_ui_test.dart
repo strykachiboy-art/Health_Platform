@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -72,7 +73,7 @@ http.Response _ok(Map<String, dynamic> data) =>
 
 class _Harness {
   _Harness({this.role = 'lab_technician', this.detail,
-    Map<String, dynamic>? row, this.action}) {
+    Map<String, dynamic>? row, this.action, this.many = false}) {
     current = row ?? _row();
     client = MockClient((request) async {
       calls.add('${request.method} ${request.url.path}');
@@ -82,7 +83,8 @@ class _Harness {
       }
       expect(request.url.path, '/api/v1/lab/orders');
       return _ok({
-        'items': [current], 'total': 1, 'page': 1, 'per_page': 20,
+        'items': many ? [for (var id = 12; id <= 18; id++) _row(id: id)] : [current],
+        'total': many ? 7 : 1, 'page': 1, 'per_page': 20,
         if (role == 'admin') 'administrative_only': true,
       });
     });
@@ -100,6 +102,7 @@ class _Harness {
   }
 
   final String role;
+  final bool many;
   final Future<http.Response> Function(int)? detail;
   final Future<void> Function(P23HClinicalActionIntent)? action;
   final guard = SessionNavigationGuard()..markSessionAvailable();
@@ -161,6 +164,29 @@ void main() {
       expect(_enabled(tester, 'enterResult'), isTrue);
       expect(tester.takeException(), isNull);
       expect(h.calls.length, 3);
+    });
+  }
+
+  if (finalWorkspacePolishStaged) {
+    testWidgets('loaded lab pages clear exact selected order without a server read', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final h = _Harness(many: true);
+      await tester.pumpWidget(h.host);
+      await tester.pumpAndSettle();
+      await _tap(tester, 'lab-view-detail-12');
+      expect(_key('lab-detail-12'), findsOneWidget);
+      final reads = h.calls.length;
+      await _tap(tester, 'ui28-lab-page-next');
+      expect(_key('lab-detail-12'), findsNothing);
+      expect(_key('lab-view-detail-18'), findsOneWidget);
+      expect(_key('lab-view-detail-12'), findsNothing);
+      expect(h.calls.length, reads);
+      await _tap(tester, 'ui28-lab-page-previous');
+      expect(_key('lab-view-detail-12'), findsOneWidget);
+      expect(_key('lab-detail-12'), findsNothing);
+      expect(h.calls.length, reads);
+      expect(tester.takeException(), isNull);
     });
   }
 

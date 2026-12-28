@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -40,7 +41,8 @@ class _Transport extends http.BaseClient {
 }
 
 class _Fixture {
-  _Fixture({this.role = 'doctor', this.clinical = false});
+  _Fixture({this.role = 'doctor', this.clinical = false, this.many = false});
+  final bool many;
   final String role;
   final bool clinical;
   final clinicalPaths = <String>[];
@@ -110,8 +112,8 @@ class _Fixture {
     if (request.url.path == '/api/v1/patients') {
       directories++;
       return ok({
-        'items': [row(7), row(9)],
-        'total': 2,
+        'items': many ? [for (var id = 7; id <= 15; id++) row(id)] : [row(7), row(9)],
+        'total': many ? 9 : 2,
         'page': 1,
         'per_page': 25,
       });
@@ -235,6 +237,30 @@ void main() {
     });
   }
 
+  if (finalWorkspacePolishStaged) {
+    testWidgets('loaded patient pages clear chart selection without server reads', (tester) async {
+      final f = _Fixture(many: true);
+      await _mount(tester, f, 1440);
+      await tester.tap(_key('patient-row-7'));
+      await _wait(tester, () => _key('patient-detail-name').evaluate().isNotEmpty);
+      final reads = f.directories;
+      final details = f.detailIds.length;
+      await tester.tap(_key('ui28-patient-page-next'));
+      await tester.pumpAndSettle();
+      expect(_key('patient-row-15'), findsOneWidget);
+      expect(_key('patient-row-7'), findsNothing);
+      expect(_key('patient-detail-name'), findsNothing);
+      expect(f.directories, reads);
+      expect(f.detailIds.length, details);
+      await tester.tap(_key('ui28-patient-page-previous'));
+      await tester.pumpAndSettle();
+      expect(_key('patient-row-7'), findsOneWidget);
+      expect(_key('patient-detail-name'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   testWidgets('explicit exact selection mounts a read-only clinical chart and switches cleanly', (tester) async {
     final f = _Fixture();
     await _mount(tester, f, 1440);
@@ -246,8 +272,18 @@ void main() {
     expect(_key('patient-detail-edit-button'), findsNothing);
     expect(_key('patient-status-action-button'), findsNothing);
     expect(_key('clinical-workspace-sections'), findsNothing);
-    await tester.tap(_key('patient-row-9'));
-    await _wait(tester, () => _key('patient-detail-name').evaluate().isNotEmpty);
+    // The pager footer keeps the record list bounded. Scroll the real row
+    // into the viewport before the second exact selection.
+    final secondRow = _key('patient-row-9');
+    await tester.ensureVisible(secondRow);
+    await tester.pumpAndSettle();
+    expect(secondRow.hitTestable(), findsOneWidget);
+    await tester.tap(secondRow);
+    await _wait(tester, () =>
+        _key('ui07-selected-chart-9').evaluate().isNotEmpty &&
+        _key('patient-detail-name').evaluate().length == 1 &&
+        tester.widget<Text>(_key('patient-detail-name')).data ==
+            'Synthetic Beta Record');
     expect(f.detailIds, [7, 9]);
     expect(_key('ui07-selected-chart-7'), findsNothing);
     expect(_key('ui07-selected-chart-9'), findsOneWidget);
