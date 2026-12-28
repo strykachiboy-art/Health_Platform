@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -101,6 +102,16 @@ void main() {
       expect(_desk('storage'), findsOneWidget);
       expect(tester.takeException(), isNull);
       expect(calls, 0);
+      if (finalWorkspacePolishStaged && width >= 1000) {
+        final bounds = tester.getRect(find.byKey(const ValueKey('facilities-wide-panes')));
+        final filters = tester.getRect(find.byKey(const ValueKey('facilities-worklist-panel')));
+        final inspector = tester.getRect(find.byKey(const ValueKey('facilities-inspector-panel')));
+        expect(filters.top, closeTo(inspector.top, 0.01));
+        expect(filters.bottom, lessThan(bounds.bottom - 24));
+        expect(inspector.bottom, lessThan(bounds.bottom - 24));
+        expect(tester.getRect(find.byKey(const ValueKey('sa-request'))).bottom,
+          lessThanOrEqualTo(filters.bottom));
+      }
     });
   }
   test('Governance link is restricted to scoped clinic Admin', () {

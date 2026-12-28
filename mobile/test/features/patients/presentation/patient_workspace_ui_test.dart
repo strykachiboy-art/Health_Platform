@@ -232,12 +232,46 @@ void main() {
       expect(f.detailIds, isEmpty);
       expect(_key('patient-detail-name'), findsNothing);
       expect(_key('ui07-directory-split'), width >= 1200 ? findsOneWidget : findsNothing);
+      if (finalWorkspacePolishStaged && width == 390) {
+        final last = tester.getRect(_key('patient-row-9'));
+        final pager = tester.getRect(_key('ui28-patient-page-next'));
+        expect(pager.top, greaterThanOrEqualTo(last.bottom));
+        expect(pager.top - last.bottom, lessThan(100));
+        expect(pager.bottom, lessThanOrEqualTo(900));
+      }
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
 
   if (finalWorkspacePolishStaged) {
+    testWidgets('compact patient pages scroll and keep navigation accessible', (tester) async {
+      final f = _Fixture(many: true);
+      await _mount(tester, f, 390);
+      await tester.binding.setSurfaceSize(const Size(390, 600));
+      await tester.pumpAndSettle();
+      final pager = _key('ui28-patient-page-next');
+      expect(pager.hitTestable(), findsOneWidget);
+      final list = _key('patient-directory-list');
+      final position = tester.state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable))).position;
+      await tester.drag(list, const Offset(0, -250));
+      await tester.pumpAndSettle();
+      expect(position.pixels, greaterThan(0));
+      expect(pager.hitTestable(), findsOneWidget);
+      final reads = f.directories;
+      await tester.tap(pager);
+      await tester.pumpAndSettle();
+      expect(_key('patient-row-15'), findsOneWidget);
+      expect(position.pixels, 0);
+      expect(f.directories, reads);
+      expect(f.detailIds, isEmpty);
+      await tester.tap(_key('ui28-patient-page-previous'));
+      await tester.pumpAndSettle();
+      expect(_key('patient-row-7'), findsOneWidget);
+      expect(f.directories, reads);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
     testWidgets('loaded patient pages clear chart selection without server reads', (tester) async {
       final f = _Fixture(many: true);
       await _mount(tester, f, 1440);

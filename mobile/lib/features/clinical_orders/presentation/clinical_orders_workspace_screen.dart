@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 import 'package:go_router/go_router.dart';
 import 'package:clinic_system_pro/features/radiology/data/rad01_f1_source.dart' show rad01F3Staged;
 import 'dart:async';
@@ -628,14 +629,14 @@ class _ClinicalOrdersWorkspaceScreenState
   Widget _desktopLedger(List<ClinicalOrderSummary> rows) =>
     ClinicalOrderPanel(
       key: const ValueKey('clinical-orders-ledger-panel'),
-      expand: true,
+      expand: !finalWorkspacePolishStaged,
       title: 'Orders',
       children: [
         Text('Orders: ${_timeline?.total ?? 0} · server results'),
         const SizedBox(height: 8),
         _filters(),
         const SizedBox(height: 12),
-        Expanded(child: LayoutBuilder(builder: (context, constraints) {
+        Flexible(fit: workspacePanelFit, child: LayoutBuilder(builder: (context, constraints) {
           final table = constraints.maxWidth >= 720;
           final hasLinks = widget.onConsultationSelected != null ||
               (rad01F3Staged && _orderingDoctor && GoRouter.maybeOf(context) != null);
@@ -652,9 +653,12 @@ class _ClinicalOrdersWorkspaceScreenState
           final anchor = rows.isEmpty ? 0 : _pageAnchor.clamp(0, rows.length - 1).toInt();
           final start = anchor ~/ capacity * capacity;
           final end = (start + capacity).clamp(0, rows.length).toInt();
-          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          return Column(
+            mainAxisSize: workspacePanelAxis(true),
+            crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (table && rows.isNotEmpty) _tableHeader(),
-            Expanded(child: ListView(
+            Flexible(fit: workspacePanelFit, child: ListView(
+              shrinkWrap: finalWorkspacePolishStaged,
               key: ValueKey('clinical-orders-page-$start-$capacity'),
               primary: false,
               padding: EdgeInsets.zero,
@@ -680,10 +684,11 @@ class _ClinicalOrdersWorkspaceScreenState
   Widget _desktopInspector(ClinicalOrderSummary? selected, List<Widget> links) =>
     ClinicalOrderPanel(
       key: const ValueKey('clinical-orders-inspector'),
-      expand: true,
+      expand: !finalWorkspacePolishStaged,
       title: selected == null ? 'No order selected' : 'Selected order',
       children: [
-        Expanded(child: ListView(
+        Flexible(fit: workspacePanelFit, child: ListView(
+          shrinkWrap: finalWorkspacePolishStaged,
           key: ValueKey('clinical-orders-detail-${selected?.orderType}-${selected?.sourceEntityId}'),
           primary: false,
           padding: EdgeInsets.zero,
@@ -729,10 +734,10 @@ class _ClinicalOrdersWorkspaceScreenState
             key: const ValueKey('clinical-orders-wide-ledger'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: _desktopLedger(rows)),
+              Expanded(child: workspaceContentPanel(_desktopLedger(rows))),
               const SizedBox(width: 16),
               SizedBox(width: width >= 1440 ? 380 : 325,
-                  child: _desktopInspector(selected, links)),
+                  child: workspaceContentPanel(_desktopInspector(selected, links))),
             ],
           )),
         ]),

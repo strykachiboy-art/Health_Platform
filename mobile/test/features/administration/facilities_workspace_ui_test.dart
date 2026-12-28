@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -83,6 +84,50 @@ void main() {
       expect(find.byKey(const ValueKey('facilities-wide-panes')), width >= 1000 ? findsOneWidget : findsNothing);
       expect(tester.takeException(), isNull);
       expect(calls, 1);
+      if (finalWorkspacePolishStaged && width >= 1000) {
+        final bounds = tester.getRect(find.byKey(const ValueKey('facilities-wide-panes')));
+        final left = tester.getRect(find.byKey(const ValueKey('facilities-worklist-panel')));
+        final right = tester.getRect(find.byKey(const ValueKey('facilities-inspector-panel')));
+        expect(left.top, closeTo(right.top, 0.01));
+        expect(left.bottom, lessThan(bounds.bottom - 24));
+        expect(right.bottom, lessThan(bounds.bottom - 24));
+        final asset = tester.getRect(find.byKey(const ValueKey('wd05-admin-read-item-31')));
+        final next = tester.getRect(find.byKey(const ValueKey('wd05-admin-read-next')));
+        expect(next.top, greaterThanOrEqualTo(asset.bottom));
+        expect(next.top - asset.bottom, lessThan(100));
+      }
+    });
+  }
+  if (finalWorkspacePolishStaged) {
+    testWidgets('long facilities panes scroll independently with adjacent footer', (tester) async {
+      _size(tester, 1440);
+      var pagerTaps = 0;
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: FacilitiesLayout(
+        title: 'Synthetic facilities', subtitle: 'Geometry only',
+        primaryTitle: 'Worklist', secondaryTitle: 'Inspector',
+        primary: [for (var i = 0; i < 45; i++) Text('Asset row $i')],
+        secondary: [for (var i = 0; i < 45; i++) Text('Detail row $i')],
+        footer: TextButton(onPressed: () => pagerTaps++, child: const Text('Next server page')),
+      ))));
+      await tester.pumpAndSettle();
+      final left = find.byKey(const ValueKey('facilities-worklist-scroll'));
+      final right = find.byKey(const ValueKey('facilities-inspector-scroll'));
+      final leftPosition = tester.state<ScrollableState>(find.descendant(of: left, matching: find.byType(Scrollable))).position;
+      final rightPosition = tester.state<ScrollableState>(find.descendant(of: right, matching: find.byType(Scrollable))).position;
+      final footer = find.text('Next server page');
+      final footerBefore = tester.getRect(footer);
+      await tester.drag(right, const Offset(0, -250));
+      await tester.pumpAndSettle();
+      expect(rightPosition.pixels, greaterThan(0));
+      expect(leftPosition.pixels, 0);
+      expect(tester.getRect(footer), footerBefore);
+      await tester.drag(left, const Offset(0, -250));
+      await tester.pumpAndSettle();
+      expect(leftPosition.pixels, greaterThan(0));
+      expect(tester.getRect(footer), footerBefore);
+      await tester.tap(footer);
+      expect(pagerTaps, 1);
+      expect(tester.takeException(), isNull);
     });
   }
   testWidgets('Exact asset detail and server pagination clear selection', (tester) async {

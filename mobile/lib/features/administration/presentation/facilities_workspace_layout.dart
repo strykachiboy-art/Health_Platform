@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 import 'package:flutter/material.dart';
 import 'package:clinic_system_pro/features/administration/data/sa_workspace_contract.dart';
 import 'package:clinic_system_pro/features/administration/data/wd09cf_operation_contract.dart';
@@ -107,7 +108,7 @@ class FacilitiesLayout extends StatelessWidget {
   }
 
   Widget _panel(BuildContext context, String label, List<Widget> children,
-      {required bool bounded, required Key scrollKey, Widget? footer}) {
+      {required bool bounded, required Key panelKey, required Key scrollKey, Widget? footer}) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final contents = Padding(
@@ -117,15 +118,18 @@ class FacilitiesLayout extends StatelessWidget {
       ]),
     );
     return Material(
+      key: panelKey,
       color: colors.surfaceContainer,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12),
         side: BorderSide(color: colors.outlineVariant)),
       clipBehavior: Clip.antiAlias,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      child: Column(
+        mainAxisSize: workspacePanelAxis(bounded),
+        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
           child: Text(label, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600))),
         Divider(height: 1, color: colors.outlineVariant),
-        if (bounded) Expanded(child: SingleChildScrollView(key: scrollKey, primary: false, child: contents))
+        if (bounded) Flexible(fit: workspacePanelFit, child: SingleChildScrollView(key: scrollKey, primary: false, child: contents))
         else contents,
         if (footer != null) ...[
           Divider(height: 1, color: colors.outlineVariant),
@@ -141,8 +145,10 @@ class FacilitiesLayout extends StatelessWidget {
     child: LayoutBuilder(builder: (context, constraints) {
       final wide = constraints.maxWidth >= 1000 && constraints.hasBoundedHeight && constraints.maxHeight >= 400;
       final first = _panel(context, primaryTitle, primary, bounded: wide,
+        panelKey: const ValueKey('facilities-worklist-panel'),
         scrollKey: const ValueKey('facilities-worklist-scroll'), footer: footer);
       final second = _panel(context, secondaryTitle, secondary, bounded: wide,
+        panelKey: const ValueKey('facilities-inspector-panel'),
         scrollKey: const ValueKey('facilities-inspector-scroll'));
       if (wide) {
         return Padding(padding: const EdgeInsets.all(18), child: Column(
@@ -150,8 +156,8 @@ class FacilitiesLayout extends StatelessWidget {
             _heading(context),
             Expanded(child: Row(key: const ValueKey('facilities-wide-panes'),
               crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Expanded(flex: 5, child: first), const SizedBox(width: 14),
-                Expanded(flex: 3, child: second),
+                Expanded(flex: 5, child: workspaceContentPanel(first)), const SizedBox(width: 14),
+                Expanded(flex: 3, child: workspaceContentPanel(second)),
               ])),
           ]));
       }

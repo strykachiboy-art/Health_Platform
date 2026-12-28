@@ -524,7 +524,8 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
           ),
         if (_loadingInitial || _refreshing)
           const LinearProgressIndicator(minHeight: 2),
-        Expanded(
+        Flexible(
+          fit: _pagedDirectory && !inline ? FlexFit.loose : FlexFit.tight,
           child: Opacity(
             opacity: _resultsStale || _refreshing ? 0.55 : 1,
             child: _buildResults(inline: inline),
@@ -690,6 +691,7 @@ class _PatientDirectoryScreenState extends State<PatientDirectoryScreen> {
       onRefresh: () => _loadPage(reset: true),
       child: ListView.separated(
         key: const ValueKey('patient-directory-list'),
+        shrinkWrap: _pagedDirectory && !inline,
         controller: _pagedDirectory ? _pagedScroll : null,
         primary: inline || _pagedDirectory ? false : null,
         physics: const AlwaysScrollableScrollPhysics(),

@@ -1,3 +1,4 @@
+import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -115,7 +116,13 @@ void _alignedPanes(WidgetTester tester) {
   final left = tester.getRect(_leftPane);
   final right = tester.getRect(_rightPane);
   expect(left.top, closeTo(right.top, 0.01));
-  expect(left.bottom, closeTo(right.bottom, 0.01));
+  if (finalWorkspacePolishStaged) {
+    final bounds = tester.getRect(_wide);
+    expect(left.bottom, lessThanOrEqualTo(bounds.bottom + 0.01));
+    expect(right.bottom, lessThanOrEqualTo(bounds.bottom + 0.01));
+  } else {
+    expect(left.bottom, closeTo(right.bottom, 0.01));
+  }
   expect(tester.getRect(_pageRange).bottom, lessThanOrEqualTo(left.bottom));
 }
 
@@ -306,6 +313,41 @@ void main() {
     expect(_selection, findsNothing);
     expect(reads, 2);
   });
+
+  if (finalWorkspacePolishStaged) {
+    for (final height in [900.0, 1600.0]) {
+      testWidgets('sparse clinical orders remain content-sized at height $height', (tester) async {
+        _size(tester, 1440, height: height);
+        var reads = 0;
+        final client = MockClient((req) async {
+          expect(req.method, 'GET');
+          reads++;
+          return _rows([_record(), _second()]);
+        });
+        addTearDown(client.close);
+        final guard = SessionNavigationGuard()..markSessionAvailable();
+        addTearDown(guard.dispose);
+        await tester.pumpWidget(_screen(_source(client, guard)));
+        await tester.pumpAndSettle();
+        _alignedPanes(tester);
+        final bounds = tester.getRect(_wide);
+        expect(tester.getSize(_rightPane).height, lessThan(bounds.height * 0.7));
+        await _tap(tester, _firstRow);
+        expect(tester.widget<Text>(_selection).data, 'Chest X-ray');
+        expect(_range(tester), (1, 2, 2));
+        final footer = tester.getRect(_pageRange);
+        final lastRow = tester.getRect(_secondRow);
+        expect(footer.top, greaterThanOrEqualTo(lastRow.bottom));
+        expect(footer.top - lastRow.bottom, lessThan(100));
+        expect(tester.getRect(_leftPane).bottom, lessThan(bounds.bottom - 24));
+        _alignedPanes(tester);
+        expect(tester.widget<IconButton>(_prevPage).onPressed, isNull);
+        expect(tester.widget<IconButton>(_nextPage).onPressed, isNull);
+        expect(reads, 1);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
 
   testWidgets('desktop pagination covers every verified order without new GET', (tester) async {
     _size(tester, 1440, height: 900);
