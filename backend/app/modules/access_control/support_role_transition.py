@@ -52,12 +52,25 @@ def support_session_allowed(user):
     }:
         from app.modules.saas_control.service import provider_session_allowed
         return provider_session_allowed(user)
+    s3_enabled = saas_enabled and all(current_app.config.get(k) is True for k in (
+        'SAAS_S2A_CATALOG_STAGED_ENABLED','SAAS_S2B_COMMITMENT_STAGED_ENABLED',
+        'SAAS_S2C_USAGE_STAGED_ENABLED','SAAS_S3A_SUPPORT_STAGED_ENABLED'))
+    if s3_enabled and endpoint in {
+        ('GET','saas_control.support_provider_queue'), ('GET','saas_control.support_provider_case'),
+        ('POST','saas_control.support_provider_message'), ('POST','saas_control.support_provider_transition'),
+    }:
+        from app.modules.saas_control.service import provider_session_allowed
+        return provider_session_allowed(user)
     if current_app.config.get('RBAC_SUPPORT_PROFILE_ENABLED') is not True:
         return False
     saas_customer = saas_enabled and endpoint in {
         ('POST','saas_control.create_ticket'), ('GET','saas_control.list_tickets'),
         ('GET','saas_control.ticket_detail'),
     }
+    saas_customer = saas_customer or (s3_enabled and endpoint in {
+        ('GET','saas_control.support_customer_queue'), ('GET','saas_control.support_customer_case'),
+        ('POST','saas_control.support_customer_message'), ('POST','saas_control.support_customer_transition'),
+    })
     if not permitted_endpoint(request.method, request.endpoint) and not saas_customer:
         # RAD01 B2: narrow, test-only admission to three acquisition-facing
         # endpoints. The existing profile flag, onboarding/conversion receipt,

@@ -241,3 +241,65 @@ def usage_history(oid,pid):
     if not raw.isascii() or not raw.isdecimal() or len(raw)>6:
         raise ValidationError('Invalid history offset')
     return result(usage.export_history(oid,pid,int(raw)))
+
+
+# S3A private support operations; legacy S1 ticket receipt remains immutable.
+def support_page():
+    if set(request.args)-{'limit','offset'} or any(len(request.args.getlist(k))!=1 for k in request.args):
+        raise ValidationError('Unexpected query fields')
+    try:return int(request.args.get('limit','50')),int(request.args.get('offset','0'))
+    except ValueError:raise ValidationError('Invalid page')
+
+@saas_control_bp.get('/organizations/<uuid:oid>/support/cases')
+@transactional
+def support_customer_queue(oid):
+    from app.modules.saas_support import service as support
+    return result(support.queue(oid,'customer',*support_page()))
+
+@saas_control_bp.get('/provider/organizations/<uuid:oid>/support/cases')
+@transactional
+def support_provider_queue(oid):
+    from app.modules.saas_support import service as support
+    return result(support.queue(oid,'provider',*support_page()))
+
+@saas_control_bp.get('/organizations/<uuid:oid>/support/cases/<uuid:tid>')
+@transactional
+def support_customer_case(oid,tid):
+    from app.modules.saas_support import service as support
+    return result(support.detail(oid,tid,'customer',*support_page()))
+
+@saas_control_bp.get('/provider/organizations/<uuid:oid>/support/cases/<uuid:tid>')
+@transactional
+def support_provider_case(oid,tid):
+    from app.modules.saas_support import service as support
+    return result(support.detail(oid,tid,'provider',*support_page()))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/support/cases/<uuid:tid>/assignment')
+@transactional
+def support_assign(oid,tid):
+    from app.modules.saas_support import service as support
+    no_query();return result(support.assign(oid,tid,body()),201)
+
+@saas_control_bp.post('/organizations/<uuid:oid>/support/cases/<uuid:tid>/messages')
+@transactional
+def support_customer_message(oid,tid):
+    from app.modules.saas_support import service as support
+    no_query();return result(support.message(oid,tid,body(),'customer'),201)
+
+@saas_control_bp.post('/provider/organizations/<uuid:oid>/support/cases/<uuid:tid>/messages')
+@transactional
+def support_provider_message(oid,tid):
+    from app.modules.saas_support import service as support
+    no_query();return result(support.message(oid,tid,body(),'provider'),201)
+
+@saas_control_bp.post('/organizations/<uuid:oid>/support/cases/<uuid:tid>/transition')
+@transactional
+def support_customer_transition(oid,tid):
+    from app.modules.saas_support import service as support
+    no_query();return result(support.transition(oid,tid,body(),'customer'),201)
+
+@saas_control_bp.post('/provider/organizations/<uuid:oid>/support/cases/<uuid:tid>/transition')
+@transactional
+def support_provider_transition(oid,tid):
+    from app.modules.saas_support import service as support
+    no_query();return result(support.transition(oid,tid,body(),'provider'),201)

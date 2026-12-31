@@ -300,7 +300,7 @@ def submit(oid,data):
 def ticket_result(row):
     return serial({k:v for k,v in row.items() if k!="request_id"})
 
-def tickets(oid,ident=None,*,provider_mode=False,limit=50):
+def tickets(oid,ident=None,*,provider_mode=False,limit=50,offset=0):
     t=table('support_tickets');conditions=[t.c.organization_id==oid]
     if provider_mode:
         user,roles=provider(oid,{'support_officer','account_manager','incident_officer'})
@@ -325,7 +325,8 @@ def tickets(oid,ident=None,*,provider_mode=False,limit=50):
         if r is None:raise NotFoundError('Ticket unavailable')
         audit(oid,user,'ticket_view',ident);return ticket_result(r)
     limit=integer(limit,100)
-    rows=db.session.execute(sa.select(t).where(*conditions).order_by(t.c.created_at.desc(),t.c.id).limit(limit)).mappings().all()
+    if type(offset) is not int or not 0<=offset<=10000:raise ValidationError('Invalid offset')
+    rows=db.session.execute(sa.select(t).where(*conditions).order_by(t.c.created_at.desc(),t.c.id).offset(offset).limit(limit)).mappings().all()
     audit(oid,user,'ticket_list',oid)
     return [ticket_result(r) for r in rows]
 
