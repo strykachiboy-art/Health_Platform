@@ -1022,6 +1022,8 @@ def add_ai_credits(
     clinic_id: int,
     amount: int,
 ) -> Clinic:
+    if current_app.config.get('SAAS_S2C_USAGE_STAGED_ENABLED') is True:
+        raise ConflictError('Direct AI credit grants are held; reviewed commercial ledger required')
     if isinstance(amount, bool) or not isinstance(
         amount,
         int,
@@ -1072,6 +1074,8 @@ def add_ai_credits(
 def regenerate_api_token(
     clinic_id: int,
 ) -> str:
+    if current_app.config.get('SAAS_S2C_USAGE_STAGED_ENABLED') is True:
+        raise ConflictError('Legacy credential issuance held pending scoped credential migration')
     clinic = get_clinic(
         clinic_id,
         for_update=True,
@@ -1116,6 +1120,8 @@ def regenerate_api_token(
 def _consume_ai_credit(
     clinic_id: int,
 ) -> Clinic:
+    if current_app.config.get('SAAS_S2C_USAGE_STAGED_ENABLED') is True:
+        raise ConflictError('Legacy AI debit is held; reviewed commercial ledger required')
     clinic = get_clinic(
         clinic_id,
         for_update=True,
@@ -1180,6 +1186,9 @@ def consume_ai_credit(
     name="reset_monthly_ai_usage"
 )
 def reset_monthly_ai_usage() -> int:
+    if current_app.config.get('SAAS_S2C_USAGE_STAGED_ENABLED') is True:
+        # Preserve legacy counter evidence for the separately reviewed S4 opening.
+        return 0
     try:
         result = db.session.execute(
             update(Clinic)

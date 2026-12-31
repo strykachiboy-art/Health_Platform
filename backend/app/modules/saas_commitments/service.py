@@ -51,7 +51,7 @@ def limit(v,maximum=10**15):return cat.amount(v) if type(v) is int and v<=maximu
 def conflict():raise ConflictError('Commercial request unavailable or state changed')
 def customer(oid):
     gate();u,m,cid=s.tenant(oid)
-    if cid is not None or m.role not in ('organization_admin','billing_admin'):s.deny()
+    if u.role is Role.SUPPORT_STAFF or cid is not None or m.role not in ('organization_admin','billing_admin'):s.deny()
     return u
 def owner(oid):
     gate();return s.owner(oid)
@@ -145,7 +145,7 @@ def new_quote(oid,ident,data):
         book=cat.book(s.uuid(charge['price_book_id']),row['plan_id'],charge['country'])
         if total['currency']!=book['currency'] or total['minor_digits']!=book['minor_digits']:conflict()
     else:
-        if r['state']!='active' or remaining!=days or setup or mtax:conflict()
+        if r['state']!='active' or (remaining!=days and current_app.config.get('SAAS_S2C_USAGE_STAGED_ENABLED') is not True) or setup or mtax:conflict()
         if d['addon'] not in book['addon_minor']:conflict()
         # Payment commits a quantity only. S2C consumes this receipt exactly once.
         one_time=cat.amount(book['addon_minor'][d['addon']]*d['quantity'],True)
@@ -254,7 +254,21 @@ def approve_provider(oid,ident,data):
     if c['status']!='customer_approved':conflict()
     kind=snap['kind']
     if kind=='expansion' and reserved_count(oid,kind)>=snap['policy']['remaining_capacity']:conflict()
-    if kind=='subscription' and reserved_count(oid,kind,currency=q['currency']):conflict()
+    if kind=='subscription':
+        if current_app.config.get('SAAS_S2C_USAGE_STAGED_ENABLED') is True:
+            # A currency may renew for a disjoint term, but pending or paid
+            # overlapping terms cannot create a second charge lane.
+            t=tbl('commitments');quotes=tbl('quotes')
+            others=db.session.execute(sa.select(quotes.c.snapshot,t.c.status,t.c.reserved_until,quotes.c.expires_at)
+                .select_from(t.join(quotes,sa.and_(t.c.organization_id==quotes.c.organization_id,t.c.id==quotes.c.id)))
+                .where(t.c.organization_id==oid,t.c.id!=ident,quotes.c.currency==q['currency'],
+                       t.c.status.in_(RESERVING|{'fulfilled','refund_review'}))).mappings().all()
+            for other in others:
+                z=other['snapshot']
+                if z['kind']!='subscription':continue
+                if other['status'] in ('reserved','checkout') and (s.utc(other['reserved_until'])<=s.utcnow() or s.utc(other['expires_at'])<=s.utcnow()):continue
+                if snap['cycle_start']<z['cycle_end'] and snap['cycle_end']>z['cycle_start']:conflict()
+        elif reserved_count(oid,kind,currency=q['currency']):conflict()
     change(oid,ident,status='reserved',approved_by=u.id,provider_version=u.token_version,provider_at=s.utcnow(),provider_ref=ref,reserved_until=until)
     s.audit(oid,u,'commercial_provider_approved',ident)
     return quote_view(oid,ident)

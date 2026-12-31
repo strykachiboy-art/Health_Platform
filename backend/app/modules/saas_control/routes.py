@@ -194,3 +194,50 @@ def commercial_reject(oid,ident):
 @transactional
 def commercial_expire(oid):
     no_query();s.exact(body(),());return result(commerce.expire_due(oid))
+
+# S2C control plane: no HTTP metering, synthetic provider or storage writes.
+from app.modules.saas_usage import service as usage
+
+@saas_control_bp.post('/organizations/<uuid:oid>/usage/periods')
+@limiter.limit("10 per minute")
+@transactional
+def usage_open(oid):
+    no_query();return result(usage.open_period(oid,body()),201)
+
+@saas_control_bp.get('/organizations/<uuid:oid>/usage/periods')
+@transactional
+def usage_list(oid):
+    no_query();return result(usage.list_periods(oid))
+
+@saas_control_bp.get('/organizations/<uuid:oid>/usage/periods/<uuid:pid>')
+@transactional
+def usage_detail(oid,pid):
+    no_query();return result(usage.inspect(oid,pid))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/usage/periods/<uuid:pid>/transition')
+@limiter.limit("10 per minute")
+@transactional
+def usage_transition(oid,pid):
+    no_query();return result(usage.transition(oid,pid,body()))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/usage/periods/<uuid:pid>/purchases/<uuid:qid>')
+@limiter.limit("10 per minute")
+@transactional
+def usage_purchase(oid,pid,qid):
+    no_query();return result(usage.apply_purchase(oid,pid,qid,body()))
+
+@saas_control_bp.put('/organizations/<uuid:oid>/usage/periods/<uuid:pid>/sites/<int:cid>/allocation')
+@limiter.limit("10 per minute")
+@transactional
+def usage_allocate(oid,pid,cid):
+    no_query();return result(usage.allocate(oid,pid,cid,body()))
+
+@saas_control_bp.get('/organizations/<uuid:oid>/usage/periods/<uuid:pid>/history')
+@transactional
+def usage_history(oid,pid):
+    if set(request.args)-{'offset'} or len(request.args.getlist('offset'))>1:
+        raise ValidationError('Invalid history query')
+    raw=request.args.get('offset','0')
+    if not raw.isascii() or not raw.isdecimal() or len(raw)>6:
+        raise ValidationError('Invalid history offset')
+    return result(usage.export_history(oid,pid,int(raw)))

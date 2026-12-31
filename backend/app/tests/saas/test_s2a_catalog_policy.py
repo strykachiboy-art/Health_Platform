@@ -136,7 +136,8 @@ def test_migration_graph_and_pg_rehearsal(app,db):
     from pathlib import Path
     import importlib.util
     root=Path(__file__).resolve().parents[3]/'migrations';graph=ScriptDirectory(str(root))
-    assert graph.get_heads()==['saas2b20261231']
+    assert graph.get_heads()==['saas2c20261231']
+    assert graph.get_revision('saas2c20261231').down_revision=='saas2b20261231'
     assert graph.get_revision('saas2b20261231').down_revision=='saas2a20261231'
     spec=importlib.util.spec_from_file_location('s2a_migration_test',root/'versions'/'saas2a20261231_catalog_policy.py')
     m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)

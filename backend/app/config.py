@@ -39,6 +39,7 @@ class Config:
 
     # Staged commercial/support contracts; toggling is a separate release action.
     SAAS_S2B_COMMITMENT_STAGED_ENABLED = False  # Synthetic-only, never a live payment gate.
+    SAAS_S2C_USAGE_STAGED_ENABLED = False  # Synthetic accounting; never live activation.
     SAAS_S2A_CATALOG_STAGED_ENABLED = False  # Separate test-only gate.
     SAAS_S1B_CONTROL_STAGED_ENABLED = (
         os.environ.get("SAAS_S1B_CONTROL_STAGED_ENABLED", "false").lower() == "true"

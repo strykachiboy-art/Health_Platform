@@ -543,3 +543,6 @@ _register_saas_s2a(_rbac_profile_db.metadata)
 
 from app.modules.saas_commitments.schema import register_tables as _register_saas_s2b
 _register_saas_s2b(_rbac_profile_db.metadata)
+
+from app.modules.saas_usage.schema import register_tables as _register_saas_s2c
+_register_saas_s2c(_rbac_profile_db.metadata)

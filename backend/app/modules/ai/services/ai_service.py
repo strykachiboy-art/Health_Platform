@@ -729,16 +729,38 @@ def _run_feature(
         patient_id=patient_id,
     )
 
-    # Consume credit inside this transaction.
-    _consume_ai_credit(
-        clinic_id
-    )
-
-    # Run provider.
-    ai_provider = (
-        provider
-        or _get_configured_provider()
-    )
+    # S2C is an explicitly synthetic adapter; no live provider transmission
+    # or external charge may occur before the provider/privacy gate is proven.
+    commercial = current_app.config.get('SAAS_S2C_USAGE_STAGED_ENABLED') is True
+    if commercial:
+        from app.modules.saas_usage import service as usage
+        from app.modules.saas_control import service as scope
+        from app.core.exceptions import ConflictError
+        from flask import request
+        from hashlib import sha256
+        import hmac
+        usage.gate()
+        if provider is not None or current_app.config.get('AI_PROVIDER') != 'development':
+            raise ConflictError('Live commercial AI provider activation is held')
+        actor, claims = scope.actor()
+        if actor.id != user_id or actor.role.value not in {'admin','doctor','nurse','pharmacist','lab_technician'}:
+            scope.deny()
+        oid=scope.uuid(claims.get('tenant_id'))
+        actor,member,cid=scope.tenant(oid)
+        if cid != clinic_id or actor.id != user_id:scope.deny()
+        opid=scope.uuid(request.headers.get('Idempotency-Key'))
+        # Keyed fingerprint avoids recording clinical input or raw patient ID
+        # in the commercial ledger. No response replay crosses clinical scope.
+        key=current_app.config['SECRET_KEY']
+        if isinstance(key,str):key=key.encode()
+        fingerprint=hmac.new(key,json.dumps([feature.value,patient_id,payload],sort_keys=True,separators=(',',':')).encode(),sha256).hexdigest()
+        if not usage.reserve(oid,clinic_id,user_id,opid,'ai_credits',feature.value,fingerprint,1,0):
+            raise ConflictError('AI operation already recorded; do not replay')
+        ai_provider = _development_provider
+    else:
+        # Legacy behavior remains unchanged when the staged flag is off.
+        _consume_ai_credit(clinic_id)
+        ai_provider = provider or _get_configured_provider()
 
     result = ai_provider(
         feature,
@@ -797,6 +819,10 @@ def _run_feature(
         ip_address=ip_address,
     )
 
+    if commercial:
+        # Synthetic provider and clinical log share one transaction. No live
+        # metered call is claimed, and external ambiguous outcomes stay held.
+        usage.finish(oid,opid,'settled',actual=1,cost=0,ref='synthetic-ai:'+str(opid))
     return result
 
 

@@ -30,7 +30,12 @@ def initialize_empty(clinic_id, allocated_bytes, allocation_ref):
 
 def account(clinic_id, digest, category, logical_bytes, *, retry):
     if not enabled():
+        if current_app.config.get('SAAS_S2C_USAGE_STAGED_ENABLED') is True:
+            raise ConflictError('Reviewed private-media accounting unavailable')
         return
+    if not retry and current_app.config.get('SAAS_S2C_USAGE_STAGED_ENABLED') is True:
+        from app.modules.saas_usage.service import storage_guard
+        storage_guard(clinic_id, logical_bytes)
     ledger = Ledger(db.session, db.metadata)
     try:
         if retry:

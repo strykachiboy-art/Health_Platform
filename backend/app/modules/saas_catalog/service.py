@@ -151,7 +151,7 @@ def _computed(tenant,revision,policy_json):
 
 def review(oid):
     gate();user,member,cid=s.tenant(oid)
-    if cid is not None or member.role not in ('organization_admin','billing_admin'):s.deny()
+    if user.role is Role.SUPPORT_STAFF or cid is not None or member.role not in ('organization_admin','billing_admin'):s.deny()
     return resolve_review_locked(oid)
 
 def resolve_review_locked(oid):
