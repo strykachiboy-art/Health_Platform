@@ -323,7 +323,8 @@ def test_new_migration_graph_and_pg_rehearsal(app,db):
     from sqlalchemy.exc import IntegrityError
     root=Path(__file__).resolve().parents[3]/'migrations'
     graph=ScriptDirectory(str(root))
-    assert graph.get_heads()==['saas2a20261231']
+    assert graph.get_heads()==['saas2b20261231']
+    assert graph.get_revision('saas2b20261231').down_revision=='saas2a20261231'
     assert graph.get_revision('saas2a20261231').down_revision=='saas1b20261231'
     p=root/'versions'/'saas1b20261231_control_authority.py'
     spec=importlib.util.spec_from_file_location('s1b_migration_test',p);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)

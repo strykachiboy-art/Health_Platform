@@ -152,6 +152,11 @@ def _computed(tenant,revision,policy_json):
 def review(oid):
     gate();user,member,cid=s.tenant(oid)
     if cid is not None or member.role not in ('organization_admin','billing_admin'):s.deny()
+    return resolve_review_locked(oid)
+
+def resolve_review_locked(oid):
+    # Internal caller must hold the organization lock and its own authorization.
+    gate()
     row=latest(oid)
     if row is None:s.deny()
     reg,_=s.active_region(oid)

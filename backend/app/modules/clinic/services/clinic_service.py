@@ -455,6 +455,7 @@ def create_clinic(
     parent = None
 
     if parent_clinic_id is not None:
+        _guard_legacy_expansion()
         parent = _get_parent_clinic(
             parent_clinic_id,
             for_update=True,
@@ -553,8 +554,13 @@ def create_clinic(
 # =====================================================================
 
 
-@transactional
-def create_branch(
+def _guard_legacy_expansion():
+    # Preserve current hospital behavior with the staged switch OFF.
+    if current_app.config.get("SAAS_S2B_COMMITMENT_STAGED_ENABLED") is True:
+        raise ConflictError("Commercial expansion requires the staged paid provisioning workflow")
+
+
+def _create_branch_in_transaction(
     parent_clinic_id: int,
     name: str,
     clinic_type: ClinicType = ClinicType.GENERAL,
@@ -650,6 +656,30 @@ def create_branch(
     )
 
     return branch
+
+
+@transactional
+def create_branch(
+    parent_clinic_id: int,
+    name: str,
+    clinic_type: ClinicType = ClinicType.GENERAL,
+    address: str | None = None,
+    city: str | None = None,
+    country: str | None = None,
+    phone: str | None = None,
+    email: str | None = None,
+    timezone: str = "UTC",
+    opening_time=None,
+    closing_time=None,
+    operating_mode=None,
+) -> Clinic:
+    _guard_legacy_expansion()
+    return _create_branch_in_transaction(
+        parent_clinic_id=parent_clinic_id, name=name, clinic_type=clinic_type,
+        address=address, city=city, country=country, phone=phone, email=email,
+        timezone=timezone, opening_time=opening_time, closing_time=closing_time,
+        operating_mode=operating_mode,
+    )
 
 
 # =====================================================================

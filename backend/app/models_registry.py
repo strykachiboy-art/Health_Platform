@@ -540,3 +540,6 @@ _register_saas_s1b(_rbac_profile_db.metadata)
 # S2A staged append-only commercial policy.
 from app.modules.saas_catalog.schema import register_tables as _register_saas_s2a
 _register_saas_s2a(_rbac_profile_db.metadata)
+
+from app.modules.saas_commitments.schema import register_tables as _register_saas_s2b
+_register_saas_s2b(_rbac_profile_db.metadata)

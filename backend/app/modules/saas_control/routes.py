@@ -120,3 +120,77 @@ def entitlement_revision(oid):
 def entitlement_review(oid):
     from app.modules.saas_catalog import service
     no_query();return result(service.review(oid))
+
+# S2B: staged commerce only. Patient invoices/payment webhooks remain separate.
+from app.modules.saas_commitments import service as commerce
+from app.extensions import limiter
+
+@saas_control_bp.post('/organizations/<uuid:oid>/commercial/requests')
+@transactional
+def commercial_request(oid):
+    no_query();return result(commerce.request_quote(oid,body()),201)
+
+@saas_control_bp.post('/organizations/<uuid:oid>/commercial/requests/<uuid:ident>/quote')
+@transactional
+def commercial_quote(oid,ident):
+    no_query();return result(commerce.new_quote(oid,ident,body()),201)
+
+@saas_control_bp.get('/organizations/<uuid:oid>/commercial')
+@transactional
+def commercial_overview(oid):
+    no_query();return result(commerce.overview(oid))
+
+@saas_control_bp.get('/organizations/<uuid:oid>/commercial/quotes/<uuid:ident>')
+@transactional
+def commercial_detail(oid,ident):
+    no_query();return result(commerce.inspect_quote(oid,ident))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/commercial/quotes/<uuid:ident>/customer-approval')
+@limiter.limit("10 per minute")
+@transactional
+def commercial_customer_approve(oid,ident):
+    no_query();return result(commerce.approve_customer(oid,ident,body()))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/commercial/quotes/<uuid:ident>/provider-approval')
+@limiter.limit("10 per minute")
+@transactional
+def commercial_provider_approve(oid,ident):
+    no_query();return result(commerce.approve_provider(oid,ident,body()))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/commercial/quotes/<uuid:ident>/checkout')
+@limiter.limit("10 per minute")
+@transactional
+def commercial_checkout(oid,ident):
+    no_query();return result(commerce.checkout(oid,ident,body()))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/commercial/quotes/<uuid:ident>/cancel')
+@limiter.limit("10 per minute")
+@transactional
+def commercial_cancel(oid,ident):
+    no_query();return result(commerce.cancel(oid,ident,body()))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/commercial/quotes/<uuid:ident>/fulfill')
+@limiter.limit("10 per minute")
+@transactional
+def commercial_fulfill(oid,ident):
+    no_query();return result(commerce.fulfill(oid,ident,body()))
+
+@saas_control_bp.post('/commercial/synthetic-payment-events')
+@limiter.limit("120 per minute")
+@transactional
+def commercial_payment_event():
+    no_query()
+    if request.content_length is None or request.content_length>8192:raise ValidationError('Invalid event size')
+    if not request.is_json:raise ValidationError('JSON required')
+    return result(commerce.payment_event(request.get_data(cache=False),request.headers.get('X-Paystack-Signature')))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/commercial/quotes/<uuid:ident>/reject')
+@limiter.limit("10 per minute")
+@transactional
+def commercial_reject(oid,ident):
+    no_query();return result(commerce.reject(oid,ident,body()))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/commercial/expire')
+@transactional
+def commercial_expire(oid):
+    no_query();s.exact(body(),());return result(commerce.expire_due(oid))
