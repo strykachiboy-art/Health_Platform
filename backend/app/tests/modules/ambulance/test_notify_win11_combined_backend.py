@@ -97,10 +97,12 @@ def test_opaque_operational_hint_without_call_activation(app,client,db,scene,mon
     n=db.session.query(Notification).filter_by(reference_type='ambulance_dispatched',reference_id=tid,user_id=s['driver'].user_id).one()
     rows=db.session.query(ChatOutbox).filter_by(event_type=live.EVENT).all()
     row=next(r for r in rows if r.payload=={'notification_id':n.id})
+    from app.tests.saas.socket_session_test_support import registered_room
+    room=registered_room(s['driver'].user,n.clinic_id)
     mock=Mock();monkeypatch.setattr(live.socketio,'emit',mock)
     live.deliver(row)
     from app.modules.chat.realtime.chat_socket import user_room
-    mock.assert_called_once_with(live.EVENT,{'kind':'inbox_changed'},room=user_room(n.clinic_id,n.user_id,s['driver'].user.token_version),namespace='/chat')
+    mock.assert_called_once_with(live.EVENT,{'kind':'inbox_changed'},room=room,namespace='/chat')
     from app.modules.clinic.models.organization_model import ClinicMembership
     db.session.query(ClinicMembership).filter_by(user_id=n.user_id,clinic_id=n.clinic_id).one().is_active=False
     db.session.flush();mock.reset_mock();live.deliver(row);mock.assert_not_called()

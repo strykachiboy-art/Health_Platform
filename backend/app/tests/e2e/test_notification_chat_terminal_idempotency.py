@@ -84,6 +84,8 @@ def test_processed_chat_outbox_event_is_terminal_and_not_emitted_again(
     monkeypatch,
 ):
     with app.app_context():
+        from app.tests.saas.socket_session_test_support import registered_room
+        registered_room(user, clinic.id)
         emitted = []
 
         monkeypatch.setattr(

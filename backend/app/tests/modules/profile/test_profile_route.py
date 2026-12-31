@@ -1092,8 +1092,11 @@ def test_get_user_profile_returns_only_public_fields(
     client,
     staff,
 ):
+    from app.core.auth.user.services.user_service import issue_auth_tokens
+    token = issue_auth_tokens(staff.user, auto_assign_clinic=False)["access_token"]
     response = client.get(
         f"/api/v1/profile/{staff.user.id}",
+        headers={"Authorization": "Bearer " + token},
     )
 
     assert response.status_code == 200
@@ -1138,20 +1141,26 @@ def test_get_user_profile_rejects_inactive_user(
     client,
     staff,
 ):
+    from app.core.auth.user.services.user_service import issue_auth_tokens
+    token = issue_auth_tokens(staff.user, auto_assign_clinic=False)["access_token"]
     staff.user.is_active = False
 
     response = client.get(
         f"/api/v1/profile/{staff.user.id}",
+        headers={"Authorization": "Bearer " + token},
     )
 
-    assert response.status_code == 404
+    assert response.status_code == 401
 
 
 def test_get_user_profile_rejects_missing_user(
-    client,
+    client, user,
 ):
+    from app.core.auth.user.services.user_service import issue_auth_tokens
+    token = issue_auth_tokens(user, auto_assign_clinic=False)["access_token"]
     response = client.get(
         "/api/v1/profile/999999",
+        headers={"Authorization": "Bearer " + token},
     )
 
     assert response.status_code == 404

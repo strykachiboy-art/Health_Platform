@@ -222,6 +222,9 @@ def test_chat_outbox_emits_only_to_source_clinic_recipients(
 
         db.session.flush()
 
+        from app.tests.saas.socket_session_test_support import registered_room
+        source_room = registered_room(source_user, source_clinic.id)
+        foreign_room = registered_room(foreign_user, foreign_clinic.id)
         emitted = []
 
         monkeypatch.setattr(
@@ -264,11 +267,8 @@ def test_chat_outbox_emits_only_to_source_clinic_recipients(
 
         emission = emitted[0]
 
-        assert emission["room"] == user_room(
-            source_clinic.id,
-            source_user.id,
-            source_user.token_version,
-        )
+        assert emission["room"] == source_room
+        assert emission["room"] != foreign_room
 
         assert emission["room"] != user_room(
             foreign_clinic.id,

@@ -15,6 +15,7 @@ from app.core.auth.user.services.token_service import (
     is_token_revoked,
 )
 from app.extensions import socketio
+from app.modules.chat.realtime.session_rooms import register_access_room
 from app.modules.chat.services.chat_security_service import (
     ChatSecurityService,
 )
@@ -70,6 +71,9 @@ def _authenticate_socket(
         access_token
     )
 
+    if claims.get("type") != "access":
+        raise ValueError("Socket requires an access token")
+
     if is_token_revoked(claims):
         raise ValueError(
             "Authentication token has been revoked"
@@ -119,7 +123,7 @@ def _get_socket_context() -> tuple[int, int]:
     claims = session.get("chat_auth_claims")
     if type(user_id) is not int or type(clinic_id) is not int or not isinstance(claims, dict):
         raise ValueError("Socket authentication context is missing")
-    if claims.get("sub") != str(user_id):
+    if claims.get("type") != "access" or claims.get("sub") != str(user_id):
         raise ValueError("Socket identity mismatch")
     exp = claims.get("exp")
     if type(exp) not in (int, float) or exp <= datetime.now(timezone.utc).timestamp():
@@ -160,10 +164,6 @@ def _get_conversation_id(
     return conversation_id
 
 
-@socketio.on(
-    "connect",
-    namespace=CHAT_NAMESPACE,
-)
 def handle_connect(auth=None):
     sid = request.sid
 
@@ -184,11 +184,7 @@ def handle_connect(auth=None):
         session["chat_auth_claims"] = claims
 
         join_room(
-            user_room(
-                clinic_id,
-                user_id,
-                claims.get("token_version"),
-            )
+            register_access_room(clinic_id, user_id, claims)
         )
 
         emit(
@@ -208,10 +204,6 @@ def handle_connect(auth=None):
         return False
 
 
-@socketio.on(
-    "disconnect",
-    namespace=CHAT_NAMESPACE,
-)
 def handle_disconnect():
     session.pop(
         "chat_user_id",
@@ -228,10 +220,6 @@ def handle_disconnect():
         release_socket_connection(request.sid)
 
 
-@socketio.on(
-    "conversation.join",
-    namespace=CHAT_NAMESPACE,
-)
 def handle_conversation_join(data):
     try:
         user_id, clinic_id = _get_socket_context()
@@ -280,10 +268,6 @@ def handle_conversation_join(data):
         )
 
 
-@socketio.on(
-    "conversation.leave",
-    namespace=CHAT_NAMESPACE,
-)
 def handle_conversation_leave(data):
     try:
         user_id, clinic_id = _get_socket_context()
@@ -330,3 +314,13 @@ def handle_conversation_leave(data):
             },
             room=request.sid,
         )
+
+def register_chat_socket_handlers():
+    """Bind handlers to each application factory's Socket.IO server."""
+    for name, handler in (
+        ("connect", handle_connect),
+        ("disconnect", handle_disconnect),
+        ("conversation.join", handle_conversation_join),
+        ("conversation.leave", handle_conversation_leave),
+    ):
+        socketio.on_event(name, handler, namespace=CHAT_NAMESPACE)

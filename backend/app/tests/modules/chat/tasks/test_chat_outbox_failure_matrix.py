@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from app.tests.saas.socket_session_test_support import registered_room
 
 from app.extensions import db
 from app.modules.chat.models.chat_outbox_model import ChatOutbox
@@ -53,6 +54,7 @@ def authorized_outbox_recipient(
     monkeypatch,
     user,
 ):
+    room = registered_room(user, user.clinic_id)
     monkeypatch.setattr(
         chat_outbox_task.ChatSecurityService,
         "get_active_conversation_recipient_user_ids",
@@ -60,6 +62,7 @@ def authorized_outbox_recipient(
             user.id,
         ],
     )
+    return room
 
 
 @pytest.mark.parametrize(
@@ -148,6 +151,7 @@ def test_chat_outbox_socketio_retry_preserves_event_identity(
     clinic,
     monkeypatch,
     user,
+    authorized_outbox_recipient,
 ):
     emitted = []
     calls = {
@@ -243,11 +247,7 @@ def test_chat_outbox_socketio_retry_preserves_event_identity(
 
     assert emission["event_name"] == "message.created"
     assert emission["namespace"] == "/chat"
-    assert emission["room"] == user_room(
-        clinic.id,
-        user.id,
-        user.token_version,
-    )
+    assert emission["room"] == authorized_outbox_recipient
 
     assert emission["payload"]["event_id"] == event_id
     assert emission["payload"]["event_id"] == second_stored.id

@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from app.tests.saas.socket_session_test_support import registered_room
 
 from app.extensions import db
 from app.core.exceptions import ValidationError
@@ -65,6 +66,7 @@ def authorized_outbox_recipient(
     monkeypatch,
     user,
 ):
+    room = registered_room(user, user.clinic_id)
     monkeypatch.setattr(
         chat_outbox_task.ChatSecurityService,
         "get_active_conversation_recipient_user_ids",
@@ -72,6 +74,7 @@ def authorized_outbox_recipient(
             user.id,
         ],
     )
+    return room
 
 
 @pytest.mark.parametrize(
@@ -100,6 +103,7 @@ def test_process_chat_outbox_emits_and_processes_event(
     user,
     event_type,
     expected_socket_event,
+    authorized_outbox_recipient,
 ):
     emitted = []
 
@@ -158,11 +162,7 @@ def test_process_chat_outbox_emits_and_processes_event(
     assert emission["namespace"] == "/chat"
     # Revoked sessions have a different room generation: exact versioned
     # room is now part of the security contract.
-    assert emission["room"] == user_room(
-        clinic.id,
-        user.id,
-        user.token_version,
-    )
+    assert emission["room"] == authorized_outbox_recipient
 
     assert emission["payload"] == {
         "event_id": event.id,

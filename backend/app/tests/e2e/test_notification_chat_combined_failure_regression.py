@@ -203,6 +203,8 @@ def test_chat_combined_failure_chain_recovers_to_terminal_state(
     monkeypatch,
 ):
     with app.app_context():
+        from app.tests.saas.socket_session_test_support import registered_room
+        registered_room(user, clinic.id)
         emitted = []
         emit_calls = {
             "count": 0,

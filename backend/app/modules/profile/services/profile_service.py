@@ -251,15 +251,59 @@ def get_profile(
 
 def get_public_profile(
     user_id: int,
+    *,
+    actor_user_id: int,
+    clinic_id: int | None,
 ) -> PublicProfileResponseSchema:
-    user = _get_public_user(
-        user_id
+    """Minimal profile projection, not a public cross-tenant directory.
+
+    Clinical records and staff-directory details use their existing scoped
+    endpoints. A self-read is allowed without assigning an implicit clinic.
+    Other identities require an active staff record and explicit grants in
+    the actor's selected clinic; patient accounts are never enumerated here.
+    """
+    from flask import has_request_context
+    from flask_jwt_extended import get_jwt_identity, verify_jwt_in_request
+    from app.core.utils.decorators import get_current_clinic_id
+    from app.core.enums.role_enums import Role
+    from app.modules.clinic.services.tenant_boundary import (
+        TenantAccessDenied, require_tenant_clinic_access,
     )
 
-    staff = _get_staff_for_user(
-        user
-    )
+    def unavailable():
+        raise NotFoundError("Profile unavailable")
 
+    try:
+        _validate_user_id(actor_user_id)
+        actor = _get_public_user(actor_user_id)
+        user = _get_public_user(user_id)
+    except (ValidationError, NotFoundError):
+        unavailable()
+    if has_request_context():
+        verify_jwt_in_request()
+        if get_jwt_identity() != str(actor.id) or get_current_clinic_id(required=False) != clinic_id:
+            unavailable()
+    if user.id != actor.id:
+        if (type(clinic_id) is not int or clinic_id <= 0 or
+                actor.role is Role.SUPER_ADMIN or user.role in (Role.PATIENT, Role.SUPER_ADMIN) or
+                user.clinic_id != clinic_id):
+            unavailable()
+        clinic = db.session.get(Clinic, clinic_id)
+        if clinic is None:
+            unavailable()
+        try:
+            for uid in (actor.id, user.id):
+                require_tenant_clinic_access(user_id=uid, organization_id=clinic.organization_id, clinic_id=clinic_id)
+        except TenantAccessDenied:
+            unavailable()
+        try:
+            staff = _get_staff_for_user(user)
+        except ConflictError:
+            unavailable()
+        if staff is None or staff.clinic_id != clinic_id:
+            unavailable()
+    else:
+        staff = _get_staff_for_user(user)
     key = user.profile_image_storage_key
     public_user = PublicProfileUserSchema(
         id=user.id,

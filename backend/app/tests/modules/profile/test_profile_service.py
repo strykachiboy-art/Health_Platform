@@ -736,7 +736,7 @@ def test_get_public_profile_exposes_only_public_fields(
     )
 
     profile = profile_service.get_public_profile(
-        staff.user.id,
+        staff.user.id, actor_user_id=staff.user.id, clinic_id=None,
     )
 
     assert isinstance(
@@ -790,20 +790,20 @@ def test_get_public_profile_rejects_inactive_user(
 
     with pytest.raises(
         NotFoundError,
-        match=f"User {user.id} not found",
+        match="Profile unavailable",
     ):
         profile_service.get_public_profile(
-            user.id,
+            user.id, actor_user_id=user.id, clinic_id=None,
         )
 
 
-def test_get_public_profile_rejects_missing_user():
+def test_get_public_profile_rejects_missing_user(user):
     with pytest.raises(
         NotFoundError,
-        match="User 999999 not found",
+        match="Profile unavailable",
     ):
         profile_service.get_public_profile(
-            999999,
+            999999, actor_user_id=user.id, clinic_id=None,
         )
 
 

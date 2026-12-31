@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from app.tests.saas.socket_session_test_support import registered_room
 
 from app.extensions import db
 from app.modules.chat.models.chat_outbox_model import ChatOutbox
@@ -53,6 +54,7 @@ def authorized_outbox_recipient(
     monkeypatch,
     user,
 ):
+    room = registered_room(user, user.clinic_id)
     monkeypatch.setattr(
         chat_outbox_task.ChatSecurityService,
         "get_active_conversation_recipient_user_ids",
@@ -60,12 +62,14 @@ def authorized_outbox_recipient(
             user.id,
         ],
     )
+    return room
 
 
 def test_chat_successful_emit_with_local_ack_failure_is_retried_safely(
     clinic,
     user,
     monkeypatch,
+    authorized_outbox_recipient,
 ):
     emitted = []
     ack_calls = {
@@ -154,11 +158,7 @@ def test_chat_successful_emit_with_local_ack_failure_is_retried_safely(
     assert len(emitted) == 1
     assert emitted[0]["event_name"] == "message.created"
     assert emitted[0]["namespace"] == "/chat"
-    assert emitted[0]["room"] == user_room(
-        clinic.id,
-        user.id,
-        user.token_version,
-    )
+    assert emitted[0]["room"] == authorized_outbox_recipient
     assert emitted[0]["payload"]["event_id"] == event_id
     assert emitted[0]["payload"]["clinic_id"] == clinic.id
     assert emitted[0]["payload"]["conversation_id"] == 801
@@ -201,11 +201,7 @@ def test_chat_successful_emit_with_local_ack_failure_is_retried_safely(
 
     assert emitted[1]["event_name"] == "message.created"
     assert emitted[1]["namespace"] == "/chat"
-    assert emitted[1]["room"] == user_room(
-        clinic.id,
-        user.id,
-        user.token_version,
-    )
+    assert emitted[1]["room"] == authorized_outbox_recipient
 
 
 def test_chat_local_ack_failure_does_not_mark_event_processed(

@@ -171,9 +171,17 @@ def test_socket_rechecks_membership_after_revocation(app, world, db):
 
 
 def test_chat_worker_filters_foreign_recipients_and_ignores_payload_clinic_override(
-    world, monkeypatch
+    world, monkeypatch, app
 ):
     w=world
+    # Real owned Redis room registration for this worker test.
+    import redis
+    from app import extensions
+    from app.tests.saas.socket_session_test_support import registered_room
+    connection = redis.Redis.from_url(app.config["REDIS_URL"], decode_responses=True)
+    monkeypatch.setattr(extensions, "redis_client", connection)
+    room_a = registered_room(w['admin_a'], w['a'].id)
+    room_b = registered_room(w['admin_b'], w['b'].id)
     delivered=[]
     monkeypatch.setattr(chat_outbox_task.ChatSecurityService,
         'get_active_conversation_recipient_user_ids',
@@ -187,5 +195,6 @@ def test_chat_worker_filters_foreign_recipients_and_ignores_payload_clinic_overr
     event_name,payload,kwargs=delivered[0]
     assert payload['clinic_id']==w['a'].id
     assert event_name=='message.created'
-    assert kwargs['room']==chat_socket.user_room(
-        w['a'].id,w['admin_a'].id,w['admin_a'].token_version)
+    assert kwargs['room']==room_a
+    assert kwargs['room']!=room_b
+    connection.close()

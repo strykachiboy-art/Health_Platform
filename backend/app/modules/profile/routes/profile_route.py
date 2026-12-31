@@ -10,7 +10,7 @@ from app.core.storage.storage_service import (
     delete_file,
     save_profile_image,
 )
-from app.core.utils.decorators import role_required
+from app.core.utils.decorators import role_required, login_required, get_current_clinic_id
 
 from app.modules.clinic.services.clinic_operating_modes import operating_status
 from app.modules.profile.schemas.profile_schema import (
@@ -117,9 +117,12 @@ def get_my_profile():
 
 
 @profile_bp.get("/<int:user_id>")
+@login_required
 def get_user_profile(user_id: int):
     profile = get_public_profile(
         user_id=user_id,
+        actor_user_id=_current_user_id(),
+        clinic_id=get_current_clinic_id(required=False),
     )
 
     return jsonify(

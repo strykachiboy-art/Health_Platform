@@ -8,9 +8,7 @@ from app.modules.clinic.models.clinic_model import Clinic
 from app.modules.clinic.services.tenant_boundary import (
     TenantAccessDenied, require_tenant_clinic_access,
 )
-from app.modules.chat.realtime.chat_socket import (
-    user_room,
-)
+from app.modules.chat.realtime.session_rooms import authorized_access_rooms
 from app.modules.chat.services.chat_security_service import (
     ChatSecurityService,
 )
@@ -75,11 +73,11 @@ def _emit_outbox_event(event) -> None:
         )
     )
 
-    clinic = db.session.get(Clinic, event.clinic_id)
+    clinic = db.session.get(Clinic, event.clinic_id, populate_existing=True)
     if clinic is None:
         raise ValueError("Chat event clinic unavailable")
     for user_id in recipient_user_ids:
-        recipient = db.session.get(User, user_id)
+        recipient = db.session.get(User, user_id, populate_existing=True)
         if recipient is None or not recipient.is_active:
             continue
         try:
@@ -91,16 +89,8 @@ def _emit_outbox_event(event) -> None:
         except TenantAccessDenied:
             # Revoked or cross-tenant recipients never receive live events.
             continue
-        socketio.emit(
-            event_name,
-            payload,
-            room=user_room(
-                event.clinic_id,
-                user_id,
-                recipient.token_version,
-            ),
-            namespace="/chat",
-        )
+        for room in authorized_access_rooms(event.clinic_id, user_id, recipient.token_version):
+            socketio.emit(event_name, payload, room=room, namespace="/chat")
 
 
 @celery.task(

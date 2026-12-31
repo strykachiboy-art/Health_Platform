@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from app.tests.saas.socket_session_test_support import registered_room
 
 from app.extensions import db
 from app.modules.chat.models.chat_outbox_model import ChatOutbox
@@ -57,7 +58,10 @@ def _get_event(
 def authorized_outbox_recipient(
     monkeypatch,
     user,
+    request,
 ):
+    # The pre-emission worker crash test deliberately never enters delivery.
+    room = None if request.node.name == "test_chat_worker_crash_leaves_processing_event_for_stale_recovery" else registered_room(user, user.clinic_id)
     monkeypatch.setattr(
         chat_outbox_task.ChatSecurityService,
         "get_active_conversation_recipient_user_ids",
@@ -65,6 +69,7 @@ def authorized_outbox_recipient(
             user.id,
         ],
     )
+    return room
 
 
 def test_chat_worker_crash_leaves_processing_event_for_stale_recovery(
@@ -145,6 +150,7 @@ def test_recovered_chat_event_is_reprocessed_successfully(
     clinic,
     user,
     monkeypatch,
+    authorized_outbox_recipient,
 ):
     emitted = []
 
@@ -231,11 +237,7 @@ def test_recovered_chat_event_is_reprocessed_successfully(
 
     assert emission["event_name"] == "message.created"
     assert emission["namespace"] == "/chat"
-    assert emission["room"] == user_room(
-        clinic.id,
-        user.id,
-        user.token_version,
-    )
+    assert emission["room"] == authorized_outbox_recipient
     assert emission["payload"]["event_id"] == event_id
     assert emission["payload"]["clinic_id"] == clinic.id
     assert emission["payload"]["conversation_id"] == 902

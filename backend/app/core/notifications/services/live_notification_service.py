@@ -35,23 +35,23 @@ def deliver(event):
     if not hints_enabled():
         return
     from app.core.notifications.services.notification_service import _gapb_external_delivery_authorized
-    from app.modules.chat.realtime.chat_socket import user_room
+    from app.modules.chat.realtime.session_rooms import authorized_access_rooms
     payload = event.payload
     if not isinstance(payload, dict) or set(payload) != {"notification_id"}:
         raise ValueError("Invalid notification outbox payload")
     nid = payload["notification_id"]
     if type(nid) is not int or nid <= 0:
         raise ValueError("Invalid notification reference")
-    row = db.session.get(Notification, nid)
+    row = db.session.get(Notification, nid, populate_existing=True)
     if row is None or row.clinic_id != event.clinic_id or row.channel != NotificationChannel.IN_APP:
         return
-    user = db.session.get(User, row.user_id)
+    user = db.session.get(User, row.user_id, populate_existing=True)
     if user is None or user.role in (Role.PATIENT, Role.SUPER_ADMIN) or not _gapb_external_delivery_authorized(row):
         return
     # A hint is not a ring or an access grant. Never publish the notification ID,
     # source record, clinic ID, title, or user ID. Fetch via authenticated HTTP.
-    socketio.emit(EVENT, {"kind": "inbox_changed"},
-                  room=user_room(row.clinic_id, row.user_id, user.token_version), namespace="/chat")
+    for room in authorized_access_rooms(row.clinic_id, row.user_id, user.token_version):
+        socketio.emit(EVENT, {"kind": "inbox_changed"}, room=room, namespace="/chat")
 
 
 @celery.task(name="reconcile_staged_due_calls")

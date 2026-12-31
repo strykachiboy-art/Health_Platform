@@ -51,9 +51,11 @@ def test_live_opaque_transaction_and_egress_revocation(db,clinic,make_staff,monk
     assert len(events.emit('inventory_low_stock',clinic.id,101))==1
     db.session.commit()
     row=db.session.query(ChatOutbox).filter_by(event_type=live.EVENT).one()
+    from app.tests.saas.socket_session_test_support import registered_room
+    room=registered_room(staff.user,clinic.id)
     emit=Mock(); monkeypatch.setattr(live.socketio,'emit',emit)
     worker._emit_outbox_event(row)
-    emit.assert_called_once_with(live.EVENT,{'kind':'inbox_changed'},room=user_room(clinic.id,staff.user_id,staff.user.token_version),namespace='/chat')
+    emit.assert_called_once_with(live.EVENT,{'kind':'inbox_changed'},room=room,namespace='/chat')
     emit.reset_mock(); membership.is_active=False; db.session.commit()
     worker._emit_outbox_event(row); emit.assert_not_called()
 

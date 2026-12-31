@@ -207,7 +207,8 @@ def create_app(config_name=None):
 
     with app.app_context():
         from app import models_registry  # noqa: F401
-        from app.modules.chat.realtime import chat_socket  # noqa: F401
+        from app.modules.chat.realtime import chat_socket
+        chat_socket.register_chat_socket_handlers()
         from app.modules.hie.providers.fhir_r4_provider import register_fhir_r4_provider
         register_fhir_r4_provider()
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from app.core.enums.appointment_enums import (
     AppointmentStatus,
@@ -20,18 +20,25 @@ def test_appointment_background_job_requires_matching_clinic(
     make_clinic,
     make_patient,
     make_staff,
+    app,
+    monkeypatch,
 ):
+    from app.core.enums.role_enums import Role
+    from app.core.notifications.models.notification_models import Notification
+    from app.tests.modules.chat.test_chat_management_boundary import grant
+    monkeypatch.setitem(app.config, "C8_APPOINTMENT_INBOX_ENABLED", True)
     clinic_a = make_clinic(name="Background Job Clinic A")
     clinic_b = make_clinic(name="Background Job Clinic B")
     patient_b = make_patient(clinic_b)
-    staff_b = make_staff(clinic_b)
+    staff_b = make_staff(clinic_b, role=Role.DOCTOR)
+    grant(db, clinic_b, staff_b.user)
 
     appointment = Appointment(
         clinic_id=clinic_b.id,
         patient_id=patient_b.id,
         staff_id=staff_b.id,
-        scheduled_start=datetime.now(),
-        scheduled_end=datetime.now() + timedelta(hours=1),
+        scheduled_start=datetime.now(timezone.utc) + timedelta(hours=1),
+        scheduled_end=datetime.now(timezone.utc) + timedelta(hours=2),
         status=AppointmentStatus.SCHEDULED,
         appointment_type=AppointmentType.IN_PERSON,
         reminder_sent=False,
@@ -49,6 +56,7 @@ def test_appointment_background_job_requires_matching_clinic(
 
     assert appointment.clinic_id == clinic_b.id
     assert appointment.reminder_sent is False
+    assert db.session.query(Notification).count() == 0
 
     appointment_service.send_appointment_reminder(
         clinic_b.id,
@@ -58,6 +66,8 @@ def test_appointment_background_job_requires_matching_clinic(
     db.session.refresh(appointment)
 
     assert appointment.reminder_sent is True
+    notices = db.session.query(Notification).all()
+    assert len(notices) == 1 and notices[0].clinic_id == clinic_b.id and notices[0].user_id == staff_b.user_id
 
 
 def test_notification_background_job_requires_matching_clinic(
