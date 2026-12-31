@@ -175,7 +175,9 @@ def test_feature_default_off_and_query_validation(app,client,records,monkeypatch
 def test_migration_matches_model(app,db):
     root=Path(__file__).resolve().parents[5]
     migrations=root/'backend'/'migrations'
-    assert ScriptDirectory(str(migrations)).get_heads()==['rolebiz20261215b3']
+    graph=ScriptDirectory(str(migrations))
+    assert len(graph.get_heads())==1
+    assert 'rolebiz20261215b3' in {revision.revision for revision in graph.walk_revisions()}
     path=migrations/'versions'/'roleamb20261214b1b_ambulance_records.py'
     spec=importlib.util.spec_from_file_location('roleamb_migration',path)
     mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)

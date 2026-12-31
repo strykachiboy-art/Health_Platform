@@ -40,9 +40,25 @@ def permitted_endpoint(method, endpoint):
 
 def support_session_allowed(user):
     from app.extensions import db
-    if not has_request_context() or current_app.config.get('RBAC_SUPPORT_PROFILE_ENABLED') is not True:
+    if not has_request_context() or request.headers.get('X-Emergency-Access-ID') is not None:
         return False
-    if not permitted_endpoint(request.method, request.endpoint):
+    # Separate provider-only SaaS endpoints, no implicit tenant/staff grant.
+    # Existing JWT validation, revocation and service scope remain mandatory.
+    saas_enabled = current_app.testing and current_app.config.get('SAAS_S1B_CONTROL_STAGED_ENABLED') is True
+    endpoint = (request.method, request.endpoint)
+    if saas_enabled and endpoint in {
+        ('GET','saas_control.provider_list'), ('GET','saas_control.provider_detail'),
+        ('GET','saas_control.provider_region'),
+    }:
+        from app.modules.saas_control.service import provider_session_allowed
+        return provider_session_allowed(user)
+    if current_app.config.get('RBAC_SUPPORT_PROFILE_ENABLED') is not True:
+        return False
+    saas_customer = saas_enabled and endpoint in {
+        ('POST','saas_control.create_ticket'), ('GET','saas_control.list_tickets'),
+        ('GET','saas_control.ticket_detail'),
+    }
+    if not permitted_endpoint(request.method, request.endpoint) and not saas_customer:
         # RAD01 B2: narrow, test-only admission to three acquisition-facing
         # endpoints. The existing profile flag, onboarding/conversion receipt,
         # JWT revocation, tenant membership and per-exam grant checks remain.

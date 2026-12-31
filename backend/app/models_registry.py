@@ -532,3 +532,7 @@ register_conversion_table(_rbac_profile_db.metadata)
 # RBAC-PROFILE-01 B4: reviewed new-account receipts.
 from app.modules.access_control.support_onboarding import register_onboarding_table
 register_onboarding_table(_rbac_profile_db.metadata)
+
+# S1-B staged, independent control-plane schema.
+from app.modules.saas_control.schema import register_tables as _register_saas_s1b
+_register_saas_s1b(_rbac_profile_db.metadata)

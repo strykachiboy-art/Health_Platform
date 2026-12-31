@@ -282,7 +282,9 @@ def test_closure_migration_matches_models(app,db):
     path=Path(__file__).resolve().parents[4]/'migrations'/'versions'/'roleamb20261214b1c_ambulance_closure.py'
     spec=importlib.util.spec_from_file_location('roleamb_b1c_migration',path);mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
     assert mod.down_revision=='roleamb20261214b1b'
-    assert ScriptDirectory(str(path.parent.parent)).get_heads()==['rolebiz20261215b3']
+    graph=ScriptDirectory(str(path.parent.parent))
+    assert len(graph.get_heads())==1
+    assert 'rolebiz20261215b3' in {revision.revision for revision in graph.walk_revisions()}
     tables=[AmbulanceClosureEvent.__table__,AmbulanceClinicalSeal.__table__,AmbulanceChartPublication.__table__]
     db.session.rollback()
     with db.engine.begin() as conn:

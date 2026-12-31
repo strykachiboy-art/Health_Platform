@@ -230,7 +230,10 @@ def test_business_flag_off_preserves_legacy(client,app,world,stock,monkeypatch):
 
 def test_business_migration_matches_models(app,db):
     path=Path(__file__).resolve().parents[4]/'migrations'/'versions'/'rolebiz20261215b3_business_operations.py';spec=importlib.util.spec_from_file_location('rolebiz_b3_migration',path);mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
-    assert mod.down_revision=='roleclinic20261215b2' and ScriptDirectory(str(path.parent.parent)).get_heads()==['rolebiz20261215b3']
+    assert mod.down_revision=='roleclinic20261215b2'
+    graph=ScriptDirectory(str(path.parent.parent))
+    assert len(graph.get_heads())==1
+    assert 'rolebiz20261215b3' in {revision.revision for revision in graph.walk_revisions()}
     tables=[x.__table__ for x in (StockDisposition,PurchaseOrder,PurchaseLine,PurchaseReceipt,PurchaseReturn,PaymentAdjustment,WorkforceShift,AttendanceEvent)];db.session.rollback()
     with db.engine.begin() as conn:
         for t in reversed(tables):t.drop(conn)

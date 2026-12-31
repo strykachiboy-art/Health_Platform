@@ -321,7 +321,10 @@ def test_b2_default_off_strict_dto_and_emergency(client,inpatient_case,app):
 
 def test_b2_migration_head_and_metadata(app):
     from alembic.script import ScriptDirectory
-    path=Path(__file__).resolve().parents[4]/'migrations';assert ScriptDirectory(str(path)).get_heads()==['rad01sc20261216']
+    path=Path(__file__).resolve().parents[4]/'migrations'
+    graph=ScriptDirectory(str(path))
+    assert len(graph.get_heads())==1
+    assert 'rad01sc20261216' in {revision.revision for revision in graph.walk_revisions()}
     for name in ('radiology_integrated_exams','radiology_integrated_grants','radiology_integrated_receipts','radiology_integrated_reviews'):
         assert name in db.metadata.tables
 

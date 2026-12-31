@@ -1,0 +1,97 @@
+"""CS01 staged HTTP entrypoints. No payment, patient, attachment or live provisioning."""
+from flask import Blueprint, current_app, jsonify, request
+from app.core.utils.decorators import transactional
+from app.core.exceptions import ValidationError
+from app.modules.saas_control import service as s
+
+saas_control_bp=Blueprint('saas_control',__name__,url_prefix='/saas/control')
+
+@saas_control_bp.before_request
+def staged_only():
+    if not current_app.testing or current_app.config.get('SAAS_S1B_CONTROL_STAGED_ENABLED') is not True:
+        return jsonify({'success':False,'error':'Not found'}),404
+    if request.headers.get('X-Emergency-Access-ID') is not None:s.deny()
+
+def body():
+    if request.content_length is not None and request.content_length>8192:raise ValidationError('Request too large')
+    if not request.is_json:raise ValidationError('JSON required')
+    data=request.get_json(silent=True)
+    if not isinstance(data,dict):raise ValidationError('JSON object required')
+    return data
+
+def result(value,status=200):
+    return jsonify({'success':True,'data':value}),status
+
+def no_query():
+    if request.args:raise ValidationError('Unexpected query fields')
+
+@saas_control_bp.put('/organizations/<uuid:oid>/region')
+@transactional
+def verify_region(oid):
+    no_query();return result(s.profile(oid,None,body()))
+
+@saas_control_bp.put('/organizations/<uuid:oid>/sites/<int:cid>/region')
+@transactional
+def verify_site_region(oid,cid):
+    no_query();return result(s.profile(oid,cid,body()))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/buyer-grants')
+@transactional
+def buyer_grant(oid):
+    no_query();return result(s.issue_grant(oid,body(),'buyer'),201)
+
+@saas_control_bp.post('/organizations/<uuid:oid>/provider-grants')
+@transactional
+def provider_grant(oid):
+    no_query();return result(s.issue_grant(oid,body(),'provider'),201)
+
+@saas_control_bp.post('/organizations/<uuid:oid>/buyer-grants/<uuid:ident>/revoke')
+@transactional
+def buyer_revoke(oid,ident):
+    no_query();s.exact(body(),());return result(s.revoke_grant(oid,ident,'buyer'))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/provider-grants/<uuid:ident>/revoke')
+@transactional
+def provider_revoke(oid,ident):
+    no_query();s.exact(body(),());return result(s.revoke_grant(oid,ident,'provider'))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/buyer-authority/check')
+@transactional
+def buyer_check(oid):
+    no_query();return result(s.buyer_authority(oid,body()))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/tickets')
+@transactional
+def create_ticket(oid):
+    no_query();return result(s.submit(oid,body()),201)
+
+def limit():
+    if set(request.args)-{'limit'} or len(request.args.getlist('limit'))>1:
+        raise ValidationError('Unexpected query fields')
+    try:return int(request.args.get('limit','50'))
+    except ValueError:raise ValidationError('Invalid list limit')
+
+@saas_control_bp.get('/organizations/<uuid:oid>/tickets')
+@transactional
+def list_tickets(oid):
+    return result(s.tickets(oid,limit=limit()))
+
+@saas_control_bp.get('/organizations/<uuid:oid>/tickets/<uuid:ident>')
+@transactional
+def ticket_detail(oid,ident):
+    no_query();return result(s.tickets(oid,ident))
+
+@saas_control_bp.get('/provider/organizations/<uuid:oid>/tickets')
+@transactional
+def provider_list(oid):
+    return result(s.tickets(oid,provider_mode=True,limit=limit()))
+
+@saas_control_bp.get('/provider/organizations/<uuid:oid>/tickets/<uuid:ident>')
+@transactional
+def provider_detail(oid,ident):
+    no_query();return result(s.tickets(oid,ident,provider_mode=True))
+
+@saas_control_bp.get('/provider/organizations/<uuid:oid>/region')
+@transactional
+def provider_region(oid):
+    no_query();return result(s.region_read(oid))

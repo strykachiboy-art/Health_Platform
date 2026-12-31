@@ -37,6 +37,11 @@ class Config:
         os.environ.get("CLINIC_EXTENDED_OPERATING_HOURS_ENABLED", "false").lower() == "true"
     )
 
+    # Staged commercial/support contracts; toggling is a separate release action.
+    SAAS_S1B_CONTROL_STAGED_ENABLED = (
+        os.environ.get("SAAS_S1B_CONTROL_STAGED_ENABLED", "false").lower() == "true"
+    )
+
     # Dedicated billing-only identity selector; never enables the patient directory.
     BILLING_PATIENT_SELECTION_STAGED_ENABLED = (
         os.environ.get("BILLING_PATIENT_SELECTION_STAGED_ENABLED", "false").lower() == "true"

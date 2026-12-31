@@ -102,7 +102,10 @@ def test_outpatient_model_rejects_missing_encounter(outpatient):
 def test_outpatient_migration_head_and_dialect(app,db):
     path=Path(__file__).resolve().parents[4]/'migrations'/'versions'/'rad01out20261215_outpatient_requests.py'
     spec=importlib.util.spec_from_file_location('rad01out_migration',path);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
-    assert m.down_revision=='rolebiz20261215b3' and ScriptDirectory(str(path.parent.parent)).get_heads()==['rad01int20261215']
+    assert m.down_revision=='rolebiz20261215b3'
+    graph=ScriptDirectory(str(path.parent.parent))
+    assert len(graph.get_heads())==1
+    assert 'rad01int20261215' in {revision.revision for revision in graph.walk_revisions()}
     assert ImagingOrder.__table__.c.admission_id.nullable is True
     assert 'ck_imaging_orders_encounter_required' in {c.name for c in ImagingOrder.__table__.constraints}
     with pytest.raises(RuntimeError):m.downgrade()

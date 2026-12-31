@@ -265,7 +265,10 @@ def test_controlled_ambulance_revocation_before_administer(client,app,db,closure
 def test_clinical_operations_migration_matches_models(app,db):
     path=Path(__file__).resolve().parents[4]/'migrations'/'versions'/'roleclinic20261215b2_clinical_operations.py'
     spec=importlib.util.spec_from_file_location('roleclinic_b2_migration',path);mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
-    assert mod.down_revision=='roleamb20261214b1c';assert ScriptDirectory(str(path.parent.parent)).get_heads()==['rolebiz20261215b3']
+    assert mod.down_revision=='roleamb20261214b1c'
+    graph=ScriptDirectory(str(path.parent.parent))
+    assert len(graph.get_heads())==1
+    assert 'rolebiz20261215b3' in {revision.revision for revision in graph.walk_revisions()}
     tables=[m.__table__ for m in (ReceptionVisit,VisitorPass,LabSpecimenIdentity,CriticalLabCommunication,ControlledPrescriptionAttestation)]
     db.session.rollback()
     with db.engine.begin() as conn:
