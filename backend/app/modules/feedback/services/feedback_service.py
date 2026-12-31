@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import func
+from flask import has_request_context
+from flask_jwt_extended import get_jwt_identity
 
 from app.core.auth.user.models.user_model import User
 from app.core.audit.services.audit_service import create_audit_log
@@ -23,7 +25,7 @@ from app.core.exceptions import (
     NotFoundError,
     ValidationError,
 )
-from app.core.utils.decorators import transactional
+from app.core.utils.decorators import transactional, get_current_clinic_id
 from app.core.idempotency.services.idempotency_service import normalize_idempotency_key, reserve_idempotency_operation
 from app.core.offline_operations.services.disposition_service import assert_operation_not_disposed
 from app.extensions import db
@@ -154,6 +156,11 @@ def _get_actor(
         actor_user_id,
         "Actor user ID",
     )
+    if has_request_context():
+        # A route or service adapter cannot swap the signed request actor.
+        get_current_clinic_id()
+        if str(get_jwt_identity()) != str(actor_user_id):
+            raise NotFoundError("Requested feedback scope was not found")
 
     actor = db.session.get(
         User,
@@ -203,6 +210,17 @@ def _resolve_actor_clinic(
             "Clinic ID",
         )
 
+    if has_request_context():
+        selected = get_current_clinic_id(required=True)
+        if str(get_jwt_identity()) != str(actor.id):
+            raise NotFoundError("Requested feedback scope was not found")
+        if clinic_id is not None and clinic_id != selected:
+            raise NotFoundError("Requested feedback scope was not found")
+        return selected
+
+    # Preserve the existing non-HTTP domain/system contract. These internal
+    # callers still receive the legacy assignment/explicit-scope check;
+    # their worker authority is reviewed independently in S1-C.
     if actor.clinic_id is None:
         raise ValidationError(
             "Authenticated user is not assigned to a clinic"
@@ -233,10 +251,7 @@ def _ensure_clinic_access(
     if role == Role.SUPER_ADMIN:
         return
 
-    if actor.clinic_id != clinic_id:
-        raise NotFoundError(
-            "Requested feedback scope was not found"
-        )
+    _resolve_actor_clinic(actor, clinic_id)
 
 
 def _is_active_staff(
@@ -360,11 +375,10 @@ def _validate_target_actor_access(
     if role == Role.SUPER_ADMIN:
         return
 
-    _get_user_in_clinic(
-        actor_user_id,
-        clinic_id,
-        active_only=True,
-    )
+    if has_request_context():
+        _resolve_actor_clinic(actor, clinic_id)
+    else:
+        _get_user_in_clinic(actor_user_id, clinic_id, active_only=True)
 
     if role == Role.ADMIN:
         return
@@ -712,7 +726,7 @@ def _create_feedback_without_nested_transaction(
         )
     else:
         resolved_clinic_id = _resolve_actor_clinic(
-            actor,
+            actor, clinic_id,
         )
 
     ensure_clinic_active(
@@ -868,7 +882,7 @@ def get_feedback_for_actor(
         return feedback
 
     resolved_clinic_id = _resolve_actor_clinic(
-        actor,
+        actor, clinic_id,
     )
 
     feedback = _get_feedback(
@@ -918,7 +932,7 @@ def list_feedback(
         )
     else:
         resolved_clinic_id = _resolve_actor_clinic(
-            actor,
+            actor, clinic_id,
         )
 
     statement = db.select(
@@ -943,7 +957,7 @@ def list_feedback(
     if not _can_manage_feedback(actor):
         if not _can_view_all_feedback(
             actor,
-            resolved_clinic_id or actor.clinic_id,
+            resolved_clinic_id,
         ):
             statement = statement.where(
                 Feedback.submitted_by_user_id
@@ -1122,7 +1136,7 @@ def manage_feedback(
         )
         if role == Role.SUPER_ADMIN
         else _resolve_actor_clinic(
-            actor,
+            actor, clinic_id,
         )
     )
 
@@ -1327,7 +1341,7 @@ def _manage_feedback_without_nested_transaction(
         )
         if role == Role.SUPER_ADMIN
         else _resolve_actor_clinic(
-            actor,
+            actor, clinic_id,
         )
     )
 

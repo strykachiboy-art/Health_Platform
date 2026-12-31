@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import func
+from flask import has_request_context
+from flask_jwt_extended import get_jwt_identity
 
 from app.core.auth.user.models.user_model import User
 from app.core.audit.services.audit_service import create_audit_log
@@ -15,7 +17,7 @@ from app.core.exceptions import (
     NotFoundError,
     ValidationError,
 )
-from app.core.utils.decorators import transactional
+from app.core.utils.decorators import transactional, get_current_clinic_id
 from app.extensions import db
 from app.modules.feedback.models.feedback_comment_model import (
     FeedbackComment,
@@ -25,7 +27,7 @@ from app.modules.feedback.schemas.feedback_comment_schema import (
     FeedbackCommentCreateSchema,
 )
 from app.modules.feedback.services.feedback_service import (
-    get_feedback_for_actor,
+    get_feedback_for_actor, _resolve_actor_clinic,
 )
 from app.modules.staff.models.staff_model import Staff
 
@@ -84,6 +86,10 @@ def _get_actor(
         actor_user_id,
         "Actor user ID",
     )
+    if has_request_context():
+        get_current_clinic_id()
+        if str(get_jwt_identity()) != str(actor_user_id):
+            raise NotFoundError("Requested feedback scope was not found")
 
     actor = db.session.get(
         User,
@@ -225,10 +231,7 @@ def _validate_comment_access(
     if role == Role.SUPER_ADMIN:
         return
 
-    if actor.clinic_id != feedback.clinic_id:
-        raise NotFoundError(
-            f"Feedback {feedback.id} not found"
-        )
+    _resolve_actor_clinic(actor, feedback.clinic_id)
 
     if role in {
         Role.ADMIN,
@@ -319,6 +322,8 @@ def get_feedback_comment(
         actor_user_id,
     )
 
+    if _get_role(actor) != Role.SUPER_ADMIN:
+        clinic_id = _resolve_actor_clinic(actor, clinic_id)
     comment = _get_comment(
         comment_id,
         feedback_id=feedback_id,
@@ -452,6 +457,8 @@ def update_feedback_comment(
             "Comment body cannot exceed 10000 characters"
         )
 
+    if _get_role(actor) != Role.SUPER_ADMIN:
+        clinic_id = _resolve_actor_clinic(actor, clinic_id)
     comment = _get_comment(
         comment_id,
         feedback_id=feedback_id,

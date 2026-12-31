@@ -16,6 +16,21 @@ from app.modules.feedback.models.feedback_comment_model import (
 from app.modules.feedback.models.feedback_model import Feedback
 
 
+def _grant_feedback_site(db, user, clinic):
+    from app.modules.clinic.models.organization_model import TenantMembership, ClinicMembership
+    if db.session.scalar(db.select(TenantMembership).where(
+        TenantMembership.organization_id == clinic.organization_id,
+        TenantMembership.user_id == user.id)) is None:
+        db.session.add(TenantMembership(organization_id=clinic.organization_id, user_id=user.id,
+            role="member", status="active", is_active=True))
+        db.session.flush()
+    if db.session.scalar(db.select(ClinicMembership).where(
+        ClinicMembership.clinic_id == clinic.id, ClinicMembership.user_id == user.id)) is None:
+        db.session.add(ClinicMembership(organization_id=clinic.organization_id, user_id=user.id,
+            clinic_id=clinic.id, role=user.role.value, is_active=True))
+        db.session.flush()
+
+
 def test_feedback_core_e2e(
     client,
     db,
@@ -46,6 +61,8 @@ def test_feedback_core_e2e(
         last_name="Nine",
     )
 
+    _grant_feedback_site(db, admin, clinic)
+    _grant_feedback_site(db, staff.user, clinic)
     admin_login = e2e_login(
         "e2e-g9-feedback-admin@test.com",
     )
@@ -479,6 +496,7 @@ def test_feedback_core_e2e(
         last_name="Feedback",
     )
 
+    _grant_feedback_site(db, second_admin, second_clinic)
     second_admin_login = e2e_login(
         "e2e-g9-feedback-other-admin@test.com",
     )

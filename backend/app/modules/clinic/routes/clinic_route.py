@@ -169,12 +169,12 @@ def _get_authorized_clinic(clinic_id: int, *, parent=False):
     if type(clinic_id) is not int or clinic_id <= 0:
         return jsonify({'error': 'Invalid clinic ID'}), 400
     user = _get_current_user()
-    clinic = db.session.get(Clinic, clinic_id)
-    if clinic is None:
-        return jsonify({'error': f'{"Parent clinic" if parent else "Clinic"} {clinic_id} not found'}), 404
-    # The two root registry routes retain their existing platform role gate.
-    # Admin-only mutation routes independently exclude Super Admin.
+    # Only the pre-existing platform registry authority may distinguish an
+    # absent clinic from an existing one. Tenant callers always pass the same
+    # membership guard for unknown and foreign IDs.
     if user.role is Role.SUPER_ADMIN:
+        if db.session.get(Clinic, clinic_id) is None:
+            return jsonify({'error': f'{"Parent clinic" if parent else "Clinic"} {clinic_id} not found'}), 404
         return None
     from flask_jwt_extended import get_jwt
     claims = get_jwt()

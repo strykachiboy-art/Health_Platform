@@ -74,9 +74,6 @@ def _get_current_user_id() -> int:
 def _get_optional_clinic_id():
     raw = request.args.get("clinic_id")
 
-    if raw is None or raw == "":
-        return None
-
     claims = get_jwt()
     raw_role = claims.get("role")
 
@@ -92,9 +89,14 @@ def _get_optional_clinic_id():
         ) from exc
 
     if role != Role.SUPER_ADMIN:
-        raise NotFoundError(
-            "Requested feedback scope was not found"
-        )
+        if raw is not None and raw != "":
+            raise NotFoundError("Requested feedback scope was not found")
+        # Normal actors cannot emit a clinic override. Bind every operation
+        # to the validated current JWT clinic, including reads and comments.
+        return get_current_clinic_id(required=True)
+
+    if raw is None or raw == "":
+        return None
 
     try:
         clinic_id = int(raw)
@@ -290,8 +292,14 @@ def create_feedback_route():
         )
 
         key = request.headers.get("Idempotency-Key")
+        # Do not add a platform create capability through a query parameter.
+        if request.args.get("clinic_id") not in (None, ""):
+            raise NotFoundError("Requested feedback scope was not found")
         if key is None:
-            feedback = create_feedback(actor_user_id=actor_user_id, payload=payload)
+            clinic_id = (None if get_jwt().get("role") == Role.SUPER_ADMIN.value
+                         else get_current_clinic_id(required=True))
+            feedback = create_feedback(actor_user_id=actor_user_id, payload=payload,
+                                       clinic_id=clinic_id)
         else:
             feedback = create_feedback(
                 actor_user_id=actor_user_id, payload=payload,

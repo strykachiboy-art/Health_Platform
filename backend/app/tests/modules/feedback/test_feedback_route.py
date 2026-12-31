@@ -26,7 +26,32 @@ def feedback_routes():
 
 
 def _auth_headers(auth_headers_for, user):
-    return auth_headers_for(user)
+    from app.core.enums.role_enums import Role
+    from app.extensions import db
+    from app.modules.clinic.models.clinic_model import Clinic
+    from app.modules.clinic.models.organization_model import TenantMembership, ClinicMembership
+    from app.core.auth.user.services.user_service import issue_auth_tokens
+    from flask import current_app
+    if user.role is Role.SUPER_ADMIN or user.clinic_id is None:
+        return auth_headers_for(user)
+    site = db.session.get(Clinic, user.clinic_id)
+    # Only this legacy mock-route helper receives explicit synthetic grants.
+    member = db.session.scalar(db.select(TenantMembership).where(
+        TenantMembership.organization_id == site.organization_id,
+        TenantMembership.user_id == user.id))
+    if member is None:
+        db.session.add(TenantMembership(organization_id=site.organization_id, user_id=user.id,
+            role="member", status="active", is_active=True))
+        db.session.flush()
+    grant = db.session.scalar(db.select(ClinicMembership).where(
+        ClinicMembership.clinic_id == site.id, ClinicMembership.user_id == user.id))
+    if grant is None:
+        db.session.add(ClinicMembership(organization_id=site.organization_id, user_id=user.id,
+            clinic_id=site.id, role=user.role.value, is_active=True))
+        db.session.flush()
+    with current_app.test_request_context():
+        pair = issue_auth_tokens(user, clinic_context_id=site.id)
+    return {"Authorization": "Bearer " + pair["access_token"]}
 
 
 def _feedback_payload():
@@ -74,7 +99,7 @@ def test_create_feedback_success(
         feedback_submitter.id
     )
 
-    assert "clinic_id" not in service.call_args.kwargs
+    assert service.call_args.kwargs["clinic_id"] == feedback_submitter.clinic_id
 
 
 def test_create_feedback_does_not_accept_client_actor_or_clinic(
@@ -196,7 +221,7 @@ def test_list_feedback_success(
         feedback_submitter.id
     )
 
-    assert service.call_args.kwargs["clinic_id"] is None
+    assert service.call_args.kwargs["clinic_id"] == feedback_submitter.clinic_id
 
 
 def test_list_feedback_forwards_pagination(

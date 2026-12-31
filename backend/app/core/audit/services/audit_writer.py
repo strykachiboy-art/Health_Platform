@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import text
+from flask import has_request_context
+from flask_jwt_extended import get_jwt, get_jwt_identity
 
 from app.core.audit.models.audit_model import AuditLog
 from app.core.audit.services.audit_redaction import (
@@ -95,11 +97,26 @@ def _resolve_clinic_id(
     *,
     user_id: Optional[int],
     clinic_id: Optional[int],
+    entity_type: str | None = None,
 ) -> Optional[int]:
     clinic_id = _normalize_optional_id(
         clinic_id,
         "Clinic ID",
     )
+
+    if entity_type in ("Feedback", "FeedbackComment") and has_request_context():
+        # Feedback writes now use the selected signed clinic. Keep the
+        # actor on the audit row and permit a different legacy assignment
+        # only through the same validated request authority.
+        from app.core.utils.decorators import get_current_clinic_id
+        from app.core.enums.role_enums import Role
+        selected = get_current_clinic_id()
+        if user_id is None or str(get_jwt_identity()) != str(user_id):
+            raise ValidationError("Audit actor does not match the authenticated request")
+        if get_jwt().get("role") != Role.SUPER_ADMIN.value:
+            if selected is None or clinic_id != selected:
+                raise ValidationError("Audit clinic does not match the selected clinic")
+            return selected
 
     if user_id is None:
         return clinic_id
@@ -324,6 +341,7 @@ def write_audit_log(
     resolved_clinic_id = _resolve_clinic_id(
         user_id=user_id,
         clinic_id=clinic_id,
+        entity_type=entity_type,
     )
 
     (

@@ -876,7 +876,7 @@ class TestGetClinicRoute:
             == "You do not have access to this clinic"
         )
 
-    def test_missing_clinic_returns_404(
+    def test_missing_clinic_returns_403(
         self,
         client,
         user,
@@ -889,11 +889,11 @@ class TestGetClinicRoute:
             headers=headers,
         )
 
-        assert response.status_code == 404
+        assert response.status_code == 403
 
         assert (
             response.get_json()["error"]
-            == "Clinic 99999 not found"
+            == "Tenant clinic access denied"
         )
 
     def test_zero_clinic_id_is_rejected_by_route(
@@ -1142,7 +1142,7 @@ class TestListClinicBranchesRoute:
 
         assert response.status_code == 403
 
-    def test_missing_parent_clinic_returns_404(
+    def test_missing_parent_clinic_returns_403(
         self,
         client,
         user,
@@ -1155,11 +1155,11 @@ class TestListClinicBranchesRoute:
             headers=headers,
         )
 
-        assert response.status_code == 404
+        assert response.status_code == 403
 
         assert (
             response.get_json()["error"]
-            == "Clinic 99999 not found"
+            == "Tenant clinic access denied"
         )
 
 
@@ -1250,7 +1250,7 @@ class TestCreateClinicBranchRoute:
         assert body["error"] == "Validation error"
         assert body["details"]
 
-    def test_create_branch_missing_parent_returns_404(
+    def test_create_branch_missing_parent_returns_403(
         self,
         client,
         user,
@@ -1266,11 +1266,11 @@ class TestCreateClinicBranchRoute:
             headers=headers,
         )
 
-        assert response.status_code == 404
+        assert response.status_code == 403
 
         assert (
             response.get_json()["error"]
-            == "Parent clinic 99999 not found"
+            == "Tenant clinic access denied"
         )
 
     def test_create_branch_duplicate_name_returns_409(
@@ -1372,7 +1372,7 @@ class TestUpdateClinicBranchConfigurationRoute:
 
         assert data["parent_clinic_id"] is None
 
-    def test_update_branch_configuration_missing_clinic_returns_404(
+    def test_update_branch_configuration_missing_clinic_returns_403(
         self,
         client,
         user,
@@ -1388,14 +1388,14 @@ class TestUpdateClinicBranchConfigurationRoute:
             headers=headers,
         )
 
-        assert response.status_code == 404
+        assert response.status_code == 403
 
         assert (
             response.get_json()["error"]
-            == "Clinic 99999 not found"
+            == "Tenant clinic access denied"
         )
 
-    def test_update_branch_configuration_invalid_parent_returns_404(
+    def test_update_branch_configuration_invalid_parent_returns_403(
         self,
         client,
         clinic,
@@ -1412,11 +1412,11 @@ class TestUpdateClinicBranchConfigurationRoute:
             headers=headers,
         )
 
-        assert response.status_code == 404
+        assert response.status_code == 403
 
         assert (
             response.get_json()["error"]
-            == "Parent clinic 99999 not found"
+            == "Tenant clinic access denied"
         )
 
     def test_update_branch_configuration_rejects_self_parent(
@@ -1517,7 +1517,7 @@ class TestUpdateClinicRoute:
         assert data["opening_time"] == "08:00:00"
         assert data["closing_time"] == "18:00:00"
 
-    def test_update_clinic_missing_clinic_returns_404(
+    def test_update_clinic_missing_clinic_returns_403(
         self,
         client,
         user,
@@ -1533,11 +1533,11 @@ class TestUpdateClinicRoute:
             headers=headers,
         )
 
-        assert response.status_code == 404
+        assert response.status_code == 403
 
         assert (
             response.get_json()["error"]
-            == "Clinic 99999 not found"
+            == "Tenant clinic access denied"
         )
 
     def test_update_clinic_invalid_timezone(
@@ -1700,7 +1700,7 @@ class TestUpdateClinicStatusRoute:
             == ClinicStatus.SUSPENDED.value
         )
 
-    def test_update_status_missing_clinic_returns_404(
+    def test_update_status_missing_clinic_returns_403(
         self,
         client,
         user,
@@ -1716,11 +1716,11 @@ class TestUpdateClinicStatusRoute:
             headers=headers,
         )
 
-        assert response.status_code == 404
+        assert response.status_code == 403
 
         assert (
             response.get_json()["error"]
-            == "Clinic 99999 not found"
+            == "Tenant clinic access denied"
         )
 
     def test_update_status_validation_error(
@@ -1818,7 +1818,7 @@ class TestUpdateClinicAICreditsRoute:
 
         assert response.status_code == 422
 
-    def test_add_ai_credits_missing_clinic_returns_404(
+    def test_add_ai_credits_missing_clinic_returns_403(
         self,
         client,
         user,
@@ -1834,11 +1834,11 @@ class TestUpdateClinicAICreditsRoute:
             headers=headers,
         )
 
-        assert response.status_code == 404
+        assert response.status_code == 403
 
         assert (
             response.get_json()["error"]
-            == "Clinic 99999 not found"
+            == "Tenant clinic access denied"
         )
 
     def test_add_ai_credits_validation_error(
@@ -1935,7 +1935,7 @@ class TestRegenerateClinicAPITokenRoute:
         assert second_token
         assert first_token != second_token
 
-    def test_regenerate_api_token_missing_clinic_returns_404(
+    def test_regenerate_api_token_missing_clinic_returns_403(
         self,
         client,
         user,
@@ -1948,11 +1948,11 @@ class TestRegenerateClinicAPITokenRoute:
             headers=headers,
         )
 
-        assert response.status_code == 404
+        assert response.status_code == 403
 
         assert (
             response.get_json()["error"]
-            == "Clinic 99999 not found"
+            == "Tenant clinic access denied"
         )
 
 
