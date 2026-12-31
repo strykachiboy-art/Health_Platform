@@ -95,3 +95,28 @@ def provider_detail(oid,ident):
 @transactional
 def provider_region(oid):
     no_query();return result(s.region_read(oid))
+
+# S2A: separate staged commercial review gate; no payment or clinical activation.
+@saas_control_bp.post('/catalog/plans')
+@transactional
+def catalog_plan():
+    from app.modules.saas_catalog import service
+    no_query();return result(service.publish_plan(body()),201)
+
+@saas_control_bp.post('/catalog/price-books')
+@transactional
+def catalog_price_book():
+    from app.modules.saas_catalog import service
+    no_query();return result(service.publish_book(body()),201)
+
+@saas_control_bp.post('/organizations/<uuid:oid>/entitlement-revisions')
+@transactional
+def entitlement_revision(oid):
+    from app.modules.saas_catalog import service
+    no_query();return result(service.revise(oid,body()),201)
+
+@saas_control_bp.get('/organizations/<uuid:oid>/entitlement-review')
+@transactional
+def entitlement_review(oid):
+    from app.modules.saas_catalog import service
+    no_query();return result(service.review(oid))

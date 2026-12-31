@@ -536,3 +536,7 @@ register_onboarding_table(_rbac_profile_db.metadata)
 # S1-B staged, independent control-plane schema.
 from app.modules.saas_control.schema import register_tables as _register_saas_s1b
 _register_saas_s1b(_rbac_profile_db.metadata)
+
+# S2A staged append-only commercial policy.
+from app.modules.saas_catalog.schema import register_tables as _register_saas_s2a
+_register_saas_s2a(_rbac_profile_db.metadata)
