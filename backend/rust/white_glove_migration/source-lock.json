@@ -1,0 +1,23 @@
+{
+  "contract": "wg-a.v1",
+  "backend_commit": "e0b0e25f3f22aef79883f3cfc79b39a8faf06ab0",
+  "backend_tree": "09059f8fdbc472310ff469984bb1135e61c677f6",
+  "reviewed_source_blobs": {
+    "backend/app/core/utils/decorators.py": "de63ee0a992d014c90b317fbaa2e291131d712a9",
+    "backend/app/core/auth/user/services/clinic_context_service.py": "361cb00d8685762b62b563b1414c7790b7a8c581",
+    "backend/app/modules/clinic/models/organization_model.py": "a7a8b72ef648ed0c0f626cddb183e4b88b250505",
+    "backend/app/modules/clinic/services/session_authority.py": "81145fec12d695ad6aae40599de094f93a7e5576",
+    "backend/app/modules/clinic/services/tenant_boundary.py": "c384da23fea90eb73922eb63d7a8cfef6f12e586",
+    "backend/app/modules/saas_control/service.py": "886c902216c14c9f14d920439df6f5e2da5f929f",
+    "backend/app/modules/patient/services/patient_service.py": "4b684fab30526f3dafb4e75f3a433912546d184d",
+    "backend/app/modules/staff/services/staff_service.py": "2816520c19b784226beb01d742dfb04efd5ec254",
+    "backend/app/modules/clinical_records/services/clinical_record_service.py": "1767faa0461cd0ddde30521e0621aca357e51f44",
+    "backend/app/modules/prescription/services/prescription_service.py": "da1e34a39c4566d6d6cbdd9ccca18fddf9bb6baf",
+    "backend/app/modules/lab/services/lab_service.py": "0343f0a17d148c9a1952269480f0f7d7cd8549e0",
+    "backend/app/modules/billing/services/billing_service.py": "a547f8bb54cfd5e4ea07329b888040044ecf7166",
+    "backend/app/modules/inventory/services/inventory_service.py": "37da476c9a65c2f15298b5007d5b511085e64f56",
+    "backend/app/modules/radiology/services/radc_report_service.py": "f1e9ddbdb393c737cccda4eb01e8bdd9c53e545e",
+    "backend/app/modules/consultation/services/consultation_service.py": "16806d4088143981eacfe9bdac67440062fa56bb"
+  },
+  "kind": "bounded authority and domain candidate review; not adapter qualification"
+}

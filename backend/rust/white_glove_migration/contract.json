@@ -1,0 +1,73 @@
+{
+  "version": "wg-a.v1",
+  "activation": "synthetic_only",
+  "clinical_writes": false,
+  "source_authority": {
+    "repository": "strykachiboy-art/Health_Platform",
+    "backend_commit": "e0b0e25f3f22aef79883f3cfc79b39a8faf06ab0",
+    "backend_tree": "09059f8fdbc472310ff469984bb1135e61c677f6",
+    "flutter_observed": "67ebb62c862aa3f5fe444cc4757cdd22e4fbb5d7"
+  },
+  "scope": {
+    "tenant": "canonical organization UUID",
+    "clinic": "explicit positive integer clinic ID",
+    "actor": "authenticated actor ID; trusted synthetic fixture only in WG-A",
+    "generation": "current actor-wide security generation",
+    "workspace": "bounded synthetic identifier unique per tenant and clinic",
+    "lease": "job, worker, generation, epoch, expiry; all required"
+  },
+  "data_classes": {
+    "metadata": "Allowed in WG-A: synthetic scope IDs, versions, digests and event types only",
+    "identity_and_staff": "WG-C candidate only; no account creation, role minting or silent merges",
+    "clinical": "WG-C/D reviewed clinical candidates; canonical persistence solely Flask WG-E",
+    "finance_inventory": "Reviewed exact amounts by currency and stock by item/location/version; no invented movement",
+    "documents": "WG-B immutable encrypted quarantine before interpretation; no real upload",
+    "credentials_tokens_patient_values": "Never accepted in WG-A"
+  },
+  "flask_import_interface": {
+    "status": "reserved_contract_not_implemented_or_authorized",
+    "version": "csp-wg-import.v1",
+    "open_session": {
+      "method": "POST",
+      "route": "/api/v1/migration/import-sessions",
+      "request_exact": ["operation_id","package_id","workspace_id","destination_clinic_id","manifest_sha256","mapping_sha256","transform_version","validator_version","approval_id","expires_at"],
+      "server_derived": ["actor_id","actor_security_generation","tenant_id","explicit_clinic_grant","approved_scope","entitlement_revision"],
+      "receipt": ["session_id","scope_digest","manifest_sha256","expires_at","state"],
+      "invariant": "Revalidate active signed session/tenant/clinic and migration-specific authority; reject stale or changed manifest and scope."
+    },
+    "validate_batch": {
+      "method": "POST",
+      "route": "/api/v1/migration/import-sessions/{session_id}/validate",
+      "request_exact": ["batch_id","manifest_sha256","mapping_sha256","payload_sha256","records"],
+      "receipt": ["batch_id","payload_sha256","candidate_count","accepted_count","rejected_count","excluded_count","review_blockers","validation_sha256"],
+      "invariant": "Disposable sandbox only; same reviewed domain validators; exact count reconciliation, zero production-visible records."
+    },
+    "submit_batch": {
+      "method": "POST",
+      "route": "/api/v1/migration/import-sessions/{session_id}/batches",
+      "request_exact": ["operation_id","batch_id","manifest_sha256","mapping_sha256","payload_sha256","validation_sha256","approval_id","records"],
+      "receipt": ["session_id","batch_id","payload_sha256","state","committed_count","rejected_count","excluded_count","destination_ids_versions","lineage_sha256","receipt_sha256"],
+      "invariant": "Atomic bounded domain persistence+lineage+receipt, exact idempotency, no commit without active independent approval when required."
+    },
+    "lookup_receipt": {
+      "method": "GET",
+      "route": "/api/v1/migration/import-sessions/{session_id}/batches/{batch_id}/receipt",
+      "invariant": "Revalidate scope; lookup before retry; exact known receipt only, unknown outcome pauses."
+    },
+    "reconcile": {
+      "method": "POST",
+      "route": "/api/v1/migration/import-sessions/{session_id}/reconcile",
+      "request_exact": ["operation_id","manifest_sha256","receipt_set_sha256"],
+      "receipt": ["source_count","committed_count","rejected_count","excluded_count","per_currency_totals","stock_totals","lineage_sha256","critical_deltas","report_sha256"],
+      "invariant": "No unexplained critical identity/clinical/financial delta; customer sign-off before closure."
+    },
+    "pause_or_remediate": {
+      "method": "POST",
+      "route": "/api/v1/migration/import-sessions/{session_id}/remediation",
+      "request_exact": ["operation_id","expected_version","action","approved_scope_id","reason_reference"],
+      "invariant": "Pre-cutover abort or migration-owned reviewed correction; never blanket rollback unrelated clinical care."
+    },
+    "bounds_to_qualify": "No live batch size or throughput promise. WG-D/E select and enforce tested per-family record and byte bounds; no access until then."
+  },
+  "release_ceiling": "WG-A local synthetic metadata; S4-S6 and WG-H remain closed"
+}
