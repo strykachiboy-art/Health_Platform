@@ -519,3 +519,53 @@ def management_budget_history(oid,pid):
         except ValueError:raise ValidationError('Invalid budget revision')
         s.integer(before,2**31-1)
     return result(management.budget_history(oid,pid,request.args.get('resource'),before))
+
+# S3E: no automatic payment, no new clinical authority.
+from app.modules.saas_governance import service as governance
+
+@saas_control_bp.get('/organizations/<uuid:oid>/usage/periods/<uuid:pid>/spend-cap')
+@transactional
+def governance_spend_view(oid,pid):
+    if set(request.args)!={'currency'} or len(request.args.getlist('currency'))!=1:raise ValidationError('Select one native currency')
+    return result(governance.view(oid,pid,request.args['currency']))
+
+@saas_control_bp.put('/organizations/<uuid:oid>/usage/periods/<uuid:pid>/spend-cap')
+@limiter.limit('10 per minute')
+@transactional
+def governance_spend_revise(oid,pid):
+    no_query();return result(governance.revise(oid,pid,body()))
+
+@saas_control_bp.get('/organizations/<uuid:oid>/governance/members')
+@transactional
+def governance_roster(oid):
+    if set(request.args)-{'after','limit'} or any(len(request.args.getlist(k))!=1 for k in request.args):raise ValidationError('Unexpected query fields')
+    try:after,n=int(request.args.get('after','0')),int(request.args.get('limit','25'))
+    except ValueError:raise ValidationError('Invalid page')
+    return result(governance.roster(oid,after,n))
+
+@saas_control_bp.put('/organizations/<uuid:oid>/governance/members/<int:uid>/commercial-role')
+@limiter.limit('10 per minute')
+@transactional
+def governance_member_change(oid,uid):
+    no_query();return result(governance.member_change(oid,uid,body()))
+
+@saas_control_bp.get('/organizations/<uuid:oid>/governance/delegates')
+@transactional
+def governance_delegates(oid):
+    no_query();return result(governance.delegates(oid))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/governance/delegates/<uuid:ident>/revoke')
+@limiter.limit('10 per minute')
+@transactional
+def governance_delegate_revoke(oid,ident):
+    no_query();return result(governance.revoke_delegate(oid,ident,body()))
+
+@saas_control_bp.get('/organizations/<uuid:oid>/usage/periods/<uuid:pid>/spend-cap/history')
+@transactional
+def governance_spend_history(oid,pid):
+    if set(request.args)-{'currency','before_revision'} or any(len(request.args.getlist(k))!=1 for k in request.args):raise ValidationError('Unexpected query fields')
+    before=None
+    if 'before_revision' in request.args:
+        try:before=int(request.args['before_revision'])
+        except ValueError:raise ValidationError('Invalid cursor')
+    return result(governance.history(oid,pid,request.args.get('currency'),before))

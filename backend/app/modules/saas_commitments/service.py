@@ -224,6 +224,8 @@ def approve_customer(oid,ident,data):
     gid=s.uuid(data['grant_id'])
     if c['status']=='customer_approved' and c['buyer_id']==u.id and c['grant_id']==gid:return quote_view(oid,ident)
     if c['status']!='quoted':conflict()
+    from app.modules.saas_governance import service as governance
+    governance.enforce(oid,q,c)
     change(oid,ident,status='customer_approved',buyer_id=u.id,grant_id=gid,customer_at=s.utcnow())
     s.audit(oid,u,'commercial_customer_approved',ident)
     return quote_view(oid,ident)
@@ -252,6 +254,8 @@ def approve_provider(oid,ident,data):
     if until>s.utc(q['expires_at']) or until.date()<date.fromisoformat(snap['effective_on']):conflict()
     if c['status']=='reserved' and c['approved_by']==u.id and c['provider_ref']==ref and s.utc(c['reserved_until'])==until:return quote_view(oid,ident)
     if c['status']!='customer_approved':conflict()
+    from app.modules.saas_governance import service as governance
+    governance.enforce(oid,q,c)
     kind=snap['kind']
     if kind=='expansion' and reserved_count(oid,kind)>=snap['policy']['remaining_capacity']:conflict()
     if kind=='subscription':
@@ -286,6 +290,8 @@ def checkout(oid,ident,data):
     current(oid,q);check_buyer(oid,q,c)
     if c['status'] not in ('reserved','checkout') or s.utcnow()>=s.utc(c['reserved_until']):conflict()
     check_checker(q,c)
+    from app.modules.saas_governance import service as governance
+    governance.enforce(oid,q,c)
     ref,_=merchant()
     # Existing Paystack codec uses two decimals. Never silently round or mix.
     if q['minor_digits']!=2:raise ValidationError('No reviewed staged payment adapter for this currency precision')

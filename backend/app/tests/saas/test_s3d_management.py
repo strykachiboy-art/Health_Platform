@@ -168,7 +168,7 @@ def test_migration_graph_and_pg_rehearsal(app,db):
     from alembic.operations import Operations
     import importlib.util
     from pathlib import Path
-    root=Path(__file__).resolve().parents[3]/'migrations';graph=ScriptDirectory(str(root));assert graph.get_heads()==['saas3d20270101']
+    root=Path(__file__).resolve().parents[3]/'migrations';graph=ScriptDirectory(str(root));assert graph.get_heads()==['saas3e20270101']
     spec=importlib.util.spec_from_file_location('s3d_migration',root/'versions'/'saas3d20270101_management.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
     assert m.down_revision=='saas3c20270101'
     with pytest.raises(RuntimeError,match='forward-only'):m.downgrade()

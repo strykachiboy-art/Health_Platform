@@ -558,3 +558,6 @@ _register_saas_s3c(_rbac_profile_db.metadata)
 
 from app.modules.saas_management.schema import register_tables as _register_saas_s3d
 _register_saas_s3d(_rbac_profile_db.metadata)
+
+from app.modules.saas_governance.schema import register_tables as _register_saas_s3e
+_register_saas_s3e(_rbac_profile_db.metadata)
