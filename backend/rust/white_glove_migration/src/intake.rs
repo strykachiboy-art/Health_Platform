@@ -110,8 +110,13 @@ impl Key {
         m.verify_slice(sig).map_err(|_| Error::Denied)
     }
     fn seal(&self, raw: &[u8], aad: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
-        let cipher =
-            Aes256Gcm::new_from_slice(&self.derive(b"wg-b1-encrypt")).map_err(|_| Error::Store)?;
+        self.seal_for(b"wg-b1-encrypt", raw, aad)
+    }
+    pub(crate) fn seal_mapping(&self, raw: &[u8], aad: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
+        self.seal_for(b"wg-c1-encrypt", raw, aad)
+    }
+    fn seal_for(&self, purpose: &[u8], raw: &[u8], aad: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
+        let cipher = Aes256Gcm::new_from_slice(&self.derive(purpose)).map_err(|_| Error::Store)?;
         // Fallible OS RNG; no caller-selected nonce.
         use aes_gcm::aead::rand_core::RngCore;
         let mut bytes = [0u8; 12];
@@ -123,10 +128,16 @@ impl Key {
         Ok((bytes.to_vec(), data))
     }
     fn open(&self, nonce: &[u8], data: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
+        self.open_for(b"wg-b1-encrypt", nonce, data, aad)
+    }
+    pub(crate) fn open_mapping(&self, nonce: &[u8], data: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
+        self.open_for(b"wg-c1-encrypt", nonce, data, aad)
+    }
+    fn open_for(&self, purpose: &[u8], nonce: &[u8], data: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
         if nonce.len() != 12 {
             return Err(Error::Denied);
         }
-        Aes256Gcm::new_from_slice(&self.derive(b"wg-b1-encrypt"))
+        Aes256Gcm::new_from_slice(&self.derive(purpose))
             .map_err(|_| Error::Store)?
             .decrypt(Nonce::from_slice(nonce), Payload { msg: data, aad })
             .map_err(|_| Error::Denied)
@@ -661,4 +672,62 @@ fn schema(tx: &Transaction<'_>) -> Result<()> {
         return Err(Error::Denied);
     }
     Ok(())
+}
+
+/// C1 uses only a current, authenticated, immutable profiled source.
+/// No caller-provided candidate bytes, profile digest, or scanner result.
+pub(crate) struct ReviewedSource {
+    pub owner: i64,
+    pub format: Format,
+    pub digest: String,
+    pub profile_digest: String,
+    pub bytes: Vec<u8>,
+}
+pub(crate) fn reviewed_source(
+    tx: &Transaction<'_>,
+    scope: &Scope,
+    workspace: &str,
+    upload: &str,
+    key: &Key,
+    now: i64,
+) -> Result<ReviewedSource> {
+    schema(tx)?;
+    let r = Request {
+        contract: CONTRACT.into(),
+        scope: scope.clone(),
+        workspace: workspace.into(),
+        upload: upload.into(),
+        operation_id: None,
+        command: Command::Status,
+    };
+    let u = load(tx, &r)?;
+    if u.tag != key.tag() || u.state != "profiled" || now >= u.until {
+        return Err(Error::Denied);
+    }
+    let (source_digest,result,nonce,cipher,profile_digest):(String,String,Vec<u8>,Vec<u8>,String)=tx.query_row(
+      "SELECT digest,result,nonce,ciphertext,profile_digest FROM wgb_review WHERE tenant=? AND clinic=? AND workspace=? AND upload=?",
+      params![scope.tenant,scope.clinic,workspace,upload],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional()?.ok_or(Error::Denied)?;
+    if source_digest != u.digest || result != "profiled" || !valid_digest(&profile_digest) {
+        return Err(Error::Denied);
+    }
+    let profile = key.open(
+        &nonce,
+        &cipher,
+        &aad(&r, &u, "profile", -1, &profile_digest, 0),
+    )?;
+    if hash(&profile) != profile_digest {
+        return Err(Error::Denied);
+    }
+    let profile: Value = serde_json::from_slice(&profile).map_err(|_| Error::Denied)?;
+    if profile["source_sha256"] != u.digest || profile["ready_for_import"] != false {
+        return Err(Error::Denied);
+    }
+    let bytes = assemble(tx, &r, &u, key)?;
+    Ok(ReviewedSource {
+        owner: u.owner,
+        format: u.format,
+        digest: u.digest,
+        profile_digest,
+        bytes,
+    })
 }

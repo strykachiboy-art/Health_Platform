@@ -1,4 +1,4 @@
-use csp_white_glove_migration::{intake, Request, Store};
+use csp_white_glove_migration::{intake, mapping, Request, Store};
 use serde_json::json;
 use std::{
     io::{self, Read},
@@ -8,7 +8,7 @@ use std::{
 fn run() -> Result<serde_json::Value, String> {
     let a: Vec<_> = std::env::args_os().collect();
     if a.len() != 4 || a[1] != "--synthetic-only" {
-        return Err("usage: csp_white_glove_migration --synthetic-only init|execute|enable-intake|intake PATH".into());
+        return Err("usage: csp_white_glove_migration --synthetic-only init|execute|enable-intake|intake|enable-mapping|mapping PATH".into());
     }
     let path = Path::new(&a[3]);
     if a[2] == "init" {
@@ -23,11 +23,22 @@ fn run() -> Result<serde_json::Value, String> {
             .map_err(|e| format!("{e:?}"))?;
         return Ok(json!({"status":"enabled_synthetic_intake","clinical_writes":false}));
     }
+    if a[2] == "enable-mapping" {
+        Store::open(path)
+            .and_then(|mut s| s.enable_mapping())
+            .map_err(|e| format!("{e:?}"))?;
+        return Ok(json!({"status":"enabled_synthetic_mapping","clinical_writes":false}));
+    }
+    let is_mapping = a[2] == "mapping";
     let is_intake = a[2] == "intake";
-    if a[2] != "execute" && !is_intake {
+    if a[2] != "execute" && !is_intake && !is_mapping {
         return Err("invalid command".into());
     }
-    let limit = if is_intake { 65536 } else { 16384 };
+    let limit = if is_intake || is_mapping {
+        65536
+    } else {
+        16384
+    };
     let mut input = Vec::new();
     io::stdin()
         .take(limit + 1)
@@ -42,6 +53,16 @@ fn run() -> Result<serde_json::Value, String> {
         .as_secs()
         .try_into()
         .map_err(|_| "clock error")?;
+    if is_mapping {
+        let req: mapping::Request =
+            serde_json::from_slice(&input).map_err(|_| "invalid mapping request")?;
+        let v = std::env::var("CSP_WG_SYNTHETIC_KEY_BASE64")
+            .map_err(|_| "synthetic key unavailable")?;
+        let key = intake::Key::from_base64(&v).map_err(|e| format!("{e:?}"))?;
+        return Store::open(path)
+            .and_then(|mut s| s.execute_mapping(&req, &key, now))
+            .map_err(|e| format!("{e:?}"));
+    }
     if is_intake {
         let req: intake::Request =
             serde_json::from_slice(&input).map_err(|_| "invalid intake request")?;

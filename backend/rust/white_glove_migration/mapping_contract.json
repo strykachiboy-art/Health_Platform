@@ -1,0 +1,70 @@
+{
+  "version": "wg-c1.v1",
+  "base_commit": "193ac2db4daccd1a1f28f643c4eba219bf0d9f41",
+  "base_tree": "88f3defb392ae712058b5604855d366f83007f8f",
+  "activation": "synthetic_only",
+  "clinical_writes": false,
+  "ready_for_import": false,
+  "clinical_validation": false,
+  "transform_version": "wg-c1-transform.v1",
+  "validator_version": "wg-c1-precheck.v1",
+  "domains": [
+    "patient",
+    "staff",
+    "department"
+  ],
+  "qualified_source_formats": [
+    "csv",
+    "tsv",
+    "json",
+    "xlsx",
+    "xml",
+    "sql",
+    "api"
+  ],
+  "held_source_formats": [
+    "zip",
+    "fhir",
+    "hl7",
+    "documents"
+  ],
+  "authority": "workspace/upload owner freezes version; current leased distinct worker builds; designated independent active worker fixture approves exact preview only for sandbox review",
+  "mapping_source_contracts": {
+    "backend/app/modules/patient/services/patient_service.py": "4b684fab30526f3dafb4e75f3a433912546d184d",
+    "backend/app/modules/patient/schemas/patient_schema.py": "e0654dd0643307b0261fd433ea5f4adfca01f02d",
+    "backend/app/core/enums/patient_enums.py": "1bc65b4c459b5d8e30694790a4349c161493a337",
+    "backend/app/modules/staff/services/staff_service.py": "2816520c19b784226beb01d742dfb04efd5ec254",
+    "backend/app/modules/staff/schemas/staff_schema.py": "0f3535677bf54a255cd0eeec72eb046eb0bbf4ff",
+    "backend/app/modules/department/services/department_service.py": "79d68f959e57d8eb72c893f68253228b75091965",
+    "backend/app/modules/department/schemas/department_schema.py": "d5bba9608be9d229a509fa5f95293e57149c2c90"
+  },
+  "limits": {
+    "workspace_versions": 16,
+    "site_mappings": 64,
+    "site_operations": 2048,
+    "site_events": 4096,
+    "rows": 4096,
+    "preview_bytes": 4194304,
+    "site_preview_ciphertext_bytes": 33554432,
+    "page_rows": 50,
+    "page_row_bytes": 524288,
+    "request_bytes": 65536
+  },
+  "held_domains": [
+    "encounter",
+    "prescription",
+    "allergy",
+    "lab",
+    "invoice",
+    "inventory",
+    "document"
+  ],
+  "held_actions": [
+    "live_destination_matching",
+    "account_or_role_creation",
+    "clinical_validation_or_write",
+    "production_activation",
+    "external_source_connections",
+    "review_ui"
+  ]
+}
