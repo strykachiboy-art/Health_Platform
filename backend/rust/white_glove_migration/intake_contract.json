@@ -1,0 +1,70 @@
+{
+  "version": "wg-b1.v1",
+  "base_commit": "fcbe6026d4801d3bbd2b277970dbc53fa634d339",
+  "base_tree": "7f7a26f47f5439b2925dca3a488882a2ed7e5ff0",
+  "activation": "synthetic_only",
+  "clinical_writes": false,
+  "production_scan_verified": false,
+  "supported_sources": [
+    "csv_utf8",
+    "tsv_utf8",
+    "flat_json_array_utf8",
+    "single_disk_zip_of_safe_flat_tabular_members"
+  ],
+  "held_sources": [
+    "xlsx",
+    "document_scan_inventory",
+    "xml",
+    "fhir",
+    "hl7",
+    "sql",
+    "api"
+  ],
+  "operations": [
+    "begin",
+    "put_part",
+    "status",
+    "finalize",
+    "scan",
+    "issue_access",
+    "access",
+    "withdraw"
+  ],
+  "authority": "WG-A local synthetic fixture with exact tenant/site, active generation, owner and worker lease",
+  "state_transitions": {
+    "pending": [
+      "quarantine",
+      "withdrawn"
+    ],
+    "quarantine": [
+      "profiled",
+      "blocked",
+      "withdrawn"
+    ],
+    "profiled": [
+      "withdrawn"
+    ],
+    "blocked": [
+      "withdrawn"
+    ]
+  },
+  "profiled_means": "synthetic structure assessed only; no clinical approval, no malware clearance, no import readiness",
+  "limits": {
+    "artifact_bytes": 1048576,
+    "expanded_bytes": 1048576,
+    "part_bytes": 32768,
+    "parts": 128,
+    "site_bytes": 8388608,
+    "site_uploads": 32,
+    "site_mutations": 4096,
+    "rows": 4096,
+    "fields": 128,
+    "cell_bytes": 4096,
+    "page_rows": 100,
+    "archive_members": 8,
+    "max_expansion_ratio": 50,
+    "max_access_seconds": 300,
+    "max_retention_seconds": 604800,
+    "site_audit_events": 8192
+  }
+}

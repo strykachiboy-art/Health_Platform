@@ -1,4 +1,4 @@
-use csp_white_glove_migration::{Request, Store};
+use csp_white_glove_migration::{intake, Request, Store};
 use serde_json::json;
 use std::{
     io::{self, Read},
@@ -8,7 +8,7 @@ use std::{
 fn run() -> Result<serde_json::Value, String> {
     let a: Vec<_> = std::env::args_os().collect();
     if a.len() != 4 || a[1] != "--synthetic-only" {
-        return Err("usage: csp_white_glove_migration --synthetic-only init|execute PATH".into());
+        return Err("usage: csp_white_glove_migration --synthetic-only init|execute|enable-intake|intake PATH".into());
     }
     let path = Path::new(&a[3]);
     if a[2] == "init" {
@@ -17,24 +17,42 @@ fn run() -> Result<serde_json::Value, String> {
             json!({"status":"initialized","contract":"wg-a.v1","synthetic_only":true,"clinical_writes":false}),
         );
     }
-    if a[2] != "execute" {
+    if a[2] == "enable-intake" {
+        Store::open(path)
+            .and_then(|mut s| s.enable_intake())
+            .map_err(|e| format!("{e:?}"))?;
+        return Ok(json!({"status":"enabled_synthetic_intake","clinical_writes":false}));
+    }
+    let is_intake = a[2] == "intake";
+    if a[2] != "execute" && !is_intake {
         return Err("invalid command".into());
     }
+    let limit = if is_intake { 65536 } else { 16384 };
     let mut input = Vec::new();
     io::stdin()
-        .take(16385)
+        .take(limit + 1)
         .read_to_end(&mut input)
         .map_err(|_| "input error")?;
-    if input.len() > 16384 {
+    if input.len() > limit as usize {
         return Err("input too large".into());
     }
-    let req: Request = serde_json::from_slice(&input).map_err(|_| "invalid request")?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| "clock error")?
         .as_secs()
         .try_into()
         .map_err(|_| "clock error")?;
+    if is_intake {
+        let req: intake::Request =
+            serde_json::from_slice(&input).map_err(|_| "invalid intake request")?;
+        let v = std::env::var("CSP_WG_SYNTHETIC_KEY_BASE64")
+            .map_err(|_| "synthetic key unavailable")?;
+        let key = intake::Key::from_base64(&v).map_err(|e| format!("{e:?}"))?;
+        return Store::open(path)
+            .and_then(|mut s| s.execute_intake(&req, &key, now))
+            .map_err(|e| format!("{e:?}"));
+    }
+    let req: Request = serde_json::from_slice(&input).map_err(|_| "invalid request")?;
     Store::open(path)
         .and_then(|mut s| s.execute(&req, now))
         .map_err(|e| format!("{e:?}"))
