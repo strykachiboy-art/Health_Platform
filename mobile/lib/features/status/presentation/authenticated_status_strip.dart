@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/theme/clinical_desktop_theme.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:clinic_system_pro/core/networking/device_connectivity_cubit.dart';
@@ -190,11 +191,11 @@ class _AuthenticatedStatusStripState extends State<AuthenticatedStatusStrip>
         : 'Sync: ${counts.pending} pending, ${counts.needsReview} review';
     return Material(
       key: const ValueKey('p22-status-strip'),
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      color: clinicalDesktop(context) ? Colors.transparent : Theme.of(context).colorScheme.surfaceContainerLow,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        padding: clinicalDesktop(context) ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         child: Wrap(
-          spacing: 12,
+          spacing: clinicalDesktop(context) ? 8 : 12,
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
@@ -220,10 +221,10 @@ class _AuthenticatedStatusStripState extends State<AuthenticatedStatusStrip>
               icon: const Icon(Icons.refresh, size: 20),
               visualDensity: VisualDensity.compact,
             ),
-            const Text(
-              'Server connection verified',
-              key: ValueKey('p22-status-transport-caveat'),
-              style: TextStyle(fontSize: 11),
+            Text(
+              clinicalDesktop(context) ? 'Transport only' : 'Server connection verified',
+              key: const ValueKey('p22-status-transport-caveat'),
+              style: const TextStyle(fontSize: 11),
             ),
           ],
         ),

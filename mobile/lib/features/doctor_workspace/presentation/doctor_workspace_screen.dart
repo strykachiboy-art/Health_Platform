@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/theme/clinical_desktop_theme.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 import 'package:clinic_system_pro/presentation/widgets/workspace_panel_sizing.dart';
 import 'package:flutter/services.dart';
@@ -55,6 +56,7 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen>
   Timer? _debounce;
   C8AppointmentPage? _page;
   C8Appointment? _selected;
+  bool _showVisitDetails = false;
   Patient? _patient;
   PatientVitals? _vitals;
   String _view = 'today';
@@ -105,6 +107,7 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen>
   void _clearSelection() {
     _selectionGeneration++;
     _selected = null;
+    _showVisitDetails = false;
     _patient = null;
     _vitals = null;
     _selecting = false;
@@ -157,8 +160,9 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen>
       mounted && _allowed && generation == _generation &&
       identical(source, _source) && source.current;
 
-  double _rowHeight(BuildContext context) =>
-      86.0 + (MediaQuery.textScalerOf(context).scale(15) - 15).clamp(0.0, 40.0).toDouble() * 3.0;
+  double _rowHeight(BuildContext context, {bool fallback = false}) =>
+      (!fallback && clinicalDesktop(context) ? (MediaQuery.sizeOf(context).height < 760 ? 49.0 :
+          MediaQuery.sizeOf(context).height < 950 ? 56.0 : 60.0) : 86.0) + (MediaQuery.textScalerOf(context).scale(15) - 15).clamp(0.0, 40.0).toDouble() * 3.0;
 
   Future<void> _load({int page = 1, bool preserve = false}) async {
     if (!mounted || !_allowed || _opening) return;
@@ -274,6 +278,7 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen>
     bool current() => _current(generation, source) && selection == _selectionGeneration;
     setState(() {
       _selected = null;
+      _showVisitDetails = false;
       _patient = null;
       _vitals = null;
       _vitalsUnavailable = false;
@@ -467,7 +472,7 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen>
               shrinkWrap: finalWorkspacePolishStaged,
               key: const PageStorageKey('doctor-workspace-queue'),
               controller: _scroll,
-              itemExtent: _rowHeight(context),
+              itemExtent: _rowHeight(context, fallback: true),
               itemCount: page.rows.length,
               itemBuilder: (ctx, index) {
                 final row = page.rows[index];
@@ -624,6 +629,541 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen>
     const Text('Patient-specific orders, prescriptions and results are available through the verified chart.'),
   ]));
 
+  static const _labels = <String,String>{
+    'all':'All visits', 'today':'Today', 'active':'Active window',
+    'upcoming':'Upcoming', 'pending':'Pending', 'expired_review':'Expired review',
+    'history':'History',
+  };
+
+  String _pretty(String value) {
+    final s = c8Label(value);
+    return s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+  }
+
+  String _date(String raw) {
+    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    final month = int.tryParse(raw.substring(5, 7)) ?? 0;
+    if (month < 1 || month > 12) return raw.substring(0, 10);
+    return '${raw.substring(8, 10)} ${months[month-1]} ${raw.substring(0, 4)}';
+  }
+
+  String _clock(String raw) => raw.substring(11, 16);
+
+  String _range(C8Appointment visit) {
+    final start = visit.localStart;
+    final end = visit.localEnd;
+    if (start.substring(0, 10) != end.substring(0, 10) ||
+        start.substring(19) != end.substring(19)) {
+      return '${c8LocalLabel(start)} – ${c8LocalLabel(end)}';
+    }
+    return '${_date(start)}  ·  ${_clock(start)} – ${_clock(end)}';
+  }
+
+  Widget _portrait(DeskInk d, String name, int id, double size) {
+    const tones = [
+      (Color(0xffdce7f2), Color(0xff345675)),
+      (Color(0xffe8e0ef), Color(0xff684e7b)),
+      (Color(0xffefe8d7), Color(0xff705d31)),
+      (Color(0xfff4dfe3), Color(0xff743f4b)),
+      (Color(0xffd6ebe6), Color(0xff205e55)),
+    ];
+    final tone = tones[id % tones.length];
+    final words = name.trim().split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+    final initials = words.isEmpty ? '?' : (words.first.characters.first +
+      (words.length > 1 ? words.last.characters.first : '')).toUpperCase();
+    return ExcludeSemantics(child: Container(width: size, height: size,
+      alignment: Alignment.center, decoration: BoxDecoration(shape: BoxShape.circle, color: tone.$1),
+      child: Text(initials, style: d.type(size * .35, weight: FontWeight.w600, color: tone.$2))));
+  }
+
+  Widget _badge(DeskInk d, String state, {bool compact = false}) {
+    final tone = switch (state) {
+      'active_window' || 'completed' => d.accent,
+      'awaiting_confirmation' || 'expired_review' => d.amber,
+      'cancelled' || 'no_show' => d.rose,
+      _ => d.blue,
+    };
+    final label = state == 'awaiting_confirmation' && compact
+        ? 'Pending' : _pretty(state);
+    return Tooltip(message: _pretty(state), child: Container(
+      decoration: BoxDecoration(color: d.wash(tone, d.dark ? .13 : .09),
+        borderRadius: BorderRadius.circular(5)),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(width: 6, height: 6, decoration: BoxDecoration(shape: BoxShape.circle, color: tone)),
+        const SizedBox(width: 6),
+        Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: d.type(compact ? 12 : 13, color: tone, weight: FontWeight.w600))),
+      ]),
+    ));
+  }
+
+  Widget _desk(DeskInk d, C8AppointmentPage? page, BoxConstraints box) {
+    final compact = box.maxHeight < 650;
+    final slim = box.maxWidth < 970;
+    final side = slim ? 12.0 : box.maxWidth > 1370 ? 26.0 : 18.0;
+    final inspector = ((box.maxWidth - 2 * side) * .34).clamp(318.0, 470.0).toDouble();
+    final zone = page?.zone;
+    return ColoredBox(color: d.canvas, child: Padding(
+      padding: EdgeInsets.fromLTRB(side, compact ? 10 : 14, side, compact ? 10 : 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            d.eyebrow(zone == null ? 'Assigned visits' : 'Assigned visits   /   $zone'),
+            const SizedBox(height: 3),
+            Text('Clinical workstation', key: const ValueKey('doctor-workspace-title'),
+              style: d.type(compact ? 24 : 27, weight: FontWeight.w600, spacing: -.8)),
+          ])),
+          SizedBox(width: slim ? 280 : 330, child: TextField(
+            key: const ValueKey('doctor-workspace-search'),
+            controller: _search, focusNode: _searchFocus, maxLength: 100,
+            enabled: _allowed && !_opening, onChanged: _changeQuery,
+            style: d.type(14),
+            decoration: InputDecoration(
+              isDense: true, hintText: 'Find in assigned visits', hintStyle: d.type(13, color: d.muted),
+              counterText: '', filled: true, fillColor: d.paper,
+              prefixIconConstraints: const BoxConstraints(minWidth: 38),
+              prefixIcon: Icon(Icons.search, color: d.muted, size: 19),
+              suffixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 34),
+              suffixIcon: _search.text.isEmpty ? Padding(padding: const EdgeInsets.only(right: 12),
+                child: Text('Ctrl F', style: d.type(11, color: d.muted))) :
+                IconButton(tooltip: 'Clear search', icon: const Icon(Icons.close, size: 17),
+                  onPressed: !_allowed || _opening ? null : () {
+                    _search.clear();
+                    _changeQuery('');
+                  }),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8),
+                borderSide: BorderSide(color: d.line)),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8),
+                borderSide: BorderSide(color: d.accent, width: 1.5)),
+            ),
+          )),
+        ]),
+        SizedBox(height: compact ? 9 : 12),
+        if (page != null) ...[
+          _signals(d, page, slim, compact),
+          SizedBox(height: compact ? 9 : 12),
+        ],
+        if (_notice != null) Padding(padding: const EdgeInsets.only(bottom: 8),
+          child: Text(_notice!, key: const ValueKey('doctor-workspace-notice'),
+            style: d.type(13, color: d.amber))),
+        Expanded(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: SizedBox(key: const ValueKey('elite-care-ledger'), child: _ledger(d, page, compact))),
+          const SizedBox(width: 14),
+          SizedBox(key: const ValueKey('elite-patient-inspector'), width: inspector, child: _inspector(d)),
+        ])),
+      ]),
+    ));
+  }
+
+  Widget _signals(DeskInk d, C8AppointmentPage page, bool slim, bool compact) {
+    final offset = c8ClinicOffset(page.zone);
+    final stamp = page.asOf.add(Duration(minutes: offset ?? 0)).toIso8601String();
+    return SizedBox(key: const ValueKey('elite-doctor-signals'), child:
+      d.panel(Padding(padding: const EdgeInsets.all(3), child: Row(children: [
+        if (!slim) ...[
+          const SizedBox(width: 10),
+          Icon(Icons.calendar_today_outlined, size: 18, color: d.muted),
+          const SizedBox(width: 10),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_date(stamp), style: d.type(13, weight: FontWeight.w600, numeric: true)),
+            Text('${_clock(stamp)} · ${offset == null ? 'UTC' : 'Clinic time'}',
+              style: d.type(11.5, color: d.muted, numeric: true)),
+          ]),
+          const SizedBox(width: 14),
+          SizedBox(width: 1, height: 30, child: ColoredBox(color: d.line)),
+        ],
+        for (final key in const ['today','active','upcoming','pending','expired_review']) ...[
+          if (key != 'today') SizedBox(width: 1, height: 30, child: ColoredBox(color: d.line)),
+          Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3),
+            child: _signal(d, key, page.counts[key]!, compact))),
+        ],
+      ]))));
+  }
+
+  Widget _signal(DeskInk d, String key, int count, bool compact) {
+    final selected = key == _view;
+    final tone = switch (key) {
+      'pending' || 'expired_review' => d.amber, 'upcoming' => d.blue, _ => d.accent,
+    };
+    return Semantics(selected: selected, button: true,
+      label: '${_labels[key]}, $count visits', child: Material(
+        color: selected ? d.wash(tone) : d.paper,
+        borderRadius: BorderRadius.circular(5),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(key: ValueKey('doctor-workspace-filter-$key'),
+          onTap: _opening ? null : () => _changeView(key),
+          child: Container(constraints: const BoxConstraints(minHeight: 40),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(
+              color: selected ? tone : Colors.transparent, width: 2))),
+            padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 10, vertical: 4),
+            child: Row(children: [
+              Expanded(child: Text(_labels[key]!, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: d.type(12, color: selected ? tone : d.secondary, weight: FontWeight.w500))),
+              const SizedBox(width: 5),
+              ConstrainedBox(constraints: const BoxConstraints(maxWidth: 52),
+                child: FittedBox(fit: BoxFit.scaleDown, child:
+                  Text('$count', style: d.type(21, color: selected ? tone : d.ink,
+                    weight: FontWeight.w600, numeric: true)))),
+            ])),
+        ),
+      ));
+  }
+
+  Widget _ledger(DeskInk d, C8AppointmentPage? page, bool compact) {
+    return LayoutBuilder(builder: (context, bounds) {
+      final full = bounds.maxWidth >= 640;
+      final exposeKind = bounds.maxWidth >= 575;
+      final visits = page?.rows ?? const <C8Appointment>[];
+      Widget cells(C8Appointment? row) {
+        final selected = row != null && _selected?.id == row.id;
+        final name = row?.patient ?? 'Patient unavailable';
+        final foreground = selected ? d.accent : d.ink;
+        return Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Row(children: [
+          SizedBox(width: full ? 86 : 74, child: row == null ? d.eyebrow('Time') :
+            Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(_clock(row.localStart), style: d.type(compact ? 14 : 15, color: foreground, weight: FontWeight.w600, numeric: true)),
+              Text(_date(row.localStart), maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: d.type(compact ? 10.5 : 12, color: d.muted)),
+            ])),
+          Expanded(child: row == null ? d.eyebrow('Patient') : Row(children: [
+            if (bounds.maxWidth >= 470) ...[
+              _portrait(d, name, row.patientId ?? row.id, compact ? 30 : 34),
+              const SizedBox(width: 10),
+            ],
+            Expanded(child: Column(mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Tooltip(message: name, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: d.type(compact ? 14 : 15, color: foreground, weight: FontWeight.w600))),
+                Text('Patient ID ${row.patientId}  ·  Visit #${row.id}',
+                  style: d.type(compact ? 11 : 12, color: d.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ])),
+          ])),
+          if (exposeKind) SizedBox(width: full ? 120 : 100, child: row == null
+              ? d.eyebrow('Visit type') : Text(_pretty(row.kind), style: d.type(13, color: d.secondary),
+                  overflow: TextOverflow.ellipsis, maxLines: 1)),
+          SizedBox(width: full ? 150 : 130, child: row == null ? d.eyebrow('Status') :
+            Align(alignment: Alignment.centerLeft, child: _badge(d, row.displayStatus, compact: true))),
+          if (bounds.maxWidth >= 780) SizedBox(width: 148, child: row == null
+              ? d.eyebrow('Consultation') : Text(row.linkState == 'ambiguous' ? 'Link unclear'
+                : row.consultationId == null ? 'No link confirmed' : '#${row.consultationId}',
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: d.type(compact ? 12 : 13, color: row.linkState == 'ambiguous' ? d.amber : d.secondary))),
+          SizedBox(width: 18, child: row == null ? null :
+            Icon(Icons.chevron_right, size: 17, color: selected ? d.accent : d.muted)),
+        ]));
+      }
+      final pages = page != null && (page.page > 1 || page.hasNext);
+      return d.panel(Column(mainAxisSize: MainAxisSize.max,
+        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(padding: EdgeInsets.fromLTRB(15, compact ? 5 : 8, 8, compact ? 5 : 8),
+            child: Row(children: [
+              Expanded(child: Text('Care queue', style: d.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              if (page != null) Container(
+                decoration: BoxDecoration(border: Border.all(color: d.line),
+                  color: d.soft, borderRadius: BorderRadius.circular(6)),
+                padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
+                child: DropdownButtonHideUnderline(child: DropdownButton<String>(
+                  value: _view, isDense: true, borderRadius: BorderRadius.circular(8),
+                  key: const ValueKey('elite-doctor-visit-view'),
+                  dropdownColor: d.paper, style: d.type(13), icon: Icon(Icons.expand_more, color: d.muted, size: 17),
+                  items: [for (final value in c8Views)
+                    DropdownMenuItem(value: value, child: Text(_labels[value]!,
+                      style: TextStyle(fontFamily: d.fontFamily, fontFamilyFallback: d.fontFallback)))],
+                  onChanged: _opening ? null : (value) { if (value != null) _changeView(value); },
+                ))),
+              const SizedBox(width: 5),
+              IconButton(key: const ValueKey('doctor-workspace-refresh'), tooltip: 'Refresh assigned visits',
+                onPressed: _allowed && !_loading && !_opening
+                  ? () => unawaited(_load(page: page?.page ?? 1, preserve: true)) : null,
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.refresh, size: 19, color: d.secondary)),
+            ])),
+          if (_loading) LinearProgressIndicator(minHeight: 2, color: d.accent) else d.rule(),
+          if (visits.isNotEmpty) Container(height: compact ? 30 : 32, color: d.soft, child: cells(null)),
+          Expanded(child: visits.isEmpty
+            ? Center(child: SingleChildScrollView(primary: false, child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 18),
+                child: Column(children: [
+                  d.iconTile(Icons.event_note_outlined, size: 41),
+                  const SizedBox(height: 11),
+                  Text(page == null ? (_loading ? 'Loading visits…' : 'Worklist unavailable') :
+                    'No appointments in this view.', style: d.type(15, weight: FontWeight.w600)),
+                  if (!_loading) ...[
+                    const SizedBox(height: 4),
+                    Text(page == null ? 'Refresh to check for assigned visits.' :
+                      'Try a different view or change your search.', style: d.meta),
+                  ],
+                ]))))
+            : Scrollbar(controller: _scroll, thumbVisibility: true,
+                child: ListView.builder(key: const PageStorageKey('doctor-workspace-queue'),
+                  controller: _scroll, itemExtent: _rowHeight(context),
+                  padding: EdgeInsets.zero, itemCount: visits.length,
+                  itemBuilder: (context, i) {
+                    final row = visits[i];
+                    final selected = row.id == _selected?.id;
+                    return Semantics(selected: selected, button: true, child: Material(
+                      color: selected ? d.selected : d.paper, child: InkWell(
+                        key: ValueKey('doctor-workspace-visit-${row.id}'),
+                        onTap: _ready && !_loading && !_opening ? () => unawaited(_select(row)) : null,
+                        hoverColor: d.wash(d.accent, .07),
+                        child: Stack(fit: StackFit.expand, children: [
+                          cells(row),
+                          if (selected) Positioned(left: 0, top: 0, bottom: 0,
+                            child: ColoredBox(color: d.accent, child: const SizedBox(width: 3))),
+                          Positioned(left: 0, right: 0, bottom: 0, child: d.rule()),
+                        ]))));
+                  }))),
+          if (page != null)
+            Container(decoration: BoxDecoration(color: d.soft, border: Border(top: BorderSide(color: d.line))), padding: const EdgeInsets.fromLTRB(14, 7, 10, 7),
+              child: Row(children: [
+                Icon(Icons.shield_outlined, size: 15, color: d.accent),
+                const SizedBox(width: 7),
+                Expanded(child: Text('${page.total} matching ${page.total == 1 ? 'visit' : 'visits'}${pages ? '  ·  Page ${page.page}' : ''}',
+                  style: d.meta)),
+                if (pages) ...[
+                  IconButton(tooltip: 'Previous page', onPressed: !_loading && !_opening && page.page > 1
+                    ? () => unawaited(_load(page: page.page - 1)) : null, icon: const Icon(Icons.chevron_left)),
+                  IconButton(tooltip: 'Next page', onPressed: !_loading && !_opening && page.hasNext
+                    ? () => unawaited(_load(page: page.page + 1)) : null, icon: const Icon(Icons.chevron_right)),
+                ] else if (full) Text('Views may overlap', style: d.meta),
+              ])),
+        ]));
+    });
+  }
+
+  Widget _inspector(DeskInk d) {
+    final row = _ready ? _selected : null;
+    if (row != null) return _profile(d, row);
+    return d.panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(padding: const EdgeInsets.fromLTRB(16, 11, 14, 10),
+        child: Row(children: [
+          Expanded(child: Text('Patient context', style: d.title)),
+          Icon(Icons.person_outline, size: 19, color: d.muted),
+        ])),
+      d.rule(),
+      if (_selecting) LinearProgressIndicator(minHeight: 2, color: d.accent),
+      Expanded(child: ListView(primary: false, padding: EdgeInsets.zero, children: [
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+          child: Column(children: [
+            d.iconTile(Icons.person_search_outlined, size: 46),
+            const SizedBox(height: 12),
+            Text(_selecting ? 'Checking the selected visit…' : 'Select a visit',
+              style: d.type(16, weight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            Text('Choose a row in the care queue to see the patient and visit details.',
+              style: d.type(13, color: d.secondary), textAlign: TextAlign.center),
+          ])),
+        d.rule(),
+        Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Review & tasks', style: d.type(14, weight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            Text('Review results and orders in the patient chart.', style: d.meta),
+            if (widget.onAlerts != null) _profileAlerts(),
+          ])),
+      ])),
+    ]));
+  }
+
+  Widget _profileAlerts() => Align(alignment: Alignment.centerLeft,
+    child: TextButton.icon(onPressed: _actionsReady ? () => unawaited(_openAlerts()) : null,
+      icon: const Icon(Icons.notifications_active_outlined, size: 17),
+      label: const Text('Clinical alerts')));
+
+  Widget _profile(DeskInk d, C8Appointment row) {
+    final p = _patient;
+    final name = p?.fullName ?? row.patient ?? 'Patient unavailable';
+    final dob = p?.dateOfBirth;
+    final number = p?.patientNumber;
+    final vitalsEnabled = p != null && widget.vitalsSource != null &&
+        identical(widget.vitalsSource!.sessionNavigationGuard, widget.guard);
+    final details = !vitalsEnabled || _showVisitDetails;
+    final ambiguous = row.linkState == 'ambiguous';
+    final identity = Container(
+      key: const ValueKey('doctor-profile-identity'),
+      color: d.wash(d.accent, d.dark ? .08 : .045),
+      padding: const EdgeInsets.fromLTRB(14, 11, 8, 11),
+      child: Row(children: [
+        _portrait(d, name, row.patientId ?? row.id, 42),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Tooltip(message: name, child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis,
+            key: const ValueKey('doctor-workspace-selected-name'),
+            style: d.type(20, weight: FontWeight.w600, spacing: -.45))),
+          if (number != null) ...[
+            const SizedBox(height: 2),
+            Tooltip(message: number, child: Text(number, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: d.type(13, weight: FontWeight.w600, color: d.accent))),
+          ],
+          const SizedBox(height: 3),
+          Wrap(spacing: 12, runSpacing: 2, children: [
+            if (dob != null) Text('DOB ${_date(dob.toIso8601String())}', style: d.type(12.5, color: d.secondary)),
+            if (row.patientId != null) Text('Patient ID ${row.patientId}', style: d.type(12.5, color: d.secondary)),
+            if (p != null && !p.isActive)
+              Text('Inactive account', style: d.type(12.5, color: d.amber, weight: FontWeight.w600)),
+          ]),
+        ])),
+        IconButton(tooltip: 'Clear selection', visualDensity: VisualDensity.compact,
+          onPressed: _opening ? null : () => setState(_clearSelection),
+          icon: Icon(Icons.close, size: 17, color: d.muted)),
+      ]));
+    Widget tab(String label, bool visit) {
+      final active = details == visit;
+      return Expanded(child: Semantics(selected: active, button: true,
+        child: InkWell(
+          key: ValueKey(visit ? 'doctor-profile-details' : 'doctor-profile-summary'),
+          onTap: () => setState(() => _showVisitDetails = visit),
+          child: Container(alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(vertical: 9),
+            decoration: BoxDecoration(border: Border(bottom:
+              BorderSide(width: 2, color: active ? d.accent : Colors.transparent))),
+            child: Text(label, style: d.type(13.5, weight: FontWeight.w600,
+              color: active ? d.accent : d.secondary))),
+        )));
+    }
+    Widget pair(String label, String text) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: d.type(13, color: d.muted)), const SizedBox(width: 12),
+        Expanded(child: Text(text, textAlign: TextAlign.right,
+          style: d.type(13, weight: FontWeight.w600))),
+      ]));
+    final footer = Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      child: Row(children: [
+        Expanded(child: d.primary('Open visit', Icons.arrow_forward, _actionsReady
+          ? () => unawaited(_open(chart: false)) : null,
+          key: const ValueKey('doctor-workspace-open-visit'))),
+        if (p != null && widget.onChart != null) ...[
+          const SizedBox(width: 8),
+          Expanded(child: OutlinedButton.icon(key: const ValueKey('doctor-workspace-open-chart'),
+            onPressed: _actionsReady ? () => unawaited(_open(chart: true)) : null,
+            icon: const Icon(Icons.folder_open_outlined, size: 16),
+            label: Text('Patient chart', style: TextStyle(fontFamily: d.fontFamily,
+              fontFamilyFallback: d.fontFallback)))),
+        ],
+      ]));
+    return d.panel(LayoutBuilder(builder: (context, box) {
+      // At very short heights allow the whole body to scroll above the actions.
+      final pin = box.maxHeight >= 330;
+      final header = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        identity, d.rule(),
+        if (vitalsEnabled) ...[
+          Row(children: [tab('Overview', false), tab('Visit details', true)]),
+          d.rule(),
+        ],
+      ]);
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (pin) header,
+        Expanded(key: ValueKey(details), child: ListView(primary: false, padding: EdgeInsets.zero,
+          key: ValueKey('desk-detail-${row.id}'), children: [
+            if (!pin) header,
+            Padding(padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text('Visit #${row.id}  ·  ${_pretty(row.kind)}',
+                    style: d.type(14, weight: FontWeight.w600))),
+                  const SizedBox(width: 6),
+                  Flexible(child: _badge(d, row.displayStatus, compact: true)),
+                ]),
+                const SizedBox(height: 5),
+                Text('${_range(row)}  ·  ${row.zone}', style: d.type(12.5, color: d.secondary)),
+                if (ambiguous) ...[
+                  const SizedBox(height: 6),
+                  Text('Consultation link unclear. Review this visit.',
+                    style: d.type(13, weight: FontWeight.w600, color: d.amber)),
+                ],
+              ])),
+            d.rule(),
+            Padding(padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
+              child: details
+                ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    d.eyebrow('Care team & record'),
+                    const SizedBox(height: 5),
+                    pair('Clinician', row.clinician),
+                    d.rule(), pair('Clinic', '#${row.clinicId}'),
+                    if (!ambiguous) ...[
+                      d.rule(), pair('Consultation', row.consultationId == null ? 'No confirmed link'
+                        : '#${row.consultationId} · ${_pretty(row.consultationStatus!)}'),
+                    ],
+                    if (p != null) ...[
+                      d.rule(), pair('Patient account', p.isActive ? 'Active' : 'Inactive'),
+                      d.rule(), pair('Record number', p.patientNumber),
+                    ],
+                  ])
+                : _profileVitals(d, row, _vitals)),
+            Container(color: d.soft, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Row(children: [
+                Icon(Icons.shield_outlined, size: 16, color: d.accent),
+                const SizedBox(width: 8),
+                Expanded(child: Text('Review allergies, alerts and history in the patient chart.',
+                  style: d.type(12.5, color: d.secondary))),
+              ])),
+            if (widget.onAlerts != null)
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: _profileAlerts()),
+          ])),
+        d.rule(), footer,
+      ]);
+    }));
+  }
+
+  Widget _profileVitals(DeskInk d, C8Appointment row, PatientVitals? v) {
+    final heading = Text('Latest recorded vitals', style: d.type(15, weight: FontWeight.w600));
+    if (v == null) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        heading, const SizedBox(height: 6),
+        Text(_vitalsUnavailable ? 'Vitals unavailable.' : 'No verified observation displayed.', style: d.meta),
+      ]);
+    }
+    final offset = c8ClinicOffset(row.zone);
+    final stamp = v.recordedAt.toUtc().add(Duration(minutes: offset ?? 0)).toIso8601String();
+    final zone = offset == null ? 'UTC' : row.zone;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      heading, const SizedBox(height: 3),
+      Text('${_date(stamp)}  ·  ${_clock(stamp)} $zone', style: d.type(12.5, color: d.muted)),
+      const SizedBox(height: 10),
+      if ((v.bloodPressureSystolic != null && v.bloodPressureDiastolic != null) ||
+          v.heartRate != null || v.oxygenSaturation != null || v.temperature != null)
+      d.panel(Padding(padding: const EdgeInsets.all(3), child:
+        LayoutBuilder(builder: (context, bounds) {
+          final width = (bounds.maxWidth - 4) / 2;
+          return Wrap(spacing: 4, runSpacing: 4, children: [
+            if (v.bloodPressureSystolic != null && v.bloodPressureDiastolic != null)
+              _reading(d, width, Icons.monitor_heart_outlined, 'Blood pressure',
+                '${v.bloodPressureSystolic}/${v.bloodPressureDiastolic}', 'mmHg'),
+            if (v.heartRate != null)
+              _reading(d, width, Icons.favorite_border, 'Heart rate', '${v.heartRate}', 'bpm'),
+            if (v.oxygenSaturation != null)
+              _reading(d, width, Icons.air, 'SpO₂', '${v.oxygenSaturation}', '%'),
+            if (v.temperature != null)
+              _reading(d, width, Icons.device_thermostat, 'Temperature', '${v.temperature}', '°C'),
+          ]);
+        })), radius: 7),
+      if (v.respiratoryRate != null) ...[
+        const SizedBox(height: 9),
+        Text('Respiratory rate   ${v.respiratoryRate} breaths/min', style: d.type(13, color: d.secondary)),
+      ],
+      if (v.heartRate == null && v.oxygenSaturation == null && v.temperature == null &&
+          v.respiratoryRate == null && (v.bloodPressureSystolic == null || v.bloodPressureDiastolic == null))
+        Text('No readings available for this summary.', style: d.meta),
+    ]);
+  }
+
+  Widget _reading(DeskInk d, double width, IconData icon, String label, String value, String unit) => Container(
+    width: width, padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+    decoration: BoxDecoration(color: d.soft, borderRadius: BorderRadius.circular(4)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Icon(icon, size: 14, color: d.muted), const SizedBox(width: 5),
+        Expanded(child: Text(label, style: d.type(12, color: d.secondary))),
+      ]),
+      const SizedBox(height: 3),
+      Text.rich(TextSpan(children: [
+        TextSpan(text: value, style: d.type(18, weight: FontWeight.w600, numeric: true)),
+        TextSpan(text: ' $unit', style: d.type(11.5, color: d.muted)),
+      ])),
+    ]));
+
   @override
   Widget build(BuildContext context) {
     final page = _ready ? _page : null;
@@ -636,6 +1176,13 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen>
       child: ColoredBox(color: premiumWorkspaceThemeStaged && scheme.brightness == Brightness.dark
           ? PremiumWorkspacePalette.canvas : scheme.surfaceContainerLow, child: LayoutBuilder(
         builder: (context, constraints) {
+          if (clinicalDesktop(context) && constraints.maxWidth >= 790) {
+            if (constraints.maxHeight < 430) {
+              return SingleChildScrollView(primary: false, child: SizedBox(
+                height: 460, child: _desk(DeskInk(context), page, constraints.copyWith(maxHeight: 460))));
+            }
+            return _desk(DeskInk(context), page, constraints);
+          }
           final wide = constraints.maxWidth >= 1120 &&
               MediaQuery.textScalerOf(context).scale(15) <= 19;
           final split = constraints.maxWidth >= 748 &&

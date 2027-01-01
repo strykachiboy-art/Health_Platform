@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/theme/clinical_desktop_theme.dart';
 
 import 'package:clinic_system_pro/core/session/session_navigation_guard.dart';
 import 'package:clinic_system_pro/features/auth/data/auth_session_coordinator.dart';
@@ -91,11 +92,11 @@ class AuthenticatedClinicalEmergencyIndicators extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       key: const ValueKey('p22-safety-indicators'),
-      color: Theme.of(context).colorScheme.surfaceContainer,
+      color: clinicalDesktop(context) ? Colors.transparent : Theme.of(context).colorScheme.surfaceContainer,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        padding: clinicalDesktop(context) ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         child: Wrap(
-          spacing: 18,
+          spacing: clinicalDesktop(context) ? 12 : 18,
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [

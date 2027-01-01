@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:clinic_system_pro/features/shared_application/presentation/shared_application_layout.dart';
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/theme/clinical_desktop_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 
@@ -95,6 +96,7 @@ class GlobalNavigationShell extends StatefulWidget {
 
 class _GlobalNavigationShellState extends State<GlobalNavigationShell> {
   bool _open = false;
+  bool _folded = false;
   final _launcherFocus = FocusNode(debugLabel: 'Workspace launcher');
 
   @override
@@ -152,6 +154,13 @@ class _GlobalNavigationShellState extends State<GlobalNavigationShell> {
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final titleWide = width >= 820;
+    final desktop = clinicalDesktop(context);
+    final doctorRail = desktop && width >= 960 && _canOpen &&
+        widget.role?.trim().toLowerCase() == 'doctor' &&
+        (widget.homeAction == null || widget.entries.any((e) =>
+          e.id == 'doctor_clinical_workspace' && e.selected));
+    final d = DeskInk(context);
+    final folded = _folded || width < 1140;
     final contextText = widget.available && widget.role != null
         ? '${widget.role} · $_scopeLabel'
         : 'Session unavailable';
@@ -169,18 +178,36 @@ class _GlobalNavigationShellState extends State<GlobalNavigationShell> {
           backgroundColor: workspaceTone(context, PremiumWorkspacePalette.canvas),
           appBar: AppBar(
             automaticallyImplyLeading: false,
-            backgroundColor: workspaceTone(context, PremiumWorkspacePalette.rail),
+            backgroundColor: doctorRail ? d.rail : workspaceTone(context, PremiumWorkspacePalette.rail),
             foregroundColor: workspaceTone(context, PremiumWorkspacePalette.ink),
             surfaceTintColor: Colors.transparent,
             elevation: 0,
-            toolbarHeight: 56,
+            toolbarHeight: doctorRail ? 54 : desktop ? 48 : 56,
             titleSpacing: 8,
             shape: Border(bottom: BorderSide(
               color: workspaceTone(context, PremiumWorkspacePalette.border),
             )),
             title: Row(
               children: [
-                if (titleWide) ...[
+                if (doctorRail) ...[
+                  SizedBox(width: folded ? 64 : 200, child: Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Row(children: [
+                      Container(width: 34, height: 34, alignment: Alignment.center,
+                        decoration: BoxDecoration(color: const Color(0xff087d72),
+                          borderRadius: BorderRadius.circular(10)),
+                        child: const Icon(Icons.monitor_heart_outlined, size: 22, color: Colors.white)),
+                      if (!folded) ...[
+                        const SizedBox(width: 10),
+                        Expanded(child: Column(mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text('Clinic System Pro', style: d.type(15, weight: FontWeight.w600)),
+                            d.eyebrow('Doctor workspace'),
+                          ])),
+                      ],
+                    ]),
+                  )),
+                ] else if (titleWide) ...[
                   Icon(Icons.health_and_safety_outlined,
                     color: workspaceTone(context, PremiumWorkspacePalette.mint), size: 22),
                   const SizedBox(width: 8),
@@ -202,7 +229,7 @@ class _GlobalNavigationShellState extends State<GlobalNavigationShell> {
                         backgroundColor: _open ? workspaceTone(context, PremiumWorkspacePalette.selection)
                             : workspaceTone(context, PremiumWorkspacePalette.elevated),
                         padding: const EdgeInsets.symmetric(horizontal: 10),
-                        minimumSize: const Size(0, 44),
+                        minimumSize: Size(0, desktop ? 34 : 44),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(6),
                           side: BorderSide(color: workspaceTone(context, PremiumWorkspacePalette.border)),
@@ -224,7 +251,11 @@ class _GlobalNavigationShellState extends State<GlobalNavigationShell> {
                     ),
                   ),
                 ),
-                if (widget.homeAction != null) widget.homeAction!,
+                if (doctorRail && widget.homeAction != null) ...[
+                  Padding(padding: const EdgeInsets.symmetric(horizontal: 9),
+                    child: Icon(Icons.chevron_right, size: 16, color: d.muted)),
+                  Text('Care queue', style: d.type(14, weight: FontWeight.w600)),
+                ] else if (widget.homeAction != null) widget.homeAction!,
                 if (widget.homeAction == null && titleWide)
                   Padding(
                     padding: const EdgeInsets.only(left: 12),
@@ -269,8 +300,9 @@ class _GlobalNavigationShellState extends State<GlobalNavigationShell> {
                     style: TextStyle(fontSize: 11,
                       color: workspaceTone(context, PremiumWorkspacePalette.secondaryInk))),
                 ),
-              if (widget.statusStrip != null) widget.statusStrip!,
+              if (!doctorRail && widget.statusStrip != null) widget.statusStrip!,
               Expanded(
+                key: const ValueKey('workspace-body'),
                 child: Stack(
                   children: [
                     Positioned.fill(
@@ -278,7 +310,28 @@ class _GlobalNavigationShellState extends State<GlobalNavigationShell> {
                         excluding: _open,
                         child: ExcludeFocus(
                           excluding: _open,
-                          child: widget.child,
+                          child: !clinicalDesktopStaged ? widget.child : Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (doctorRail) _DoctorNavigationRail(
+                                home: widget.homeAction == null,
+                                folded: folded,
+                                onFold: () => setState(() => _folded = !_folded),
+                                clinic: widget.clinicId,
+                                goHome: widget.homeAction?.onPressed,
+                                homeKey: widget.homeAction?.key,
+                                onAll: _toggle,
+                                entries: widget.entries,
+                                onOpen: (entry) {
+                                  if (!_open && _canOpen &&
+                                      widget.entries.any((current) => identical(current, entry))) {
+                                    entry.onOpen();
+                                  }
+                                },
+                              ),
+                              Expanded(key: const ValueKey('elite-workspace-child'), child: widget.child),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -320,6 +373,7 @@ class _GlobalNavigationShellState extends State<GlobalNavigationShell> {
                   ],
                 ),
               ),
+              if (doctorRail && widget.statusStrip != null) widget.statusStrip!,
             ],
           ),
         ),
@@ -507,6 +561,104 @@ class _WorkspaceLauncherState extends State<_WorkspaceLauncher> {
           },
         ),
       ),
+    );
+  }
+}
+
+/// The same authenticated entries drive the rail and the workspace launcher.
+class _DoctorNavigationRail extends StatelessWidget {
+  const _DoctorNavigationRail({required this.home, required this.entries,
+    required this.onOpen, required this.folded, required this.onFold,
+    required this.clinic, required this.goHome, required this.homeKey, required this.onAll});
+  final bool home;
+  final bool folded;
+  final List<GlobalNavEntry> entries;
+  final ValueChanged<GlobalNavEntry> onOpen;
+  final VoidCallback onFold;
+  final Key? homeKey;
+  final VoidCallback? goHome;
+  final VoidCallback onAll;
+  final int? clinic;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = DeskInk(context);
+    final byId = {for (final e in entries) e.id: e};
+    final short = MediaQuery.sizeOf(context).height < 760;
+    Widget item(String id, String label, IconData icon, bool active, VoidCallback? open) {
+      return Semantics(selected: active, button: true, child: Tooltip(
+        message: folded ? label : '', child: Padding(
+          padding: const EdgeInsets.only(bottom: 3),
+          child: Material(color: active ? d.selected : Colors.transparent,
+            borderRadius: BorderRadius.circular(7), clipBehavior: Clip.antiAlias,
+            child: InkWell(key: id == 'home' && homeKey != null
+                ? homeKey : ValueKey('elite-doctor-rail-$id'), onTap: open,
+              child: Container(
+                constraints: BoxConstraints(minHeight: short ? 35 : 39),
+                padding: EdgeInsets.symmetric(horizontal: folded ? 0 : 12, vertical: 6),
+                decoration: BoxDecoration(border: Border(left: BorderSide(
+                  color: active ? d.accent : Colors.transparent, width: 3))),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon(icon, color: active ? d.accent : d.secondary, size: 18),
+                  if (!folded) ...[
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(label, style: d.type(14, color: active ? d.ink : d.secondary,
+                      weight: active ? FontWeight.w600 : FontWeight.w400))),
+                  ],
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ));
+    }
+    Widget section(String title) => folded ? Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7), child: d.rule()) :
+      Padding(padding: EdgeInsets.fromLTRB(14, short ? 10 : 14, 4, 8),
+        child: d.eyebrow(title));
+    Widget link(String id, String title, IconData icon) {
+      final e = byId[id];
+      if (e == null) return const SizedBox.shrink();
+      return item(id, title, icon, e.selected, e.selected ? null : () => onOpen(e));
+    }
+    return Container(
+      key: const ValueKey('elite-doctor-rail'),
+      width: folded ? 64 : 200,
+      decoration: BoxDecoration(color: d.rail, border: Border(right: BorderSide(color: d.line))),
+      child: Column(children: [
+        Expanded(child: ListView(primary: false, padding: EdgeInsets.fromLTRB(
+            folded ? 8 : 12, 8, folded ? 8 : 12, 8), children: [
+          section('Workspace'),
+          item('home', 'Home', Icons.grid_view_outlined, home, home ? null : goHome),
+          link('doctor_clinical_workspace', 'Care queue', Icons.view_agenda_outlined),
+          link('patients', 'Patients', Icons.people_outline),
+          link('appointments', 'Appointments', Icons.calendar_today_outlined),
+          link('consultations', 'Consultations', Icons.assignment_outlined),
+          link('select01_prescriptions', 'Prescriptions', Icons.medication_outlined),
+          section('Care team'),
+          link('clinical_orders', 'Clinical orders', Icons.fact_check_outlined),
+          link('radiology', 'Radiology', Icons.monitor_heart_outlined),
+          link('clinical_safety', 'Clinical alerts', Icons.notification_important_outlined),
+          link('chat', 'Clinic Connect', Icons.forum_outlined),
+          item('all', 'All workspaces', Icons.apps, false, onAll),
+        ])),
+        if (!folded && (clinic ?? 0) > 0)
+          Padding(padding: const EdgeInsets.all(10), child: d.panel(
+            Padding(padding: const EdgeInsets.all(8), child: Row(children: [
+              d.iconTile(Icons.local_hospital_outlined, size: 32),
+              const SizedBox(width: 10),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Clinic #$clinic', style: d.type(13, weight: FontWeight.w600)),
+                Text('Doctor', style: d.meta),
+              ])),
+            ])), radius: 8)),
+        d.rule(),
+        if (MediaQuery.sizeOf(context).width >= 1140)
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: item('fold', folded ? 'Expand sidebar' : 'Collapse sidebar',
+            folded ? Icons.keyboard_double_arrow_right : Icons.keyboard_double_arrow_left,
+            false, onFold)),
+      ]),
     );
   }
 }

@@ -3,6 +3,7 @@ import 'package:clinic_system_pro/features/shared_application/presentation/share
 import 'package:clinic_system_pro/presentation/theme/premium_workspace_theme.dart';
 
 import 'package:flutter/material.dart';
+import 'package:clinic_system_pro/presentation/theme/clinical_desktop_theme.dart';
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform, kIsWeb;
 import 'package:firebase_core/firebase_core.dart';
@@ -444,8 +445,7 @@ Future<void> main() async {
         authRemoteDataSource: authRemoteDataSource,
         clinicContextSwitcher: clinicContextSwitcher,
         signOutCoordinator: signOutCoordinator,
-        statusStripBuilder: () => Column(
-          mainAxisSize: MainAxisSize.min,
+        statusStripBuilder: () => ClinicalStatusBand(
           children: [
             AuthenticatedStatusStrip(
               loadSession: sessionCoordinator.restoreSession,
@@ -713,7 +713,7 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
         themeAnimationDuration: ivoryWorkspaceThemeStaged
             ? Duration.zero : const Duration(milliseconds: 200),
         routerConfig: _router,
-        builder: (context, child) => DeviceConnectivityBanner(
+        builder: (context, child) => ClinicalDesktopBoundary(child: DeviceConnectivityBanner(
           apiClient: widget.healthDataSource.apiClient,
           onReconnected: _refreshNotifications,
           child: _notifications == null || (!sharedApplicationStaged && _chat == null)
@@ -731,7 +731,7 @@ class _ClinicSystemProAppState extends State<ClinicSystemProApp> {
                   },
                   child: child ?? const SizedBox.shrink(),
                 ),
-        ),
+        )),
       ),
       ),
     );
