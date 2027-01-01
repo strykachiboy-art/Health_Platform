@@ -474,3 +474,48 @@ def success_customer_relationship(oid):
 def success_provider_relationship(oid):
     from app.modules.saas_success import service
     return result(service.relationship(oid,'provider',success_days()))
+
+# S3D: separated management readers and versioned optional-resource budgets.
+from app.modules.saas_management import service as management
+
+@saas_control_bp.get('/organizations/<uuid:oid>/management')
+@transactional
+def management_customer_console(oid):
+    no_query();return result(management.customer_console(oid))
+
+@saas_control_bp.get('/provider/organizations/<uuid:oid>/management')
+@transactional
+def management_provider_console(oid):
+    no_query();return result(management.provider_console(oid))
+
+@saas_control_bp.get('/platform/organizations/<uuid:oid>/management')
+@transactional
+def management_owner_console(oid):
+    no_query();return result(management.owner_console(oid))
+
+@saas_control_bp.get('/platform/organizations')
+@transactional
+def management_owner_directory():
+    if set(request.args)-{'cursor','limit'} or any(len(request.args.getlist(k))!=1 for k in request.args):raise ValidationError('Unexpected query fields')
+    cursor=s.uuid(request.args['cursor']) if 'cursor' in request.args else None
+    try:n=int(request.args.get('limit','25'))
+    except ValueError:raise ValidationError('Invalid page limit')
+    return result(management.owner_directory(cursor,n))
+
+@saas_control_bp.put('/organizations/<uuid:oid>/usage/periods/<uuid:pid>/budget')
+@limiter.limit('10 per minute')
+@transactional
+def management_budget(oid,pid):
+    no_query();return result(management.revise_budget(oid,pid,body()))
+
+@saas_control_bp.get('/organizations/<uuid:oid>/usage/periods/<uuid:pid>/budget')
+@transactional
+def management_budget_history(oid,pid):
+    if set(request.args)-{'resource','before_revision'} or any(len(request.args.getlist(k))!=1 for k in request.args):
+        raise ValidationError('Unexpected query fields')
+    before=None
+    if 'before_revision' in request.args:
+        try:before=int(request.args['before_revision'])
+        except ValueError:raise ValidationError('Invalid budget revision')
+        s.integer(before,2**31-1)
+    return result(management.budget_history(oid,pid,request.args.get('resource'),before))

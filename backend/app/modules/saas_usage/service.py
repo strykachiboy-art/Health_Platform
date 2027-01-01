@@ -282,7 +282,7 @@ def allocate(oid,pid,cid,data):
         except QuotaError as exc:raise ConflictError('Reviewed B3 storage allocation required') from exc
     history(oid,pid,u.id,'allocation',ref,{'clinic_id':cid,'resource':resource,'units':units,'revision':rev+1})
     s.audit(oid,u,'usage_allocation',pid)
-    return summary(oid,pid)
+    return customer_summary(summary(oid,pid))
 
 def totals(oid,pid,resource,cid=None,uid=None,feature=None):
     op=t('operations')
@@ -322,6 +322,8 @@ def reserve(oid,cid,uid,opid,resource,feature,fingerprint,units,cost=0):
     a=allocation(oid,p['id'],cid,resource)
     total=totals(oid,p['id'],resource);local=totals(oid,p['id'],resource,cid)
     if not a or sum(total[:2])+units>pool(oid,p,resource) or sum(local[:2])+units>a['units']:conflict()
+    from app.modules.saas_management.service import enforce
+    enforce(oid,p,resource,total[0],total[1],units)
     if resource=='ai_credits':
         per=totals(oid,p['id'],resource,uid=uid)
         if sum(per[:2])+units>p['per_user_ai_limit'] or sum(totals(oid,p['id'],resource,feature=feature)[:2])+units>p['ai_feature_limits'][feature]:conflict()
@@ -372,6 +374,8 @@ def storage_guard(cid,logical_bytes):
     a=allocation(oid,p['id'],cid,'storage_bytes');vals=storage_totals(oid)
     size=cat.amount(logical_bytes,True)
     if not a or None in vals.values() or sum(vals.values())+size>pool(oid,p,'storage_bytes') or vals[cid]+size>a['units']:conflict()
+    from app.modules.saas_management.service import enforce
+    enforce(oid,p,'storage_bytes',sum(vals.values()),0,size)
 
 def summary(oid,pid):
     p=period(oid,pid);summary={}
@@ -403,17 +407,26 @@ def summary(oid,pid):
         full_clinic_usage_verified=False,commercial_enforcement_ready=False,production_activation=False,
         clinical_access_unchanged=True,automatic_charge=False)
 
+def customer_summary(value):
+    # The S3D customer view separates internal provider cost from customer units,
+    # including the older S2C readers and allocation response.
+    if current_app.config.get('SAAS_S3D_MANAGEMENT_STAGED_ENABLED') is not True:return value
+    return {**{k:v for k,v in value.items() if k not in ('provider_currency','provider_cost_limit_minor','resources')},
+            'resources':{r:{k:v for k,v in d.items() if k!='provider_cost_minor'} for r,d in value['resources'].items()}}
+
 def inspect(oid,pid):
     gate();u,_=s.actor()
     if u.role is Role.SUPER_ADMIN:owner(oid)
     else:customer(oid)
-    return summary(oid,pid)
+    value=summary(oid,pid)
+    return value if u.role is Role.SUPER_ADMIN else customer_summary(value)
 
 def list_periods(oid):
     gate();u,_=s.actor()
     if u.role is Role.SUPER_ADMIN:owner(oid)
     else:customer(oid)
-    return {'periods':[summary(oid,p['id']) for p in sorted(records('periods',oid),key=lambda x:x['starts_on'],reverse=True)[:24]],
+    values=[summary(oid,p['id']) for p in sorted(records('periods',oid),key=lambda x:x['starts_on'],reverse=True)[:24]]
+    return {'periods':values if u.role is Role.SUPER_ADMIN else [customer_summary(v) for v in values],
             'production_activation':False}
 
 def export_history(oid,pid,offset):
@@ -429,7 +442,10 @@ def export_history(oid,pid,offset):
     # needed for this commercial history view.
     result=[]
     for x in events[:100]:
-        details={k:v for k,v in x['details'].items() if k not in ('result_ref',)}
+        omitted={'result_ref'}
+        if u.role is not Role.SUPER_ADMIN and current_app.config.get('SAAS_S3D_MANAGEMENT_STAGED_ENABLED') is True:
+            omitted.update(('bounded_cost_minor','actual_cost_minor'))
+        details={k:v for k,v in x['details'].items() if k not in omitted}
         result.append({'id':str(x['id']),'kind':x['kind'],'created_at':s.utc(x['created_at']).isoformat(),'details':details})
     return {'period_id':str(pid),'events':result,'next_offset':offset+100 if len(events)>100 else None,
             'patient_billing':False,'production_activation':False}
