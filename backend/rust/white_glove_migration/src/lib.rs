@@ -1,5 +1,6 @@
 //! Isolated synthetic migration control plane and WG-B1 local intake.
 //! No EHR/database adapter, network listener, real identity broker, payment or clinical writes.
+mod clinical_model;
 pub mod intake;
 pub mod mapping;
 mod mapping_model;

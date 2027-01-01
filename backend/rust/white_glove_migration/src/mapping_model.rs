@@ -19,6 +19,13 @@ pub enum Entity {
     Patient,
     Staff,
     Department,
+    Consultation,
+    Prescription,
+    Allergy,
+    LabResult,
+    Invoice,
+    Inventory,
+    Document,
 }
 impl Entity {
     pub fn label(self) -> &'static str {
@@ -26,9 +33,26 @@ impl Entity {
             Self::Patient => "patient",
             Self::Staff => "staff",
             Self::Department => "department",
+            Self::Consultation => "consultation",
+            Self::Prescription => "prescription",
+            Self::Allergy => "allergy",
+            Self::LabResult => "lab_result",
+            Self::Invoice => "invoice",
+            Self::Inventory => "inventory",
+            Self::Document => "document",
         }
     }
-    fn allowed(self) -> &'static [&'static str] {
+    pub fn is_clinical(self) -> bool {
+        !matches!(self, Self::Patient | Self::Staff | Self::Department)
+    }
+    pub fn versions(self) -> (&'static str, &'static str) {
+        if self.is_clinical() {
+            ("wg-c2-transform.v1", "wg-c2-precheck.v1")
+        } else {
+            (TRANSFORM_VERSION, VALIDATOR_VERSION)
+        }
+    }
+    pub(crate) fn allowed(self) -> &'static [&'static str] {
         match self {
             Self::Patient => &[
                 "first_name",
@@ -49,12 +73,14 @@ impl Entity {
                 "hired_at",
             ],
             Self::Department => &["code", "name", "description"],
+            _ => crate::clinical_model::allowed(self),
         }
     }
     fn required(self) -> &'static [&'static str] {
         match self {
             Self::Patient | Self::Staff => &["first_name", "last_name"],
             Self::Department => &["code", "name"],
+            _ => crate::clinical_model::required(self),
         }
     }
 }
@@ -116,7 +142,7 @@ pub fn canonical_spec(mut spec: Spec, d: &Dataset) -> Result<Spec> {
     if d.enumerate() == 0
         || d.enumerate() > MAX_ROWS
         || !fields.contains(&spec.key_field)
-        || spec.rules.len() > 16
+        || spec.rules.len() > if spec.entity.is_clinical() { 24 } else { 16 }
         || spec.excluded_fields.len() > 128
         || spec.exclusions.len() > MAX_ROWS
     {
@@ -141,6 +167,7 @@ pub fn canonical_spec(mut spec: Spec, d: &Dataset) -> Result<Spec> {
             ("code", Transform::TrimAsciiUpper)
                 | ("gender", Transform::TrimAsciiLower)
                 | ("email", Transform::TrimAsciiLower)
+                | ("currency", Transform::TrimAsciiUpper)
         ) {
             return Err(Error::Invalid);
         }
@@ -192,6 +219,8 @@ pub struct Binding {
     pub transform_version: String,
     pub validator_version: String,
     pub spec: Spec,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub codebook: Vec<crate::clinical_model::CodeRule>,
 }
 pub fn encode<T: Serialize>(v: &T) -> Result<Vec<u8>> {
     serde_json::to_vec(v).map_err(|_| Error::Invalid)
@@ -209,7 +238,7 @@ pub struct Issue {
     pub match_count: Option<usize>,
 }
 impl Issue {
-    fn new(severity: &str, code: &str, fields: Vec<String>) -> Self {
+    pub(crate) fn new(severity: &str, code: &str, fields: Vec<String>) -> Self {
         Self {
             severity: severity.into(),
             code: code.into(),
@@ -241,6 +270,8 @@ pub struct Candidate {
     pub lineage: Vec<Value>,
     pub issues: Vec<Issue>,
     pub excluded: Option<ExclusionReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document_evidence: Option<crate::clinical_model::DocumentEvidence>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -253,8 +284,10 @@ pub struct Preview {
     pub excluded: usize,
     pub warning_count: usize,
     pub candidates: Vec<Candidate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_totals: Option<Value>,
 }
-fn date_ok(s: &str) -> bool {
+pub(crate) fn date_ok(s: &str) -> bool {
     let b = s.as_bytes();
     if b.len() != 10
         || b[4] != b'-'
@@ -430,8 +463,35 @@ fn project(row: Row, n: usize, b: &Binding, mapping_sha: &str) -> Result<Candida
                 }
             }
             Some(v) => {
-                if let Some(s) = value_string(v, r.transform) {
-                    if let Some(code) = field_invalid(&r.target, &s, b) {
+                if let Some(mut s) = value_string(v, r.transform) {
+                    if b.spec.entity.is_clinical() {
+                        if crate::clinical_model::needs_code(b.spec.entity, &r.target) {
+                            if let Some(rule) = b
+                                .codebook
+                                .iter()
+                                .find(|entry| entry.target == r.target && entry.source == s)
+                            {
+                                s = rule.canonical.clone();
+                                lineage.last_mut().ok_or(Error::Store)?["reviewed_code"] = json!({"source":hash(rule.source.as_bytes()),"canonical":rule.canonical});
+                                issues.push(Issue::new(
+                                    "warning",
+                                    "explicit_code_mapping_review",
+                                    vec![r.target.clone()],
+                                ));
+                            } else {
+                                issues.push(Issue::new(
+                                    "blocker",
+                                    "unmapped_clinical_code",
+                                    vec![r.target.clone()],
+                                ));
+                            }
+                        }
+                        if let Some(code) =
+                            crate::clinical_model::field_invalid(b.spec.entity, &r.target, &s)
+                        {
+                            issues.push(Issue::new("blocker", code, vec![r.target.clone()]));
+                        }
+                    } else if let Some(code) = field_invalid(&r.target, &s, b) {
                         issues.push(Issue::new("blocker", code, vec![r.target.clone()]));
                     }
                     values.insert(r.target.clone(), json!(s));
@@ -444,6 +504,9 @@ fn project(row: Row, n: usize, b: &Binding, mapping_sha: &str) -> Result<Candida
                 }
             }
         }
+    }
+    if b.spec.entity.is_clinical() && excluded.is_none() {
+        crate::clinical_model::cross_validate(b.spec.entity, &values, &b.as_of, &mut issues);
     }
     let populated = b
         .spec
@@ -486,6 +549,7 @@ fn project(row: Row, n: usize, b: &Binding, mapping_sha: &str) -> Result<Candida
         lineage,
         issues,
         excluded: excluded.map(|e| e.reason),
+        document_evidence: None,
     })
 }
 fn groups(c: &Candidate) -> Vec<(String, String)> {
@@ -534,12 +598,31 @@ fn groups(c: &Candidate) -> Vec<(String, String)> {
                 out.push(("possible_duplicate_department_name".into(), v))
             }
         }
+        Entity::Invoice => {
+            if let Some(v) = val("invoice_number") {
+                out.push(("possible_duplicate_invoice_number".into(), v))
+            }
+        }
+        Entity::Inventory => {
+            if let (Some(i), Some(l), Some(b)) = (
+                val("item_source_key"),
+                val("location_source_key"),
+                val("batch_number"),
+            ) {
+                out.push((
+                    "possible_duplicate_stock_snapshot".into(),
+                    json!([i, l, b]).to_string(),
+                ))
+            }
+        }
+        _ => {}
     }
     out
 }
 pub fn build(mut d: Dataset, b: &Binding) -> Result<Preview> {
-    if b.transform_version != TRANSFORM_VERSION
-        || b.validator_version != VALIDATOR_VERSION
+    let (transform, validator) = b.spec.entity.versions();
+    if b.transform_version != transform
+        || b.validator_version != validator
         || !date_ok(&b.as_of)
         || d.checkpoint().source_sha256 != b.source_sha256
     {
@@ -617,6 +700,7 @@ pub fn build(mut d: Dataset, b: &Binding) -> Result<Preview> {
         excluded,
         warning_count,
         candidates: c,
+        source_totals: None,
     };
     if encode(&p)?.len() > MAX_PREVIEW {
         return Err(Error::Capacity);

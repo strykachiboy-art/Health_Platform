@@ -4,15 +4,33 @@ pub use crate::mapping_model::{Entity, Exclusion, ExclusionReason, Rule, Spec, T
 use crate::{
     authorize, check_lease, hash,
     intake::{self, Key, ReviewedSource},
-    mapping_model::{
-        self as model, Binding, Preview, MAX_PREVIEW, TRANSFORM_VERSION, VALIDATOR_VERSION,
-    },
+    mapping_model::{self as model, Binding, Preview, MAX_PREVIEW},
     read_job, require_workspace, valid_digest, valid_id, Error, Result, Scope, Store,
 };
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 pub const CONTRACT: &str = "wg-c1.v1";
+pub const CLINICAL_CONTRACT: &str = "wg-c2.v1";
+pub use crate::clinical_model::CodeRule;
+fn lane_sql(r: &Request, s: &str) -> String {
+    if r.contract == CLINICAL_CONTRACT {
+        s.replace("wgc_", "wgc2_").replace("wgc:", "wgc2:")
+    } else {
+        s.to_owned()
+    }
+}
+fn operation_key(r: &Request, id: &str) -> String {
+    format!(
+        "{}:{id}",
+        if r.contract == CLINICAL_CONTRACT {
+            "wgc2"
+        } else {
+            "wgc"
+        }
+    )
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Decision {
@@ -45,6 +63,14 @@ pub enum Command {
         upload: String,
         reviewer: i64,
         spec: Spec,
+    },
+    CreateClinical {
+        expected_version: i64,
+        dataset: String,
+        upload: String,
+        reviewer: i64,
+        spec: Spec,
+        codebook: Vec<CodeRule>,
     },
     Build {
         version: i64,
@@ -88,6 +114,33 @@ fn schema(tx: &Transaction) -> Result<()> {
     }
     Ok(())
 }
+fn clinical_schema(tx: &Transaction) -> Result<()> {
+    let n: Option<i64> = tx
+        .query_row("SELECT version FROM wgc2_schema", [], |r| r.get(0))
+        .optional()
+        .map_err(|_| Error::Denied)?;
+    if n != Some(1) {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+fn other_dataset(tx: &Transaction, r: &Request, dataset: &str) -> Result<bool> {
+    let table = if r.contract == CLINICAL_CONTRACT {
+        "wgc_mapping"
+    } else {
+        "wgc2_mapping"
+    };
+    let exists: i64 = tx.query_row(
+        "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?",
+        params![table],
+        |r| r.get(0),
+    )?;
+    if exists == 0 {
+        return Ok(false);
+    }
+    let n:i64=tx.query_row(&format!("SELECT count(*) FROM {table} WHERE tenant=? AND clinic=? AND workspace=? AND dataset=?"),params![r.scope.tenant,r.scope.clinic,r.workspace,dataset],|r|r.get(0))?;
+    Ok(n > 0)
+}
 fn active_generation(tx: &Transaction, s: &Scope, actor: i64, role: &str) -> Result<i64> {
     tx.query_row("SELECT generation FROM authority WHERE actor=? AND tenant=? AND clinic=? AND active=1 AND kind=?",params![actor,s.tenant,s.clinic,role],|r|r.get(0)).optional()?.ok_or(Error::Denied)
 }
@@ -122,14 +175,14 @@ fn max_version(tx: &Transaction, r: &Request) -> Result<i64> {
     Ok(tx.query_row("SELECT coalesce(max(version),0) FROM mapping_version WHERE tenant=? AND clinic=? AND workspace=?",params![r.scope.tenant,r.scope.clinic,r.workspace],|r|r.get(0))?)
 }
 fn current(tx: &Transaction, r: &Request, dataset: &str) -> Result<i64> {
-    Ok(tx.query_row("SELECT coalesce(max(version),0) FROM wgc_mapping WHERE tenant=? AND clinic=? AND workspace=? AND dataset=?",params![r.scope.tenant,r.scope.clinic,r.workspace,dataset],|r|r.get(0))?)
+    Ok(tx.query_row(&lane_sql(r,"SELECT coalesce(max(version),0) FROM wgc_mapping WHERE tenant=? AND clinic=? AND workspace=? AND dataset=?"),params![r.scope.tenant,r.scope.clinic,r.workspace,dataset],|r|r.get(0))?)
 }
 fn limit(tx: &Transaction, r: &Request, kind: &str) -> Result<()> {
     let s = &r.scope;
     let n:i64=match kind{
-        "operation"=>tx.query_row("SELECT count(*) FROM operation WHERE tenant=? AND clinic=? AND operation_id LIKE 'wgc:%'",params![s.tenant,s.clinic],|r|r.get(0))?,
-        "event"=>tx.query_row("SELECT count(*) FROM wgc_event WHERE tenant=? AND clinic=?",params![s.tenant,s.clinic],|r|r.get(0))?,
-        "mapping"=>tx.query_row("SELECT count(*) FROM wgc_mapping WHERE tenant=? AND clinic=?",params![s.tenant,s.clinic],|r|r.get(0))?,
+        "operation"=>tx.query_row(&lane_sql(r,"SELECT count(*) FROM operation WHERE tenant=? AND clinic=? AND operation_id LIKE 'wgc:%'"),params![s.tenant,s.clinic],|r|r.get(0))?,
+        "event"=>tx.query_row(&lane_sql(r,"SELECT count(*) FROM wgc_event WHERE tenant=? AND clinic=?"),params![s.tenant,s.clinic],|r|r.get(0))?,
+        "mapping"=>tx.query_row(&lane_sql(r,"SELECT count(*) FROM wgc_mapping WHERE tenant=? AND clinic=?"),params![s.tenant,s.clinic],|r|r.get(0))?,
         _=>return Err(Error::Invalid)
     };
     let max = match kind {
@@ -146,7 +199,7 @@ fn limit(tx: &Transaction, r: &Request, kind: &str) -> Result<()> {
 fn audit(tx: &Transaction, r: &Request, version: i64, kind: &str, now: i64) -> Result<()> {
     limit(tx, r, "event")?;
     let s = &r.scope;
-    tx.execute("INSERT INTO wgc_event VALUES(?,?,?,(SELECT coalesce(max(seq),0)+1 FROM wgc_event WHERE tenant=? AND clinic=? AND workspace=?),?,?,?,?,?)",params![s.tenant,s.clinic,r.workspace,s.tenant,s.clinic,r.workspace,version,s.actor,s.generation,kind,now])?;
+    tx.execute(&lane_sql(r,"INSERT INTO wgc_event VALUES(?,?,?,(SELECT coalesce(max(seq),0)+1 FROM wgc_event WHERE tenant=? AND clinic=? AND workspace=?),?,?,?,?,?)"),params![s.tenant,s.clinic,r.workspace,s.tenant,s.clinic,r.workspace,version,s.actor,s.generation,kind,now])?;
     Ok(())
 }
 fn op_replay(tx: &Transaction, r: &Request, request_sha: &str) -> Result<Option<Value>> {
@@ -154,7 +207,7 @@ fn op_replay(tx: &Transaction, r: &Request, request_sha: &str) -> Result<Option<
         return Ok(None);
     };
     let s = &r.scope;
-    let id = format!("wgc:{id}");
+    let id = operation_key(r, id);
     let old:Option<(String,String)>=tx.query_row("SELECT request_sha,result FROM operation WHERE tenant=? AND clinic=? AND actor=? AND operation_id=?",params![s.tenant,s.clinic,s.actor,id],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
     if let Some((sha, v)) = old {
         if sha != request_sha {
@@ -176,7 +229,7 @@ fn finish(tx: Transaction, r: &Request, request_sha: &str, value: Value) -> Resu
                 s.tenant,
                 s.clinic,
                 s.actor,
-                format!("wgc:{id}"),
+                operation_key(r, id),
                 request_sha,
                 value.to_string()
             ],
@@ -204,7 +257,7 @@ struct Meta {
 }
 fn mapping_aad(r: &Request, m: &Meta) -> Vec<u8> {
     model::encode(&json!([
-        CONTRACT,
+        r.contract,
         "mapping",
         r.scope.tenant,
         r.scope.clinic,
@@ -225,7 +278,7 @@ fn mapping_aad(r: &Request, m: &Meta) -> Vec<u8> {
     .expect("JSON")
 }
 fn find_meta(tx: &Transaction, r: &Request, v: i64) -> Result<Meta> {
-    tx.query_row("SELECT m.dataset,m.upload,m.source_sha,m.profile_sha,m.maker,m.maker_generation,m.reviewer,m.reviewer_generation,m.as_of,m.entity,m.nonce,m.ciphertext,a.digest FROM wgc_mapping m JOIN mapping_version a ON a.tenant=m.tenant AND a.clinic=m.clinic AND a.workspace=m.workspace AND a.version=m.version WHERE m.tenant=? AND m.clinic=? AND m.workspace=? AND m.version=?",
+    tx.query_row(&lane_sql(r,"SELECT m.dataset,m.upload,m.source_sha,m.profile_sha,m.maker,m.maker_generation,m.reviewer,m.reviewer_generation,m.as_of,m.entity,m.nonce,m.ciphertext,a.digest FROM wgc_mapping m JOIN mapping_version a ON a.tenant=m.tenant AND a.clinic=m.clinic AND a.workspace=m.workspace AND a.version=m.version WHERE m.tenant=? AND m.clinic=? AND m.workspace=? AND m.version=?"),
     params![r.scope.tenant,r.scope.clinic,r.workspace,v],|r|Ok(Meta{version:v,dataset:r.get(0)?,upload:r.get(1)?,source_sha:r.get(2)?,profile_sha:r.get(3)?,maker:r.get(4)?,maker_generation:r.get(5)?,reviewer:r.get(6)?,reviewer_generation:r.get(7)?,as_of:r.get(8)?,entity:r.get(9)?,nonce:r.get(10)?,cipher:r.get(11)?,digest:r.get(12)?})).optional()?.ok_or(Error::Denied)
 }
 fn mapping_binding(r: &Request, m: &Meta, key: &Key) -> Result<Binding> {
@@ -248,8 +301,10 @@ fn mapping_binding(r: &Request, m: &Meta, key: &Key) -> Result<Binding> {
         || b.reviewer_generation != m.reviewer_generation
         || b.as_of != m.as_of
         || b.spec.entity.label() != m.entity
-        || b.transform_version != TRANSFORM_VERSION
-        || b.validator_version != VALIDATOR_VERSION
+        || b.spec.entity.is_clinical() != (r.contract == CLINICAL_CONTRACT)
+        || b.transform_version != b.spec.entity.versions().0
+        || b.validator_version != b.spec.entity.versions().1
+        || (!b.spec.entity.is_clinical() && !b.codebook.is_empty())
         || model::binding_digest(&b)? != m.digest
     {
         return Err(Error::Denied);
@@ -291,11 +346,11 @@ struct StoredPreview {
     warnings: usize,
 }
 fn find_preview(tx: &Transaction, r: &Request, v: i64) -> Result<Option<StoredPreview>> {
-    Ok(tx.query_row("SELECT builder,builder_generation,job,epoch,digest,nonce,ciphertext,records,blocked,excluded,warnings FROM wgc_preview WHERE tenant=? AND clinic=? AND workspace=? AND version=?",params![r.scope.tenant,r.scope.clinic,r.workspace,v],|r|Ok(StoredPreview{builder:r.get(0)?,generation:r.get(1)?,job:r.get(2)?,epoch:r.get(3)?,digest:r.get(4)?,nonce:r.get(5)?,cipher:r.get(6)?,records:r.get(7)?,blocked:r.get(8)?,excluded:r.get(9)?,warnings:r.get(10)?})).optional()?)
+    Ok(tx.query_row(&lane_sql(r,"SELECT builder,builder_generation,job,epoch,digest,nonce,ciphertext,records,blocked,excluded,warnings FROM wgc_preview WHERE tenant=? AND clinic=? AND workspace=? AND version=?"),params![r.scope.tenant,r.scope.clinic,r.workspace,v],|r|Ok(StoredPreview{builder:r.get(0)?,generation:r.get(1)?,job:r.get(2)?,epoch:r.get(3)?,digest:r.get(4)?,nonce:r.get(5)?,cipher:r.get(6)?,records:r.get(7)?,blocked:r.get(8)?,excluded:r.get(9)?,warnings:r.get(10)?})).optional()?)
 }
 fn preview_aad(r: &Request, m: &Meta, p: &StoredPreview) -> Vec<u8> {
     model::encode(&json!([
-        CONTRACT,
+        r.contract,
         "preview",
         r.scope.tenant,
         r.scope.clinic,
@@ -320,6 +375,7 @@ fn checked_preview(
     m: &Meta,
     p: &StoredPreview,
     key: &Key,
+    now: i64,
 ) -> Result<Preview> {
     active_bound(tx, &r.scope, p.builder, p.generation, "worker")?;
     if p.builder == m.reviewer || p.builder == m.maker || p.cipher.len() > MAX_PREVIEW + 16 {
@@ -342,6 +398,9 @@ fn checked_preview(
     {
         return Err(Error::Denied);
     }
+    if r.contract == CLINICAL_CONTRACT {
+        recheck_documents(tx, r, m, key, now, &preview)?;
+    }
     Ok(preview)
 }
 #[derive(Serialize, Deserialize)]
@@ -359,7 +418,7 @@ struct DecisionProof {
 }
 fn decision_aad(r: &Request, m: &Meta, p: &StoredPreview, digest: &str) -> Vec<u8> {
     model::encode(&json!([
-        CONTRACT,
+        r.contract,
         "decision",
         r.scope.tenant,
         r.scope.clinic,
@@ -378,7 +437,7 @@ fn decision_view(
     p: &StoredPreview,
     key: &Key,
 ) -> Result<Option<Value>> {
-    let row:Option<(String,String,String,usize,String,i64,String,Vec<u8>,Vec<u8>,i64,i64,String)>=tx.query_row("SELECT d.approval_id,d.mapping_sha,d.preview_sha,d.warning_count,d.reason,d.decided_at,d.digest,d.nonce,d.ciphertext,a.actor,a.generation,a.decision FROM wgc_decision d JOIN approval a ON a.tenant=d.tenant AND a.clinic=d.clinic AND a.workspace=d.workspace AND a.id=d.approval_id AND a.mapping_version=d.version WHERE d.tenant=? AND d.clinic=? AND d.workspace=? AND d.version=?",params![r.scope.tenant,r.scope.clinic,r.workspace,m.version],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?,r.get(8)?,r.get(9)?,r.get(10)?,r.get(11)?))).optional()?;
+    let row:Option<(String,String,String,usize,String,i64,String,Vec<u8>,Vec<u8>,i64,i64,String)>=tx.query_row(&lane_sql(r,"SELECT d.approval_id,d.mapping_sha,d.preview_sha,d.warning_count,d.reason,d.decided_at,d.digest,d.nonce,d.ciphertext,a.actor,a.generation,a.decision FROM wgc_decision d JOIN approval a ON a.tenant=d.tenant AND a.clinic=d.clinic AND a.workspace=d.workspace AND a.id=d.approval_id AND a.mapping_version=d.version WHERE d.tenant=? AND d.clinic=? AND d.workspace=? AND d.version=?"),params![r.scope.tenant,r.scope.clinic,r.workspace,m.version],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?,r.get(8)?,r.get(9)?,r.get(10)?,r.get(11)?))).optional()?;
     let Some((
         id,
         msha,
@@ -468,8 +527,26 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
+    pub fn enable_clinical_mapping(&mut self) -> Result<()> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        schema(&tx).map_err(|_| Error::Denied)?;
+        let exists: i64 = tx.query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='wgc2_schema'",
+            [],
+            |r| r.get(0),
+        )?;
+        if exists == 0 {
+            tx.execute_batch(include_str!("clinical_mapping.sql"))?;
+        } else {
+            clinical_schema(&tx)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
     pub fn execute_mapping(&mut self, r: &Request, key: &Key, now: i64) -> Result<Value> {
-        if r.contract != CONTRACT
+        if !matches!(r.contract.as_str(), CONTRACT | CLINICAL_CONTRACT)
             || !valid_id(&r.workspace)
             || !(1..=253_402_300_799).contains(&now)
         {
@@ -477,7 +554,10 @@ impl Store {
         }
         let mutation = matches!(
             r.command,
-            Command::Create { .. } | Command::Build { .. } | Command::Decide { .. }
+            Command::Create { .. }
+                | Command::CreateClinical { .. }
+                | Command::Build { .. }
+                | Command::Decide { .. }
         );
         if mutation != r.operation_id.is_some()
             || r.operation_id.as_deref().is_some_and(|x| !valid_id(x))
@@ -488,18 +568,47 @@ impl Store {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         schema(&tx)?;
+        if r.contract == CLINICAL_CONTRACT {
+            clinical_schema(&tx)?;
+        }
         let s = &r.scope;
         authorize(&tx, s, None)?;
         require_workspace(&tx, s, &r.workspace)?;
         let request_sha = hash(&model::encode(r)?);
-        if let Command::Create {
-            expected_version,
-            dataset,
-            upload,
-            reviewer,
-            spec,
-        } = &r.command
-        {
+        let create = match &r.command {
+            Command::Create {
+                expected_version,
+                dataset,
+                upload,
+                reviewer,
+                spec,
+            } if r.contract == CONTRACT && !spec.entity.is_clinical() => Some((
+                expected_version,
+                dataset,
+                upload,
+                reviewer,
+                spec,
+                Vec::new(),
+            )),
+            Command::CreateClinical {
+                expected_version,
+                dataset,
+                upload,
+                reviewer,
+                spec,
+                codebook,
+            } if r.contract == CLINICAL_CONTRACT && spec.entity.is_clinical() => Some((
+                expected_version,
+                dataset,
+                upload,
+                reviewer,
+                spec,
+                codebook.clone(),
+            )),
+            Command::Create { .. } | Command::CreateClinical { .. } => return Err(Error::Denied),
+            _ => None,
+        };
+        if let Some((expected_version, dataset, upload, reviewer, spec, codebook)) = create {
             if !valid_id(dataset)
                 || !valid_id(upload)
                 || *expected_version < 0
@@ -515,7 +624,7 @@ impl Store {
             if let Some(old) = op_replay(&tx, r, &request_sha)? {
                 return Ok(old);
             }
-            if current(&tx, r, dataset)? != *expected_version {
+            if other_dataset(&tx, r, dataset)? || current(&tx, r, dataset)? != *expected_version {
                 return Err(Error::Conflict);
             }
             let max = max_version(&tx, r)?;
@@ -533,13 +642,15 @@ impl Store {
                 }
                 mapping_binding(r, &previous, key)?;
             }
-            let dup:i64=tx.query_row("SELECT count(*) FROM wgc_mapping m WHERE m.tenant=? AND m.clinic=? AND m.workspace=? AND m.dataset<>? AND m.entity=? AND m.source_sha=? AND m.version=(SELECT max(n.version) FROM wgc_mapping n WHERE n.tenant=m.tenant AND n.clinic=m.clinic AND n.workspace=m.workspace AND n.dataset=m.dataset)",params![s.tenant,s.clinic,r.workspace,dataset,spec.entity.label(),src.digest],|r|r.get(0))?;
+            let dup:i64=tx.query_row(&lane_sql(r,"SELECT count(*) FROM wgc_mapping m WHERE m.tenant=? AND m.clinic=? AND m.workspace=? AND m.dataset<>? AND m.entity=? AND m.source_sha=? AND m.version=(SELECT max(n.version) FROM wgc_mapping n WHERE n.tenant=m.tenant AND n.clinic=m.clinic AND n.workspace=m.workspace AND n.dataset=m.dataset)"),params![s.tenant,s.clinic,r.workspace,dataset,spec.entity.label(),src.digest],|r|r.get(0))?;
             if dup != 0 {
                 return Err(Error::Conflict);
             }
             let d = model::dataset(src.format, &src.bytes)?;
             let spec = model::canonical_spec(spec.clone(), &d)?;
             let as_of = model::assessment_date(now)?;
+            let codes = crate::clinical_model::canonical_codes(spec.entity, codebook, &spec)?;
+            let (transform, validator) = spec.entity.versions();
             let b = Binding {
                 tenant: s.tenant.clone(),
                 clinic: s.clinic,
@@ -555,9 +666,10 @@ impl Store {
                 reviewer: *reviewer,
                 reviewer_generation: rev_gen,
                 as_of,
-                transform_version: TRANSFORM_VERSION.into(),
-                validator_version: VALIDATOR_VERSION.into(),
+                transform_version: transform.into(),
+                validator_version: validator.into(),
                 spec,
+                codebook: codes,
             };
             // Validate explicit row exclusions against the current immutable
             // source before freezing the mapping, not merely at approval.
@@ -588,7 +700,10 @@ impl Store {
                 params![s.tenant, s.clinic, r.workspace, m.version, m.digest],
             )?;
             tx.execute(
-                "INSERT INTO wgc_mapping VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                &lane_sql(
+                    r,
+                    "INSERT INTO wgc_mapping VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ),
                 params![
                     s.tenant,
                     s.clinic,
@@ -668,16 +783,20 @@ impl Store {
                 }
                 if let Some(old) = op_replay(&tx, r, &request_sha)? {
                     let p = stored.as_ref().ok_or(Error::Denied)?;
-                    checked_preview(&tx, r, &m, p, key)?;
+                    checked_preview(&tx, r, &m, p, key, now)?;
                     return Ok(old);
                 }
                 if stored.is_some() {
                     return Err(Error::Conflict);
                 }
                 let d = model::dataset(src.format, &src.bytes)?;
-                let preview = model::build(d, &binding)?;
+                let mut preview = model::build(d, &binding)?;
+                if r.contract == CLINICAL_CONTRACT {
+                    qualify_documents(&tx, r, &m, key, now, &mut preview)?;
+                    crate::clinical_model::recalculate(&mut preview)?;
+                }
                 let raw = model::encode(&preview)?;
-                let total:i64=tx.query_row("SELECT coalesce(sum(length(ciphertext)),0) FROM wgc_preview WHERE tenant=? AND clinic=?",params![s.tenant,s.clinic],|r|r.get(0))?;
+                let total:i64=tx.query_row(&lane_sql(r,"SELECT coalesce(sum(length(ciphertext)),0) FROM wgc_preview WHERE tenant=? AND clinic=?"),params![s.tenant,s.clinic],|r|r.get(0))?;
                 if total + raw.len() as i64 + 16 > 32 * 1024 * 1024 {
                     return Err(Error::Capacity);
                 }
@@ -696,7 +815,10 @@ impl Store {
                 };
                 (p.nonce, p.cipher) = key.seal_mapping(&raw, &preview_aad(r, &m, &p))?;
                 tx.execute(
-                    "INSERT INTO wgc_preview VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    &lane_sql(
+                        r,
+                        "INSERT INTO wgc_preview VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    ),
                     params![
                         s.tenant,
                         s.clinic,
@@ -721,7 +843,7 @@ impl Store {
             }
             Command::Status { .. } => {
                 let decision = if let Some(p) = &stored {
-                    checked_preview(&tx, r, &m, p, key)?;
+                    checked_preview(&tx, r, &m, p, key, now)?;
                     decision_view(&tx, r, &m, p, key)?
                 } else {
                     None
@@ -743,7 +865,7 @@ impl Store {
                 {
                     return Err(Error::Invalid);
                 }
-                let preview = checked_preview(&tx, r, &m, p, key)?;
+                let preview = checked_preview(&tx, r, &m, p, key, now)?;
                 let decision = decision_view(&tx, r, &m, p, key)?;
                 let mut end = *after;
                 let mut bytes = 0usize;
@@ -759,7 +881,12 @@ impl Store {
                     return Err(Error::Capacity);
                 }
                 audit(&tx, r, v, "preview_page_read", now)?;
-                json!({"summary":summary(&m,Some(p),decision),"spec":binding.spec,"rows":&preview.candidates[*after..end],"next_after":if end<p.records{Some(end)}else{None},"ready_for_import":false})
+                let mut out = json!({"summary":summary(&m,Some(p),decision),"spec":binding.spec,"rows":&preview.candidates[*after..end],"next_after":if end<p.records{Some(end)}else{None},"ready_for_import":false});
+                if r.contract == CLINICAL_CONTRACT {
+                    out["codebook"] = json!(binding.codebook);
+                    out["source_totals"] = crate::clinical_model::visible_totals(&preview);
+                }
+                out
             }
             Command::Decide {
                 mapping_sha256,
@@ -770,7 +897,7 @@ impl Store {
                 ..
             } => {
                 let p = stored.as_ref().ok_or(Error::Denied)?;
-                let _preview = checked_preview(&tx, r, &m, p, key)?;
+                let _preview = checked_preview(&tx, r, &m, p, key, now)?;
                 if mapping_sha256 != &m.digest
                     || preview_sha256 != &p.digest
                     || *warning_count != p.warnings
@@ -824,7 +951,10 @@ impl Store {
                     ],
                 )?;
                 tx.execute(
-                    "INSERT INTO wgc_decision VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    &lane_sql(
+                        r,
+                        "INSERT INTO wgc_decision VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    ),
                     params![
                         s.tenant,
                         s.clinic,
@@ -848,4 +978,106 @@ impl Store {
         };
         finish(tx, r, &request_sha, result)
     }
+}
+
+fn doc_evidence(
+    tx: &Transaction,
+    r: &Request,
+    m: &Meta,
+    key: &Key,
+    now: i64,
+    c: &model::Candidate,
+) -> Result<crate::clinical_model::DocumentEvidence> {
+    use crate::profile::{Dataset, Format, ReadOnlyConnector};
+    let v = &c.values;
+    let get = |k: &str| v.get(k).and_then(Value::as_str).ok_or(Error::Denied);
+    let upload = get("document_upload")?;
+    if !valid_id(upload) {
+        return Err(Error::Denied);
+    }
+    let src = intake::reviewed_source(tx, &r.scope, &r.workspace, upload, key, now)?;
+    if src.owner != m.maker || src.format != Format::Documents {
+        return Err(Error::Denied);
+    }
+    let digest = get("member_sha256")?;
+    let media_type = get("media_type")?;
+    let bytes = get("byte_count")?
+        .parse::<u64>()
+        .map_err(|_| Error::Denied)?;
+    let mut d = Dataset::open(src.format, &src.bytes)?;
+    let rows = d.stream(100)?;
+    d.close();
+    let matches = rows
+        .iter()
+        .filter(|row| {
+            row.get("source_id").and_then(Value::as_str) == Some(digest)
+                && row.get("media_type").and_then(Value::as_str) == Some(media_type)
+                && row.get("byte_count").and_then(Value::as_u64) == Some(bytes)
+        })
+        .count();
+    if matches != 1 {
+        return Err(Error::Denied);
+    }
+    Ok(crate::clinical_model::DocumentEvidence {
+        upload: upload.into(),
+        archive_sha256: src.digest,
+        profile_sha256: src.profile_digest,
+        member_sha256: digest.into(),
+        media_type: media_type.into(),
+        bytes,
+    })
+}
+fn qualify_documents(
+    tx: &Transaction,
+    r: &Request,
+    m: &Meta,
+    key: &Key,
+    now: i64,
+    p: &mut Preview,
+) -> Result<()> {
+    let mut refs = 0usize;
+    for c in &mut p.candidates {
+        if c.entity != Entity::Document || c.excluded.is_some() {
+            continue;
+        }
+        refs += 1;
+        if refs > 128 {
+            return Err(Error::Capacity);
+        }
+        match doc_evidence(tx, r, m, key, now, c) {
+            Ok(e) => {
+                c.document_evidence = Some(e);
+                crate::clinical_model::doc_warning(c);
+            }
+            Err(Error::Store) => return Err(Error::Store),
+            Err(_) => crate::clinical_model::doc_block(c),
+        }
+    }
+    Ok(())
+}
+fn recheck_documents(
+    tx: &Transaction,
+    r: &Request,
+    m: &Meta,
+    key: &Key,
+    now: i64,
+    p: &Preview,
+) -> Result<()> {
+    for c in &p.candidates {
+        if c.entity != Entity::Document || c.excluded.is_some() {
+            continue;
+        }
+        if let Some(e) = &c.document_evidence {
+            if doc_evidence(tx, r, m, key, now, c)? != *e {
+                return Err(Error::Denied);
+            }
+        } else if !c
+            .issues
+            .iter()
+            .any(|i| i.code == "document_inventory_reference_unverified" && i.severity == "blocker")
+        {
+            return Err(Error::Denied);
+        }
+    }
+    Ok(())
 }

@@ -8,7 +8,7 @@ use std::{
 fn run() -> Result<serde_json::Value, String> {
     let a: Vec<_> = std::env::args_os().collect();
     if a.len() != 4 || a[1] != "--synthetic-only" {
-        return Err("usage: csp_white_glove_migration --synthetic-only init|execute|enable-intake|intake|enable-mapping|mapping PATH".into());
+        return Err("usage: csp_white_glove_migration --synthetic-only init|execute|enable-intake|intake|enable-mapping|enable-clinical-mapping|mapping PATH".into());
     }
     let path = Path::new(&a[3]);
     if a[2] == "init" {
@@ -28,6 +28,12 @@ fn run() -> Result<serde_json::Value, String> {
             .and_then(|mut s| s.enable_mapping())
             .map_err(|e| format!("{e:?}"))?;
         return Ok(json!({"status":"enabled_synthetic_mapping","clinical_writes":false}));
+    }
+    if a[2] == "enable-clinical-mapping" {
+        Store::open(path)
+            .and_then(|mut s| s.enable_clinical_mapping())
+            .map_err(|e| format!("{e:?}"))?;
+        return Ok(json!({"status":"enabled_synthetic_clinical_mapping","clinical_writes":false}));
     }
     let is_mapping = a[2] == "mapping";
     let is_intake = a[2] == "intake";

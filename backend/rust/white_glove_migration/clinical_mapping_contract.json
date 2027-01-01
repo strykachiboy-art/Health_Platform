@@ -1,0 +1,82 @@
+{
+  "version": "wg-c2.v1",
+  "base_commit": "8342b404b90514d131842b2b2179790f1e3fcc7e",
+  "base_tree": "4ca9e873cdb5daf5d3fa5608aee9c471fa1003c7",
+  "activation": "synthetic_only",
+  "clinical_writes": false,
+  "clinical_validation": false,
+  "ready_for_import": false,
+  "transform_version": "wg-c2-transform.v1",
+  "validator_version": "wg-c2-precheck.v1",
+  "domains": [
+    "consultation",
+    "prescription",
+    "allergy",
+    "lab_result",
+    "invoice",
+    "inventory",
+    "document"
+  ],
+  "qualified_source_formats": [
+    "csv",
+    "tsv",
+    "json",
+    "xlsx",
+    "xml",
+    "sql",
+    "api"
+  ],
+  "held_source_formats": [
+    "zip",
+    "fhir",
+    "hl7",
+    "documents_as_clinical_rows"
+  ],
+  "currency_catalogue_count": 155,
+  "source_contracts": {
+    "backend/app/modules/consultation/schemas/consultation_schema.py": "4b73eb72e9c1a384d15832abb84e99d93db664d1",
+    "backend/app/modules/consultation/services/consultation_service.py": "16806d4088143981eacfe9bdac67440062fa56bb",
+    "backend/app/modules/prescription/schemas/prescription_schema.py": "b06bad40077fac29c72a3f3400c86597fb004032",
+    "backend/app/modules/prescription/services/prescription_service.py": "da1e34a39c4566d6d6cbdd9ccca18fddf9bb6baf",
+    "backend/app/modules/patient/schemas/patient_allergy_schema.py": "a837cf2bfe3a38ccfb64f6f36046879f56626bf8",
+    "backend/app/modules/patient/services/patient_service.py": "4b684fab30526f3dafb4e75f3a433912546d184d",
+    "backend/app/modules/lab/schemas/lab_schema.py": "726a2935de0912410f704d0b0cab82f0394f71f9",
+    "backend/app/modules/lab/services/lab_service.py": "0343f0a17d148c9a1952269480f0f7d7cd8549e0",
+    "backend/app/modules/billing/schemas/billing_schema.py": "143a066ee21063842df7339208c5a6b56e9c109b",
+    "backend/app/modules/billing/services/billing_service.py": "a547f8bb54cfd5e4ea07329b888040044ecf7166",
+    "backend/app/modules/inventory/schemas/inventory_schema.py": "86378a7a3a0dfe15d5417b8eeb23265f003922fe",
+    "backend/app/modules/inventory/services/inventory_service.py": "37da476c9a65c2f15298b5007d5b511085e64f56",
+    "backend/app/modules/clinical_records/schemas/clinical_record_schema.py": "02532ba84c4ee65b4017077f14004aa0074fb7bf",
+    "backend/app/modules/clinical_records/services/clinical_record_service.py": "1767faa0461cd0ddde30521e0621aca357e51f44",
+    "backend/app/core/enums/consultation_enums.py": "cdd01577d51f88eee214341bfd50e0db29a1a0c1",
+    "backend/app/core/enums/patient_enums.py": "1bc65b4c459b5d8e30694790a4349c161493a337",
+    "backend/app/core/enums/lab_enums.py": "abae11d4b95e541cf9c5ed3fb286a431f0aaf58d",
+    "backend/app/core/enums/inventory_enums.py": "c06ffc9e12eef9305d2681ff5c7eae802c7d7666",
+    "backend/app/core/currency_catalogue.py": "9477cd4e5c146ed3522fb248c913af87c05ffafc",
+    "backend/app/core/billing_money.py": "448919d400dc91018c651f8776e4226433355522"
+  },
+  "held_actions": [
+    "live_destination_matching",
+    "clinical_validation_or_write",
+    "result_release",
+    "payment_creation",
+    "stock_movement",
+    "document_content_validation",
+    "production_activation",
+    "external_source_connections",
+    "review_ui"
+  ],
+  "limits": {
+    "shared_workspace_versions": 16,
+    "site_mappings_per_lane": 64,
+    "site_operations_per_lane": 2048,
+    "site_events_per_lane": 4096,
+    "rows": 4096,
+    "preview_bytes": 4194304,
+    "site_preview_ciphertext_bytes_per_lane": 33554432,
+    "reviewed_codes": 256,
+    "document_references": 128,
+    "page_rows": 50,
+    "page_row_bytes": 524288
+  }
+}
