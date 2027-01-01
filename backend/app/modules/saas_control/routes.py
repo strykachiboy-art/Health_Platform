@@ -625,3 +625,18 @@ def lifecycle_offboarding_view(oid):
 @transactional
 def lifecycle_offboarding_transition(oid):
     no_query();return result(lifecycle.offboard(oid,body()))
+
+
+@saas_control_bp.get('/console/entry')
+@transactional
+def console_entry():
+    from app.modules.saas_console.service import entry
+    no_query()
+    return result(entry())
+
+
+@saas_control_bp.after_request
+def private_control_responses(response):
+    response.headers['Cache-Control'] = 'private, no-store'
+    response.headers['Pragma'] = 'no-cache'
+    return response

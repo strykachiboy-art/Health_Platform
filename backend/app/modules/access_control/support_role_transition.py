@@ -79,6 +79,10 @@ def support_session_allowed(user):
     if s3c_enabled and current_app.config.get('SAAS_S3D_MANAGEMENT_STAGED_ENABLED') is True and endpoint == ('GET','saas_control.management_provider_console'):
         from app.modules.saas_control.service import provider_session_allowed
         return provider_session_allowed(user)
+    if endpoint == ('GET', 'saas_control.console_entry'):
+        from app.modules.saas_console.service import enabled
+        from app.modules.saas_control.service import provider_session_allowed
+        return enabled() and provider_session_allowed(user)
     if current_app.config.get('RBAC_SUPPORT_PROFILE_ENABLED') is not True:
         return False
     saas_customer = saas_enabled and endpoint in {

@@ -454,6 +454,8 @@ def register_blueprints(app):
     app.register_blueprint(
         web_bp
     )
+    from app.modules.saas_console.routes import console_bp
+    app.register_blueprint(console_bp)
 
     app.register_blueprint(
         health_bp
