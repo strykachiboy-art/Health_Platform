@@ -1,0 +1,45 @@
+{
+  "version": "wg-d1.v1",
+  "base_commit": "368c919d91fff4cfe05c9c2ae3024dabf757fcf7",
+  "base_tree": "585cc24c99cee16770baa9c1e9fd8719ff61e3e5",
+  "activation": "synthetic_only",
+  "clinical_writes": false,
+  "destination_validated": false,
+  "ready_for_import": false,
+  "validator": "wg-d1-relationship-fixture.v1",
+  "registry": "wg-d1-destination-fixture.v1",
+  "destination_store": "disposable_in_memory_sqlite_generic_nodes_outcomes_edges_facts",
+  "authority": "approved current C1/C2 scoped previews, owner manifest, distinct leased worker dry runs, independent fixture reviewer",
+  "domains": [
+    "patient",
+    "staff",
+    "department",
+    "consultation",
+    "prescription",
+    "allergy",
+    "lab_result",
+    "invoice",
+    "inventory",
+    "document"
+  ],
+  "limits": {
+    "selections": 12,
+    "records": 4096,
+    "combined_preview_bytes": 8388608,
+    "report_bytes": 4194304,
+    "site_manifests": 16,
+    "site_run_ciphertext_bytes": 33554432,
+    "site_operations": 1024,
+    "site_events": 4096,
+    "page_rows": 50
+  },
+  "dry_runs": 2,
+  "held_actions": [
+    "actual_flask_domain_validation",
+    "clinical_persistence_and_receipts",
+    "destination_live_identity_resolution",
+    "production_activation",
+    "real_hospital_data",
+    "review_ui"
+  ]
+}

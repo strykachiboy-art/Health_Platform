@@ -5,6 +5,8 @@ pub mod intake;
 pub mod mapping;
 mod mapping_model;
 pub mod profile;
+pub mod sandbox;
+mod sandbox_model;
 mod sources;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};

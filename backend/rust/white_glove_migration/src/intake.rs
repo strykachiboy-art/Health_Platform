@@ -115,6 +115,12 @@ impl Key {
     pub(crate) fn seal_mapping(&self, raw: &[u8], aad: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
         self.seal_for(b"wg-c1-encrypt", raw, aad)
     }
+    pub(crate) fn seal_sandbox(&self, raw: &[u8], aad: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
+        self.seal_for(b"wg-d1-encrypt", raw, aad)
+    }
+    pub(crate) fn open_sandbox(&self, nonce: &[u8], data: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
+        self.open_for(b"wg-d1-encrypt", nonce, data, aad)
+    }
     fn seal_for(&self, purpose: &[u8], raw: &[u8], aad: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
         let cipher = Aes256Gcm::new_from_slice(&self.derive(purpose)).map_err(|_| Error::Store)?;
         // Fallible OS RNG; no caller-selected nonce.

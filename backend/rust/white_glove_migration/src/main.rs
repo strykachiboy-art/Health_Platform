@@ -1,4 +1,4 @@
-use csp_white_glove_migration::{intake, mapping, Request, Store};
+use csp_white_glove_migration::{intake, mapping, sandbox, Request, Store};
 use serde_json::json;
 use std::{
     io::{self, Read},
@@ -8,7 +8,7 @@ use std::{
 fn run() -> Result<serde_json::Value, String> {
     let a: Vec<_> = std::env::args_os().collect();
     if a.len() != 4 || a[1] != "--synthetic-only" {
-        return Err("usage: csp_white_glove_migration --synthetic-only init|execute|enable-intake|intake|enable-mapping|enable-clinical-mapping|mapping PATH".into());
+        return Err("usage: csp_white_glove_migration --synthetic-only init|execute|enable-intake|intake|enable-mapping|enable-clinical-mapping|mapping|enable-sandbox|sandbox PATH".into());
     }
     let path = Path::new(&a[3]);
     if a[2] == "init" {
@@ -35,12 +35,19 @@ fn run() -> Result<serde_json::Value, String> {
             .map_err(|e| format!("{e:?}"))?;
         return Ok(json!({"status":"enabled_synthetic_clinical_mapping","clinical_writes":false}));
     }
+    if a[2] == "enable-sandbox" {
+        Store::open(path)
+            .and_then(|mut s| s.enable_sandbox())
+            .map_err(|e| format!("{e:?}"))?;
+        return Ok(json!({"status":"enabled_synthetic_sandbox","clinical_writes":false}));
+    }
+    let is_sandbox = a[2] == "sandbox";
     let is_mapping = a[2] == "mapping";
     let is_intake = a[2] == "intake";
-    if a[2] != "execute" && !is_intake && !is_mapping {
+    if a[2] != "execute" && !is_intake && !is_mapping && !is_sandbox {
         return Err("invalid command".into());
     }
-    let limit = if is_intake || is_mapping {
+    let limit = if is_intake || is_mapping || is_sandbox {
         65536
     } else {
         16384
@@ -59,6 +66,16 @@ fn run() -> Result<serde_json::Value, String> {
         .as_secs()
         .try_into()
         .map_err(|_| "clock error")?;
+    if is_sandbox {
+        let req: sandbox::Request =
+            serde_json::from_slice(&input).map_err(|_| "invalid sandbox request")?;
+        let v = std::env::var("CSP_WG_SYNTHETIC_KEY_BASE64")
+            .map_err(|_| "synthetic key unavailable")?;
+        let key = intake::Key::from_base64(&v).map_err(|e| format!("{e:?}"))?;
+        return Store::open(path)
+            .and_then(|mut s| s.execute_sandbox(&req, &key, now))
+            .map_err(|e| format!("{e:?}"));
+    }
     if is_mapping {
         let req: mapping::Request =
             serde_json::from_slice(&input).map_err(|_| "invalid mapping request")?;

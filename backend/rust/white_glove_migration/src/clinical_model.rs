@@ -444,7 +444,7 @@ fn decimal(s: &str, scale: u32, negative: bool) -> Option<i128> {
     let v = n.checked_add(frac)?;
     Some(if neg { -v } else { v })
 }
-fn integer(s: &str) -> Option<u64> {
+pub(crate) fn integer(s: &str) -> Option<u64> {
     if s.is_empty() || s.len() > 10 || !s.bytes().all(|v| v.is_ascii_digit()) {
         return None;
     }
@@ -537,7 +537,7 @@ fn warn(issues: &mut Vec<Issue>, code: &str, fields: &[&str]) {
         fields.iter().map(|x| x.to_string()).collect(),
     ))
 }
-fn currency_amount(currency: &str, s: &str) -> Option<i128> {
+pub(crate) fn currency_amount(currency: &str, s: &str) -> Option<i128> {
     let d = minor(currency)?;
     let n = decimal(s, d, false)?;
     if n >= 100_000_000i128 * 10i128.pow(d) {

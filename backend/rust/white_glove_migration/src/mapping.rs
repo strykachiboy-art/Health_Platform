@@ -1081,3 +1081,76 @@ fn recheck_documents(
     }
     Ok(())
 }
+
+/// WG-D1 only: server-side, current approved preview materialization.
+/// No caller-provided candidate values or destination IDs.
+pub(crate) struct ApprovedInput {
+    pub dataset: String,
+    pub upload: String,
+    pub source_sha256: String,
+    pub profile_sha256: String,
+    pub preview: Preview,
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn approved_input(
+    tx: &Transaction,
+    scope: &Scope,
+    workspace: &str,
+    contract: &str,
+    version: i64,
+    mapping_sha: &str,
+    preview_sha: &str,
+    decision_sha: &str,
+    key: &Key,
+    now: i64,
+) -> Result<ApprovedInput> {
+    if !matches!(contract, CONTRACT | CLINICAL_CONTRACT)
+        || version <= 0
+        || !valid_digest(mapping_sha)
+        || !valid_digest(preview_sha)
+        || !valid_digest(decision_sha)
+    {
+        return Err(Error::Invalid);
+    }
+    schema(tx)?;
+    if contract == CLINICAL_CONTRACT {
+        clinical_schema(tx)?
+    }
+    authorize(tx, scope, Some("customer"))?;
+    require_workspace(tx, scope, workspace)?;
+    let r = Request {
+        contract: contract.into(),
+        scope: scope.clone(),
+        workspace: workspace.into(),
+        operation_id: None,
+        command: Command::Status { version },
+    };
+    let m = find_meta(tx, &r, version)?;
+    if m.maker != scope.actor
+        || m.maker_generation != scope.generation
+        || current(tx, &r, &m.dataset)? != version
+        || m.digest != mapping_sha
+    {
+        return Err(Error::Denied);
+    }
+    let (_binding, _source) = verify_meta(tx, &r, &m, key, now)?;
+    let p = find_preview(tx, &r, version)?.ok_or(Error::Denied)?;
+    if p.digest != preview_sha || p.blocked != 0 || p.records == p.excluded {
+        return Err(Error::Denied);
+    }
+    let preview = checked_preview(tx, &r, &m, &p, key, now)?;
+    let d = decision_view(tx, &r, &m, &p, key)?.ok_or(Error::Denied)?;
+    if d["decision"] != "approve"
+        || d["decision_sha256"] != decision_sha
+        || d["ready_for_import"] != false
+    {
+        return Err(Error::Denied);
+    }
+    Ok(ApprovedInput {
+        dataset: m.dataset,
+        upload: m.upload,
+        source_sha256: m.source_sha,
+        profile_sha256: m.profile_sha,
+        preview,
+    })
+}

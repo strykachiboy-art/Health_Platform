@@ -552,7 +552,7 @@ fn project(row: Row, n: usize, b: &Binding, mapping_sha: &str) -> Result<Candida
         document_evidence: None,
     })
 }
-fn groups(c: &Candidate) -> Vec<(String, String)> {
+pub(crate) fn groups(c: &Candidate) -> Vec<(String, String)> {
     let mut out = Vec::new();
     if let Some(key) = &c.source_key {
         out.push(("duplicate_source_key".into(), as_key(key)));
