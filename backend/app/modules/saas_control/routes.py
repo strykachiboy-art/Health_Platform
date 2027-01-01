@@ -389,3 +389,88 @@ def support_customer_notice_read(oid,tid,ident):
 def support_provider_notice_read(oid,tid,ident):
     from app.modules.saas_support import notices
     no_query();s.exact(body(),());return result(notices.mark(oid,'provider',tid,ident))
+
+
+# S3C: private moderation, anonymous product roadmap, organization ballots and relationship metrics.
+@saas_control_bp.post('/provider/organizations/<uuid:oid>/support/cases/<uuid:tid>/product-proposal')
+@transactional
+def success_propose(oid,tid):
+    from app.modules.saas_success import service
+    no_query();return result(service.propose(oid,tid,body()),201)
+
+@saas_control_bp.get('/product/moderation')
+@transactional
+def success_moderation_queue():
+    from app.modules.saas_success import service
+    return result(service.queue(*support_page()))
+
+@saas_control_bp.post('/product/moderation/<uuid:ident>/decision')
+@transactional
+def success_moderate(ident):
+    from app.modules.saas_success import service
+    no_query();return result(service.moderate(ident,body()),201)
+
+@saas_control_bp.post('/product/ideas/<uuid:ident>/revision')
+@transactional
+def success_roadmap_update(ident):
+    from app.modules.saas_success import service
+    no_query();return result(service.roadmap_update(ident,body()),201)
+
+@saas_control_bp.get('/organizations/<uuid:oid>/product/ideas')
+@transactional
+def success_customer_board(oid):
+    from app.modules.saas_success import service
+    return result(service.board(oid,*support_page()))
+
+@saas_control_bp.put('/organizations/<uuid:oid>/product/ideas/<uuid:ident>/vote')
+@transactional
+def success_vote(oid,ident):
+    from app.modules.saas_success import service
+    no_query();return result(service.vote(oid,ident,body()))
+
+@saas_control_bp.post('/product/surveys')
+@transactional
+def success_survey_create():
+    from app.modules.saas_success import service
+    no_query();return result(service.survey_create(body()),201)
+
+@saas_control_bp.get('/product/surveys/<uuid:ident>/results')
+@transactional
+def success_survey_results(ident):
+    from app.modules.saas_success import service
+    no_query();return result(service.survey_results(ident))
+
+@saas_control_bp.get('/organizations/<uuid:oid>/product/surveys')
+@transactional
+def success_survey_list(oid):
+    from app.modules.saas_success import service
+    return result(service.survey_list(oid,*support_page()))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/product/surveys/<uuid:ident>/response')
+@transactional
+def success_survey_response(oid,ident):
+    from app.modules.saas_success import service
+    no_query();return result(service.survey_respond(oid,ident,body()),201)
+
+@saas_control_bp.post('/organizations/<uuid:oid>/support/sla-review')
+@transactional
+def success_sla_review(oid):
+    from app.modules.saas_success import service
+    no_query();return result(service.sla_review(oid,body()),201)
+
+def success_days():
+    if set(request.args)-{'days'} or len(request.args.getlist('days'))>1:raise ValidationError('Unexpected query fields')
+    try:return int(request.args.get('days','30'))
+    except ValueError:raise ValidationError('Invalid report window')
+
+@saas_control_bp.get('/organizations/<uuid:oid>/support/relationship')
+@transactional
+def success_customer_relationship(oid):
+    from app.modules.saas_success import service
+    return result(service.relationship(oid,'customer',success_days()))
+
+@saas_control_bp.get('/provider/organizations/<uuid:oid>/support/relationship')
+@transactional
+def success_provider_relationship(oid):
+    from app.modules.saas_success import service
+    return result(service.relationship(oid,'provider',success_days()))

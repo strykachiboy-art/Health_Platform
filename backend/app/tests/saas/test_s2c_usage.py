@@ -244,7 +244,8 @@ def test_migration_graph_and_pg_rehearsal(app,db):
     import importlib.util
     from pathlib import Path
     root=Path(__file__).resolve().parents[3]/'migrations';graph=ScriptDirectory(str(root))
-    assert graph.get_heads()==['saas3b20270101']
+    assert graph.get_heads()==['saas3c20270101']
+    assert graph.get_revision('saas3c20270101').down_revision=='saas3b20270101'
     assert graph.get_revision('saas3b20270101').down_revision=='saas3a20270101'
     assert graph.get_revision('saas3a20270101').down_revision=='saas2c20261231'
     spec=importlib.util.spec_from_file_location('s2c_migration',root/'versions'/'saas2c20261231_usage.py')

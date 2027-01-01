@@ -39,6 +39,7 @@ class Config:
 
     # Staged commercial/support contracts; toggling is a separate release action.
     SAAS_S2B_COMMITMENT_STAGED_ENABLED = False  # Synthetic-only, never a live payment gate.
+    SAAS_S3C_SUCCESS_STAGED_ENABLED = False  # Synthetic, moderated product and relationship stage.
     SAAS_S3B_SUPPORT_MEDIA_STAGED_ENABLED = False  # Support media and notices: synthetic stage only.
     SAAS_S3A_SUPPORT_STAGED_ENABLED = False  # Private synthetic ticket lifecycle; no production activation.
     SAAS_S2C_USAGE_STAGED_ENABLED = False  # Synthetic accounting; never live activation.

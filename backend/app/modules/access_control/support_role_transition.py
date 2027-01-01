@@ -70,6 +70,12 @@ def support_session_allowed(user):
     }:
         from app.modules.saas_control.service import provider_session_allowed
         return provider_session_allowed(user)
+    s3c_enabled = s3b_enabled and current_app.config.get('SAAS_S3C_SUCCESS_STAGED_ENABLED') is True
+    if s3c_enabled and endpoint in {
+        ('POST','saas_control.success_propose'), ('GET','saas_control.success_provider_relationship'),
+    }:
+        from app.modules.saas_control.service import provider_session_allowed
+        return provider_session_allowed(user)
     if current_app.config.get('RBAC_SUPPORT_PROFILE_ENABLED') is not True:
         return False
     saas_customer = saas_enabled and endpoint in {
@@ -86,6 +92,7 @@ def support_session_allowed(user):
         ('POST','saas_control.support_customer_withdraw'), ('GET','saas_control.support_customer_inbox'),
         ('POST','saas_control.support_customer_notice_read'),
     })
+    saas_customer = saas_customer or (s3c_enabled and endpoint == ('GET','saas_control.success_customer_board'))
     if not permitted_endpoint(request.method, request.endpoint) and not saas_customer:
         # RAD01 B2: narrow, test-only admission to three acquisition-facing
         # endpoints. The existing profile flag, onboarding/conversion receipt,

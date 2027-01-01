@@ -552,3 +552,6 @@ _register_saas_s3a(_rbac_profile_db.metadata)
 
 from app.modules.saas_support.media_schema import register_tables as _register_saas_s3b
 _register_saas_s3b(_rbac_profile_db.metadata)
+
+from app.modules.saas_success.schema import register_tables as _register_saas_s3c
+_register_saas_s3c(_rbac_profile_db.metadata)
