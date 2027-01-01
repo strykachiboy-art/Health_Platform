@@ -207,7 +207,8 @@ def test_migration_graph_and_pg_rehearsal(app,db):
     import importlib.util
     from pathlib import Path
     root=Path(__file__).resolve().parents[3]/'migrations';graph=ScriptDirectory(str(root))
-    assert graph.get_heads()==['saas3a20270101']
+    assert graph.get_heads()==['saas3b20270101']
+    assert graph.get_revision('saas3b20270101').down_revision=='saas3a20270101'
     spec=importlib.util.spec_from_file_location('s3a_migration',root/'versions'/'saas3a20270101_support.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
     assert m.down_revision=='saas2c20261231'
     with pytest.raises(RuntimeError,match='forward-only'):m.downgrade()

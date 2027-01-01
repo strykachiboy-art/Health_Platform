@@ -303,3 +303,89 @@ def support_customer_transition(oid,tid):
 def support_provider_transition(oid,tid):
     from app.modules.saas_support import service as support
     no_query();return result(support.transition(oid,tid,body(),'provider'),201)
+
+
+# S3B: dedicated ticket-scoped support data; no public media routes.
+def support_access_response(oid,tid,aid,side):
+    from app.modules.saas_support import media
+    no_query();s.exact(body(),());res,status=result(media.authorize(oid,tid,aid,side));res.headers['Cache-Control']='private, no-store';return res,status
+
+@saas_control_bp.post('/organizations/<uuid:oid>/support/cases/<uuid:tid>/attachments')
+@transactional
+def support_customer_upload(oid,tid):
+    from app.modules.saas_support import media
+    no_query();return result(media.upload(oid,tid,'customer'),201)
+
+@saas_control_bp.post('/provider/organizations/<uuid:oid>/support/cases/<uuid:tid>/attachments')
+@transactional
+def support_provider_upload(oid,tid):
+    from app.modules.saas_support import media
+    no_query();return result(media.upload(oid,tid,'provider'),201)
+
+@saas_control_bp.get('/organizations/<uuid:oid>/support/cases/<uuid:tid>/attachments')
+@transactional
+def support_customer_files(oid,tid):
+    from app.modules.saas_support import media
+    no_query();return result(media.list_files(oid,tid,'customer'))
+
+@saas_control_bp.get('/provider/organizations/<uuid:oid>/support/cases/<uuid:tid>/attachments')
+@transactional
+def support_provider_files(oid,tid):
+    from app.modules.saas_support import media
+    no_query();return result(media.list_files(oid,tid,'provider'))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/support/cases/<uuid:tid>/attachments/<uuid:aid>/access')
+@transactional
+def support_customer_access(oid,tid,aid):return support_access_response(oid,tid,aid,'customer')
+
+@saas_control_bp.post('/provider/organizations/<uuid:oid>/support/cases/<uuid:tid>/attachments/<uuid:aid>/access')
+@transactional
+def support_provider_access(oid,tid,aid):return support_access_response(oid,tid,aid,'provider')
+
+@saas_control_bp.post('/organizations/<uuid:oid>/support/cases/<uuid:tid>/attachments/<uuid:aid>/read')
+@transactional
+def support_customer_read(oid,tid,aid):
+    from app.modules.saas_support import media
+    no_query();return media.read(oid,tid,aid,'customer',body)
+
+@saas_control_bp.post('/provider/organizations/<uuid:oid>/support/cases/<uuid:tid>/attachments/<uuid:aid>/read')
+@transactional
+def support_provider_read(oid,tid,aid):
+    from app.modules.saas_support import media
+    no_query();return media.read(oid,tid,aid,'provider',body)
+
+@saas_control_bp.post('/organizations/<uuid:oid>/support/cases/<uuid:tid>/attachments/<uuid:aid>/withdraw')
+@transactional
+def support_customer_withdraw(oid,tid,aid):
+    from app.modules.saas_support import media
+    no_query();s.exact(body(),());return result(media.withdraw(oid,tid,aid,'customer'))
+
+@saas_control_bp.post('/provider/organizations/<uuid:oid>/support/cases/<uuid:tid>/attachments/<uuid:aid>/withdraw')
+@transactional
+def support_provider_withdraw(oid,tid,aid):
+    from app.modules.saas_support import media
+    no_query();s.exact(body(),());return result(media.withdraw(oid,tid,aid,'provider'))
+
+@saas_control_bp.get('/organizations/<uuid:oid>/support/notices')
+@transactional
+def support_customer_inbox(oid):
+    from app.modules.saas_support import notices
+    return result(notices.inbox(oid,'customer',*support_page()))
+
+@saas_control_bp.get('/provider/organizations/<uuid:oid>/support/notices')
+@transactional
+def support_provider_inbox(oid):
+    from app.modules.saas_support import notices
+    return result(notices.inbox(oid,'provider',*support_page()))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/support/cases/<uuid:tid>/notices/<uuid:ident>/read')
+@transactional
+def support_customer_notice_read(oid,tid,ident):
+    from app.modules.saas_support import notices
+    no_query();s.exact(body(),());return result(notices.mark(oid,'customer',tid,ident))
+
+@saas_control_bp.post('/provider/organizations/<uuid:oid>/support/cases/<uuid:tid>/notices/<uuid:ident>/read')
+@transactional
+def support_provider_notice_read(oid,tid,ident):
+    from app.modules.saas_support import notices
+    no_query();s.exact(body(),());return result(notices.mark(oid,'provider',tid,ident))

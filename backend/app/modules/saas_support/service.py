@@ -97,6 +97,8 @@ def append(oid,tid,actor,ident,side,kind,fp,st,visibility='customer',body=None,r
     if assignment:data.update(assignment)
     db.session.execute(t.insert().values(**data))
     s.audit(oid,actor,'support_'+kind,tid)
+    from app.modules.saas_support import notices
+    notices.record(oid,tid,ident,side,kind,actor.id)
     return receipt(data)
 
 

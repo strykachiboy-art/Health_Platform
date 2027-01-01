@@ -295,6 +295,8 @@ def submit(oid,data):
     ident=uuid4()
     db.session.execute(t.insert().values(**vals,id=ident,created_at=utcnow()))
     audit(oid,user,'ticket_acknowledged',ident)
+    from app.modules.saas_support import notices
+    notices.record(oid,ident,ident,'customer','acknowledge',user.id)
     return ticket_result(one(t,t.c.organization_id==oid,t.c.id==ident))
 
 def ticket_result(row):

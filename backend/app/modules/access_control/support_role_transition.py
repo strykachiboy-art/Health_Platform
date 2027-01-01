@@ -61,6 +61,15 @@ def support_session_allowed(user):
     }:
         from app.modules.saas_control.service import provider_session_allowed
         return provider_session_allowed(user)
+    s3b_enabled = s3_enabled and current_app.config.get('SAAS_S3B_SUPPORT_MEDIA_STAGED_ENABLED') is True
+    if s3b_enabled and endpoint in {
+        ('POST','saas_control.support_provider_upload'), ('GET','saas_control.support_provider_files'),
+        ('POST','saas_control.support_provider_access'), ('POST','saas_control.support_provider_read'),
+        ('POST','saas_control.support_provider_withdraw'), ('GET','saas_control.support_provider_inbox'),
+        ('POST','saas_control.support_provider_notice_read'),
+    }:
+        from app.modules.saas_control.service import provider_session_allowed
+        return provider_session_allowed(user)
     if current_app.config.get('RBAC_SUPPORT_PROFILE_ENABLED') is not True:
         return False
     saas_customer = saas_enabled and endpoint in {
@@ -70,6 +79,12 @@ def support_session_allowed(user):
     saas_customer = saas_customer or (s3_enabled and endpoint in {
         ('GET','saas_control.support_customer_queue'), ('GET','saas_control.support_customer_case'),
         ('POST','saas_control.support_customer_message'), ('POST','saas_control.support_customer_transition'),
+    })
+    saas_customer = saas_customer or (s3b_enabled and endpoint in {
+        ('POST','saas_control.support_customer_upload'), ('GET','saas_control.support_customer_files'),
+        ('POST','saas_control.support_customer_access'), ('POST','saas_control.support_customer_read'),
+        ('POST','saas_control.support_customer_withdraw'), ('GET','saas_control.support_customer_inbox'),
+        ('POST','saas_control.support_customer_notice_read'),
     })
     if not permitted_endpoint(request.method, request.endpoint) and not saas_customer:
         # RAD01 B2: narrow, test-only admission to three acquisition-facing
