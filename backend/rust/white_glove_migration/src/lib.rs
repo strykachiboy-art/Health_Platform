@@ -2,6 +2,7 @@
 //! No EHR/database adapter, network listener, real identity broker, payment or clinical writes.
 pub mod intake;
 pub mod profile;
+mod sources;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

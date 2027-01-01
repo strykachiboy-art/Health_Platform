@@ -873,3 +873,37 @@ fn full_audit_and_operation_capacity_cannot_block_owner_withdrawal() {
         "withdrawn"
     );
 }
+
+#[path = "common/b2.rs"]
+mod b2;
+#[test]
+fn b2_all_families_pass_encrypted_quarantine_path() {
+    let workbook = b2::workbook(b2::INLINE, None, "worksheets/sheet1.xml", None);
+    let docs = b2::docs();
+    for (fmt, bytes) in [
+        (Format::Xlsx, workbook.as_slice()),
+        (Format::Xml, b2::XML),
+        (Format::Fhir, b2::FHIR),
+        (Format::Hl7, b2::HL7),
+        (Format::Documents, docs.as_slice()),
+        (Format::Sql, b2::SQL),
+        (Format::Api, b2::API),
+    ] {
+        let f = F::new();
+        f.upload(bytes, fmt);
+        assert_eq!(f.scan()["state"], "profiled");
+        let p = val(f.access(f.token(AccessKind::Profile, 8), 9).unwrap());
+        assert_eq!(p["profile"]["ready_for_import"], false);
+        assert_eq!(p["profile"]["requires_review"], true);
+        assert!(p["profile"]["qualification"].is_string());
+        let db = std::fs::read(&f.db).unwrap();
+        assert!(!db.windows(bytes.len()).any(|w| w == bytes));
+    }
+}
+#[test]
+fn b2_invalid_fhir_and_xml_remain_blocked_no_profile() {
+    for (fmt,bytes) in [(Format::Xml,b"<!DOCTYPE records [<!ENTITY x SYSTEM 'file:///secret'>]><records><record><id>&x;</id></record></records>".as_slice()),(Format::Fhir,br#"{"resourceType":"Bundle","type":"transaction","entry":[]}"#.as_slice())]{
+        let f=F::new();f.upload(bytes,fmt);assert_eq!(f.scan()["state"],"blocked");
+        assert!(f.exec(&c(None,IssueAccess{seconds:30,kind:AccessKind::Profile}),8).is_err());
+    }
+}

@@ -21,8 +21,15 @@ pub enum Format {
     Tsv,
     Json,
     Zip,
+    Xlsx,
+    Xml,
+    Fhir,
+    Hl7,
+    Documents,
+    Sql,
+    Api,
 }
-fn text(b: &[u8]) -> Result<&str> {
+pub(crate) fn text(b: &[u8]) -> Result<&str> {
     let b = b.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(b);
     let s = std::str::from_utf8(b).map_err(|_| Error::Invalid)?;
     if s.contains("CSP_SYNTHETIC_QUARANTINE") {
@@ -35,12 +42,12 @@ fn text(b: &[u8]) -> Result<&str> {
     }
     Ok(s)
 }
-fn field(s: &str) -> bool {
+pub(crate) fn field(s: &str) -> bool {
     (1..=80).contains(&s.len())
         && s.bytes()
             .all(|c| c.is_ascii_alphanumeric() || b" _-.".contains(&c))
 }
-fn validate_value(v: &Value) -> Result<()> {
+pub(crate) fn validate_value(v: &Value) -> Result<()> {
     match v {
         Value::Null | Value::Bool(_) | Value::Number(_) => Ok(()),
         Value::String(s)
@@ -161,6 +168,12 @@ impl Dataset {
         if b.is_empty() || b.len() > MAX_BYTES {
             return Err(Error::Capacity);
         }
+        if !matches!(
+            format,
+            Format::Csv | Format::Tsv | Format::Json | Format::Zip
+        ) {
+            return Self::from_source_rows(format, b);
+        }
         let source = text(b)?;
         let mut rows = Vec::new();
         let keys;
@@ -232,6 +245,51 @@ impl Dataset {
         }
         Ok(Self {
             keys,
+            rows,
+            sha: hash(b),
+            next: 0,
+            closed: false,
+        })
+    }
+    fn from_source_rows(format: Format, b: &[u8]) -> Result<Self> {
+        let (rows, declared) = crate::sources::read_rows(format, b)?;
+        if rows.is_empty() {
+            return Err(Error::Invalid);
+        }
+        if rows.len() > MAX_ROWS {
+            return Err(Error::Capacity);
+        }
+        let keys = match declared {
+            Some(keys) => keys.into_iter().collect::<BTreeSet<_>>(),
+            None => rows
+                .iter()
+                .flat_map(|r| r.keys().cloned())
+                .collect::<BTreeSet<_>>(),
+        };
+        let lower = keys
+            .iter()
+            .map(|k| k.to_ascii_lowercase())
+            .collect::<BTreeSet<_>>();
+        if keys.is_empty()
+            || keys.len() > MAX_FIELDS
+            || lower.len() != keys.len()
+            || !keys.iter().all(|k| field(k))
+        {
+            return Err(Error::Invalid);
+        }
+        for row in &rows {
+            if row.is_empty() {
+                return Err(Error::Invalid);
+            }
+            for (k, v) in row {
+                if !keys.contains(k) {
+                    return Err(Error::Invalid);
+                }
+                validate_value(v)?;
+            }
+        }
+        Ok(Self {
+            keys: keys.into_iter().collect(),
             rows,
             sha: hash(b),
             next: 0,
@@ -324,12 +382,29 @@ fn profile_tabular(format: Format, b: &[u8]) -> Result<Value> {
     let total = c.enumerate();
     let mut stats: BTreeMap<String, Stat> =
         keys.iter().map(|k| (k.clone(), Stat::default())).collect();
+    let mut inventory_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut inventory_bytes = 0u64;
     loop {
         let page = c.stream(100)?;
         if page.is_empty() {
             break;
         }
         for row in page {
+            if matches!(format, Format::Fhir | Format::Documents) {
+                let key = if format == Format::Fhir {
+                    "resource_type"
+                } else {
+                    "media_type"
+                };
+                let kind = row.get(key).and_then(Value::as_str).ok_or(Error::Invalid)?;
+                *inventory_counts.entry(kind.to_owned()).or_default() += 1;
+                if format == Format::Documents {
+                    inventory_bytes += row
+                        .get("byte_count")
+                        .and_then(Value::as_u64)
+                        .ok_or(Error::Invalid)?;
+                }
+            }
             for (k, stat) in stats.iter_mut() {
                 let lower = k.to_ascii_lowercase();
                 match row.get(k) {
@@ -379,9 +454,14 @@ fn profile_tabular(format: Format, b: &[u8]) -> Result<Value> {
         .iter()
         .any(|k| v[k].as_u64().unwrap_or(0) > 0)
     });
-    Ok(
-        json!({"format":format,"encoding":"utf-8","records":total,"bytes":b.len(),"source_sha256":hash(b),"fields":columns,"checkpoint":cp,"requires_review":risk,"ready_for_import":false}),
-    )
+    let mut p = json!({"format":format,"encoding":"utf-8","records":total,"bytes":b.len(),"source_sha256":hash(b),"fields":columns,"checkpoint":cp,"requires_review":risk,"ready_for_import":false});
+    if matches!(format, Format::Fhir | Format::Documents) {
+        p["inventory_counts"] = json!(inventory_counts);
+    }
+    if format == Format::Documents {
+        p["inventory_bytes"] = json!(inventory_bytes);
+    }
+    Ok(p)
 }
 fn safe_archive_name(n: &str) -> bool {
     (1..=96).contains(&n.len())
@@ -395,7 +475,18 @@ pub fn profile(format: Format, b: &[u8]) -> Result<Value> {
         return Err(Error::Capacity);
     }
     if format != Format::Zip {
-        return profile_tabular(format, b);
+        let mut result = profile_tabular(format, b)?;
+        if !matches!(format, Format::Csv | Format::Tsv | Format::Json) {
+            result["requires_review"] = json!(true);
+            result["qualification"] = json!(crate::sources::qualification(format));
+            if matches!(format, Format::Documents) {
+                result["encoding"] = json!("binary_inventory");
+            }
+            if matches!(format, Format::Xlsx) {
+                result["encoding"] = json!("xlsx_utf8_xml");
+            }
+        }
+        return Ok(result);
     }
     // Accept only ordinary single-disk ZIP with no preamble/comment/ZIP64.
     // Central-directory count must match the library's entries: some readers
