@@ -39,6 +39,9 @@ class Config:
 
     # Staged commercial/support contracts; toggling is a separate release action.
     SAAS_S2B_COMMITMENT_STAGED_ENABLED = False  # Synthetic-only, never a live payment gate.
+    SAAS_S3F_LIFECYCLE_STAGED_ENABLED = False  # Commercial export and controlled lifecycle review.
+    SAAS_S3F_EXPORT_FERNET_KEY = None
+    SAAS_S3F_EXPORT_LEGACY_KEYS = "{}"
     SAAS_S3E_GOVERNANCE_STAGED_ENABLED = False  # Discretionary purchase caps and customer governance.
     SAAS_S3D_MANAGEMENT_STAGED_ENABLED = False  # Staged management contracts and optional resource budgets.
     SAAS_S3C_SUCCESS_STAGED_ENABLED = False  # Synthetic, moderated product and relationship stage.

@@ -109,6 +109,8 @@ def request_quote(oid,data):
     if row:
         if any(row[k]!=val for k,val in v.items()):conflict()
         return s.serial(row)
+    from app.modules.saas_lifecycle import service as lifecycle
+    lifecycle.enforce_new(oid)
     put('requests',dict(v,created_at=s.utcnow()));s.audit(oid,u,'commercial_request',ident)
     return s.serial(load('requests',oid,ident))
 
@@ -172,6 +174,8 @@ def new_quote(oid,ident,data):
     if prior:
         if prior['id']==qid and prior['digest']==digest(snap) and prior['made_by']==u.id:return quote_view(oid,qid)
         conflict()
+    from app.modules.saas_lifecycle import service as lifecycle
+    lifecycle.enforce_new(oid)
     vals=dict(organization_id=oid,id=qid,request_id=ident,made_by=u.id,policy_revision=r['revision'],currency=book['currency'],
               minor_digits=book['minor_digits'],due_minor=due,commitment_minor=annual_commitment,snapshot=snap,digest=digest(snap),expires_at=exp,created_at=s.utcnow())
     try:
@@ -224,6 +228,8 @@ def approve_customer(oid,ident,data):
     gid=s.uuid(data['grant_id'])
     if c['status']=='customer_approved' and c['buyer_id']==u.id and c['grant_id']==gid:return quote_view(oid,ident)
     if c['status']!='quoted':conflict()
+    from app.modules.saas_lifecycle import service as lifecycle
+    lifecycle.enforce_new(oid)
     from app.modules.saas_governance import service as governance
     governance.enforce(oid,q,c)
     change(oid,ident,status='customer_approved',buyer_id=u.id,grant_id=gid,customer_at=s.utcnow())
@@ -254,6 +260,8 @@ def approve_provider(oid,ident,data):
     if until>s.utc(q['expires_at']) or until.date()<date.fromisoformat(snap['effective_on']):conflict()
     if c['status']=='reserved' and c['approved_by']==u.id and c['provider_ref']==ref and s.utc(c['reserved_until'])==until:return quote_view(oid,ident)
     if c['status']!='customer_approved':conflict()
+    from app.modules.saas_lifecycle import service as lifecycle
+    lifecycle.enforce_new(oid)
     from app.modules.saas_governance import service as governance
     governance.enforce(oid,q,c)
     kind=snap['kind']
@@ -298,6 +306,8 @@ def checkout(oid,ident,data):
     if c['status']=='checkout':
         if c['merchant_ref']!=ref:conflict()
         return quote_view(oid,ident)
+    from app.modules.saas_lifecycle import service as lifecycle
+    lifecycle.enforce_new(oid)
     change(oid,ident,status='checkout',checkout_ref='csp-saas-'+uuid4().hex,merchant_ref=ref)
     s.audit(oid,u,'commercial_checkout_reserved',ident)
     return quote_view(oid,ident)

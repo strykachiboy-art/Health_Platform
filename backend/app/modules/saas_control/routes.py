@@ -569,3 +569,59 @@ def governance_spend_history(oid,pid):
         try:before=int(request.args['before_revision'])
         except ValueError:raise ValidationError('Invalid cursor')
     return result(governance.history(oid,pid,request.args.get('currency'),before))
+
+# S3F: commercial-only export / retention / reversible commercial freeze.
+from app.modules.saas_lifecycle import service as lifecycle
+
+@saas_control_bp.get('/organizations/<uuid:oid>/lifecycle/retention')
+@transactional
+def lifecycle_retention_view(oid):
+    no_query();return result(lifecycle.retention_view(oid))
+
+@saas_control_bp.put('/organizations/<uuid:oid>/lifecycle/retention')
+@limiter.limit('10 per minute')
+@transactional
+def lifecycle_retention_revise(oid):
+    no_query();return result(lifecycle.retention_revise(oid,body()))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/lifecycle/exports')
+@limiter.limit('10 per minute')
+@transactional
+def lifecycle_export_request(oid):
+    no_query();r=result(lifecycle.request_export(oid,body()),201)
+    r[0].headers['Cache-Control']='private, no-store';return r
+
+@saas_control_bp.get('/organizations/<uuid:oid>/lifecycle/exports')
+@transactional
+def lifecycle_export_list(oid):
+    no_query();r=result(lifecycle.list_exports(oid))
+    r[0].headers['Cache-Control']='private, no-store';return r
+
+@saas_control_bp.post('/organizations/<uuid:oid>/lifecycle/exports/<uuid:ident>/approve')
+@limiter.limit('10 per minute')
+@transactional
+def lifecycle_export_approve(oid,ident):
+    no_query();return result(lifecycle.approve_export(oid,ident,body()))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/lifecycle/exports/<uuid:ident>/download')
+@limiter.limit('10 per minute')
+@transactional
+def lifecycle_export_download(oid,ident):
+    no_query();return lifecycle.download(oid,ident,body())
+
+@saas_control_bp.post('/organizations/<uuid:oid>/lifecycle/exports/<uuid:ident>/withdraw')
+@limiter.limit('10 per minute')
+@transactional
+def lifecycle_export_withdraw(oid,ident):
+    no_query();return result(lifecycle.withdraw_export(oid,ident,body()))
+
+@saas_control_bp.get('/organizations/<uuid:oid>/lifecycle/offboarding')
+@transactional
+def lifecycle_offboarding_view(oid):
+    no_query();return result(lifecycle.view_offboard(oid))
+
+@saas_control_bp.post('/organizations/<uuid:oid>/lifecycle/offboarding')
+@limiter.limit('10 per minute')
+@transactional
+def lifecycle_offboarding_transition(oid):
+    no_query();return result(lifecycle.offboard(oid,body()))

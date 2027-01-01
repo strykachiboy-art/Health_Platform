@@ -216,7 +216,7 @@ def test_migration_graph_and_pg_rehearsal(app,db):
     from alembic.operations import Operations
     import importlib.util
     from pathlib import Path
-    root=Path(__file__).resolve().parents[3]/'migrations';graph=ScriptDirectory(str(root));assert graph.get_heads()==['saas3e20270101']
+    root=Path(__file__).resolve().parents[3]/'migrations';graph=ScriptDirectory(str(root));assert graph.get_heads()==['saas3f20270101']
     spec=importlib.util.spec_from_file_location('s3c_migration',root/'versions'/'saas3c20270101_success.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);assert m.down_revision=='saas3b20270101'
     with pytest.raises(RuntimeError,match='forward-only'):m.downgrade()
     names={n for n in db.metadata.tables if n.startswith('saas_success_')};assert len(names)==9
