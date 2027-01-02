@@ -38,13 +38,13 @@ def body():
     if type(obj) is not dict:raise ValueError("JSON object required")
     return obj
 
-def _principal(doctor=False, lab=False):
+def _principal(doctor=False, lab=False, finance=False):
     verify_jwt_in_request()
     claims=dict(get_jwt());identity=get_jwt_identity()
     try:
         uid=int(identity);org=UUID(claims["tenant_id"]);cid=claims["clinic_context_id"];gen=claims["token_version"]
         need(str(uid)==identity and str(org)==claims["tenant_id"] and uid>0 and type(cid) is int and cid>0
-             and type(gen) is int and gen>=0 and claims.get("role")==("lab_technician" if lab else "doctor" if doctor else "admin") and claims.get("type")=="access")
+             and type(gen) is int and gen>=0 and claims.get("role")==("accountant" if finance else "lab_technician" if lab else "doctor" if doctor else "admin") and claims.get("type")=="access")
     except (KeyError,TypeError,ValueError):raise ImportDenied() from None
     return Principal(uid,org,cid,gen,claims)
 
@@ -53,6 +53,9 @@ def _task(app,p,action,gid,sid,operation,data):
     # rechecks the authenticated principal within the locked transaction.
     with app.app_context():
         try:
+            if action.startswith("e3e_"):
+                from .invoice_history_import import dispatch as dispatch_invoice_history
+                return dispatch_invoice_history(p,action,gid,sid,operation,data)
             if action.startswith("e3d_"):
                 from .lab_history_import import dispatch as dispatch_lab_history
                 return dispatch_lab_history(p,action,gid,sid,operation,data)
@@ -69,6 +72,9 @@ def _task(app,p,action,gid,sid,operation,data):
         finally:db.session.remove()
 
 def execute(action,gid=None,sid=None,operation=None,write=True):
+    if action.startswith("e3e_"):
+        from .invoice_history_import import enabled as invoice_enabled
+        if not invoice_enabled():return fail(404,"Not found")
     if action.startswith("e3d_"):
         from .lab_history_import import enabled as lab_enabled
         if not lab_enabled():return fail(404,"Not found")
@@ -82,7 +88,7 @@ def execute(action,gid=None,sid=None,operation=None,write=True):
         from .allergy_import import enabled as allergy_enabled
         if not allergy_enabled():return fail(404,"Not found")
     try:
-        p=_principal(doctor=action in ("e3a_preview","e3a_clinical_review","e3b_preview","e3b_clinical_review","e3b_record","e3c_preview","e3c_clinical_review","e3c_record"),lab=action in ("e3d_preview","e3d_clinical_review","e3d_record"))
+        p=_principal(doctor=action in ("e3a_preview","e3a_clinical_review","e3b_preview","e3b_clinical_review","e3b_record","e3c_preview","e3c_clinical_review","e3c_record"),lab=action in ("e3d_preview","e3d_clinical_review","e3d_record"),finance=action in ("e3e_preview","e3e_finance_review","e3e_record"))
         if write:data=body()
         else:
             if request.args or request.content_length not in (None,0):raise ValueError("Unexpected request data")
@@ -193,3 +199,19 @@ def lab_history_receipt(gid,sid,operation):return execute("e3d_receipt",gid,sid,
 
 @wg_e2_bp.get("/grants/<uuid:gid>/sessions/<uuid:sid>/lab-history-plan/clinical-record")
 def lab_history_record(gid,sid):return execute("e3d_record",gid,sid,write=False)
+
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/invoice-history-plan")
+def invoice_history_open(gid,sid):return execute("e3e_open",gid,sid)
+@wg_e2_bp.get("/grants/<uuid:gid>/sessions/<uuid:sid>/invoice-history-plan/finance-preview")
+def invoice_history_preview(gid,sid):return execute("e3e_preview",gid,sid,write=False)
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/invoice-history-plan/admin-review")
+def invoice_history_admin_review(gid,sid):return execute("e3e_admin_review",gid,sid)
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/invoice-history-plan/finance-review")
+def invoice_history_finance_review(gid,sid):return execute("e3e_finance_review",gid,sid)
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/invoice-history-plan/submit")
+def invoice_history_submit(gid,sid):return execute("e3e_submit",gid,sid)
+@wg_e2_bp.get("/grants/<uuid:gid>/sessions/<uuid:sid>/invoice-history-plan/receipts/<uuid:operation>")
+def invoice_history_receipt(gid,sid,operation):return execute("e3e_receipt",gid,sid,operation,write=False)
+
+@wg_e2_bp.get("/grants/<uuid:gid>/sessions/<uuid:sid>/invoice-history-plan/finance-record")
+def invoice_history_record(gid,sid):return execute("e3e_record",gid,sid,write=False)

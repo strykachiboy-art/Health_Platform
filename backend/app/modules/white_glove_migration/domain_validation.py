@@ -165,6 +165,24 @@ def _check_lab_values(row, t):
     flag, automatic = lab._resolve_result_flag(test=t,result_value=s.result_value,supplied_flag=LabResultFlag(row["flag"]))
     need(automatic and flag == s.flag, "lab_flag_mismatch")
 
+def _check_invoice_values(row, p, clinic_id):
+    """Validate the exact source amounts against CSP billing without posting."""
+    qty = integer(row["quantity"])
+    price, total, paid = (decimal(row[k]) for k in ("unit_price","total_amount","amount_paid"))
+    req = CreateInvoiceRequest.model_validate(dict(patient_id=p.id,currency=row["currency"],
+        due_date=row.get("due_date"),items=[dict(description=row["description"],quantity=qty,unit_price=price)]))
+    billing._validate_invoice_relationships(clinic_id,p.id)
+    billing._validate_invoice_items([x.model_dump() for x in req.items])
+    for value in (price,total,paid): billing._validate_money(req.currency,value)
+    need(total == qty * price and 0 <= paid <= total, "invoice_reconciliation")
+    n=row["invoice_number"]
+    need(n.strip()==n and len(n)<=50, "invoice_number_invalid")
+    # Invoice number uniqueness is global in the actual DB. Don't disclose
+    # whether collision is another tenant's row.
+    need(db.session.scalar(select(Invoice.id).where(Invoice.invoice_number==n).limit(1)) is None, "invoice_reference_unavailable")
+    need(req.currency == row["currency"], "invoice_currency_invalid")
+    return req.currency, qty, price, total, paid
+
 def _check(entity, row, b, clinic_id):
     if entity == "patient":
         p = PatientCreateSchema.model_validate(row)
@@ -256,19 +274,7 @@ def _check(entity, row, b, clinic_id):
         return "result_verification_and_release_pending"
     elif entity == "invoice":
         p = _patient_ref(b, row)
-        qty = integer(row["quantity"])
-        price, total, paid = (decimal(row[k]) for k in ("unit_price","total_amount","amount_paid"))
-        req = CreateInvoiceRequest.model_validate(dict(patient_id=p.id,currency=row["currency"],
-            due_date=row.get("due_date"),items=[dict(description=row["description"],quantity=qty,unit_price=price)]))
-        billing._validate_invoice_relationships(clinic_id,p.id)
-        billing._validate_invoice_items([x.model_dump() for x in req.items])
-        for value in (price,total,paid): billing._validate_money(req.currency,value)
-        need(total == qty * price and 0 <= paid <= total, "invoice_reconciliation")
-        n=row["invoice_number"]
-        need(n.strip()==n and len(n)<=50, "invoice_number_invalid")
-        # Invoice number uniqueness is global in the actual DB. Don't disclose
-        # whether collision is another tenant's row.
-        need(db.session.scalar(select(Invoice.id).where(Invoice.invoice_number==n).limit(1)) is None, "invoice_reference_unavailable")
+        _check_invoice_values(row,p,clinic_id)
         return "historical_balance_reconciliation_pending"
     elif entity == "inventory":
         item = inventory._validate_item_clinic(inventory._get_item(b.resolve("inventory_item",row["item_source_key"])),clinic_id)

@@ -27,7 +27,7 @@ def test_postgres_additive_e3d_archive_immutable(app,db,lab_lane):
     path=Path(__file__).resolve().parents[3]/"migrations"/"versions"/"wge3d20270102_lab_history.py"
     spec=importlib.util.spec_from_file_location("wge3d_revision",path);mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
     with db.engine.begin() as conn:
-        for name in ("wg_e3d_receipt","wg_e3d_record","wg_e3d_review","wg_e3d_plan"):db.metadata.tables[name].drop(conn)
+        for name in ("wg_e3e_receipt","wg_e3e_record","wg_e3e_review","wg_e3e_plan","wg_e3d_receipt","wg_e3d_record","wg_e3d_review","wg_e3d_plan"):db.metadata.tables[name].drop(conn)
         with Operations.context(MigrationContext.configure(conn)):mod.upgrade()
         assert conn.scalar(text("SELECT count(*) FROM pg_trigger WHERE tgname IN ('wg_e3d_plan_immutable','wg_e3d_review_immutable','wg_e3d_record_immutable','wg_e3d_receipt_immutable')"))==4
     try:

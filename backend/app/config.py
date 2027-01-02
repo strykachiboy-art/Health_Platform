@@ -41,6 +41,7 @@ class Config:
     SAAS_S2B_COMMITMENT_STAGED_ENABLED = False  # Synthetic-only, never a live payment gate.
     SAAS_S3G_CONSOLE_STAGED_ENABLED = False  # Isolated web console; never production activated.
     WG_E3C_STAGED_ENABLED = False  # Synthetic-only medication history archive.
+    WG_E3E_STAGED_ENABLED = False  # Synthetic-only historical invoice balance archive.
     WG_E3D_STAGED_ENABLED = False  # Synthetic-only laboratory history archive.
     WG_E3B_STAGED_ENABLED = False  # Owned synthetic historical archive only.
     WG_E3A_STAGED_ENABLED = False  # Synthetic clinical review only; no live import.

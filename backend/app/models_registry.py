@@ -584,3 +584,6 @@ _register_wg_e3c(_rbac_profile_db.metadata)
 
 from app.modules.white_glove_migration.lab_history_schema import register_tables as _register_wg_e3d
 _register_wg_e3d(_rbac_profile_db.metadata)
+
+from app.modules.white_glove_migration.invoice_history_schema import register_tables as _register_wg_e3e
+_register_wg_e3e(_rbac_profile_db.metadata)
