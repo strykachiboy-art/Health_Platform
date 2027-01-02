@@ -876,3 +876,111 @@ impl Store {
         finish(tx, r, &sha, v)
     }
 }
+
+/// Internal synthetic bridge: exact reviewed D1 state, current original worker
+/// lease, no caller-supplied rows/identifiers or import authority.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DomainHandoffRequest {
+    pub contract: String,
+    pub scope: Scope,
+    pub workspace: String,
+    pub manifest: String,
+    pub manifest_sha256: String,
+    pub report_sha256: String,
+    pub review_sha256: String,
+    pub job: String,
+    pub epoch: i64,
+}
+
+impl Store {
+    pub fn domain_handoff(
+        &mut self,
+        request: &DomainHandoffRequest,
+        key: &Key,
+        now: i64,
+    ) -> Result<Value> {
+        if request.contract != "wg-d2b-handoff.v1"
+            || !valid_id(&request.workspace)
+            || !valid_id(&request.manifest)
+            || !valid_id(&request.job)
+            || !(1..=253402300799).contains(&now)
+        {
+            return Err(Error::Invalid);
+        }
+        let r = Request {
+            contract: CONTRACT.into(),
+            scope: request.scope.clone(),
+            workspace: request.workspace.clone(),
+            manifest: request.manifest.clone(),
+            operation_id: None,
+            command: Command::Status,
+        };
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        schema(&tx)?;
+        authorize(&tx, &r.scope, Some("worker"))?;
+        require_workspace(&tx, &r.scope, &r.workspace)?;
+        check_lease(
+            &read_job(&tx, &r.scope, &r.workspace, &request.job)?,
+            &r.scope,
+            request.epoch,
+            now,
+        )?;
+        let m = find_manifest(&tx, &r)?.ok_or(Error::Denied)?;
+        let b = check_manifest(&tx, &r, &m, key)?;
+        let records = locked_records(&tx, &r, &b, key, now)?;
+        let all = runs(&tx, &r)?;
+        if m.digest != request.manifest_sha256
+            || all.len() != 2
+            || all
+                .iter()
+                .any(|p| p.digest != request.report_sha256 || p.rejected != 0 || p.accepted == 0)
+            || all[1].worker != r.scope.actor
+            || all[1].generation != r.scope.generation
+            || all[1].job != request.job
+            || all[1].epoch != request.epoch
+        {
+            return Err(Error::Denied);
+        }
+        let p1 = check_run(&tx, &r, &m, &all[0], key)?;
+        let p2 = check_run(&tx, &r, &m, &all[1], key)?;
+        let review = review_view(&tx, &r, &m, &all, key)?.ok_or(Error::Denied)?;
+        if review["review_sha256"] != request.review_sha256
+            || review["decision"] != "accept_for_domain_validation"
+            || review["reason"] != "reconciled"
+        {
+            return Err(Error::Denied);
+        }
+        // Reconstruct from the now-current locked inputs, not from a historic
+        // response or a client-supplied report.
+        let fresh = engine::execute(
+            &b.tenant,
+            b.clinic,
+            &b.workspace,
+            &m.digest,
+            &b.registry_sha256,
+            records.clone(),
+        )?;
+        let raw = model::encode(&fresh)?;
+        if hash(&raw) != request.report_sha256
+            || model::encode(&p1)? != raw
+            || model::encode(&p2)? != raw
+        {
+            return Err(Error::Denied);
+        }
+        let result = json!({"contract":"wg-d2b-handoff.v1","synthetic_only":true,
+            "scope":r.scope,"workspace":r.workspace,"manifest":r.manifest,
+            "manifest_sha256":m.digest,"report_sha256":request.report_sha256,
+            "review_sha256":request.review_sha256,"job":request.job,"epoch":request.epoch,
+            "report":fresh,"candidates":records,"destination_validated":false,
+            "ready_for_import":false,"clinical_writes":false});
+        if model::encode(&result)?.len() > 13 * 1024 * 1024 {
+            return Err(Error::Capacity);
+        }
+        audit(&tx, &r, "domain_handoff_read", now)?;
+        tx.commit()?;
+        Ok(result)
+    }
+}

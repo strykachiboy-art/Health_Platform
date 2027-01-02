@@ -805,11 +805,15 @@ fn sandbox_requires_explicit_schema_and_no_destination_tables() {
 #[test]
 fn golden_all_ten_domains_two_dry_runs_exact_reconciliation() {
     let f = d1();
+    let a = approved_all(&f);
+    assert_eq!(a["clinical_writes"], false);
+}
+fn approved_all(f: &F) -> Value {
     let mut s = vec![
-        psel(&f),
-        ssel(&f),
+        psel(f),
+        ssel(f),
         select(
-            &f,
+            f,
             "dept",
             "dept",
             Entity::Department,
@@ -817,10 +821,10 @@ fn golden_all_ten_domains_two_dry_runs_exact_reconciliation() {
             vec![],
             None,
         ),
-        csel(&f),
+        csel(f),
     ];
     s.push(select(
-        &f,
+        f,
         "rx",
         "rx",
         Entity::Prescription,
@@ -829,7 +833,7 @@ fn golden_all_ten_domains_two_dry_runs_exact_reconciliation() {
         None,
     ));
     s.push(select(
-        &f,
+        f,
         "allergy",
         "allergy",
         Entity::Allergy,
@@ -838,7 +842,7 @@ fn golden_all_ten_domains_two_dry_runs_exact_reconciliation() {
         None,
     ));
     s.push(select(
-        &f,
+        f,
         "lab",
         "lab",
         Entity::LabResult,
@@ -847,7 +851,7 @@ fn golden_all_ten_domains_two_dry_runs_exact_reconciliation() {
         None,
     ));
     s.push(select(
-        &f,
+        f,
         "invoice",
         "invoice",
         Entity::Invoice,
@@ -856,7 +860,7 @@ fn golden_all_ten_domains_two_dry_runs_exact_reconciliation() {
         None,
     ));
     s.push(select(
-        &f,
+        f,
         "stock",
         "stock",
         Entity::Inventory,
@@ -866,7 +870,7 @@ fn golden_all_ten_domains_two_dry_runs_exact_reconciliation() {
     ));
     f.upload("docs", &b2::docs(), Format::Documents);
     s.push(select(
-        &f,
+        f,
         "document",
         "document",
         Entity::Document,
@@ -874,11 +878,11 @@ fn golden_all_ten_domains_two_dry_runs_exact_reconciliation() {
         vec![],
         None,
     ));
-    let m = freeze(&f, "all", s);
+    let m = freeze(f, "all", s);
     assert_eq!(m["records"], 10);
-    let t = twice(&f, "all", &m);
+    let t = twice(f, "all", &m);
     assert_eq!(t["state"], "independent_review_required");
-    let p = page(&f, "all", &t);
+    let p = page(f, "all", &t);
     assert_eq!(
         p["counts"],
         json!({"source":10,"accepted":10,"rejected":0,"excluded":0})
@@ -889,11 +893,12 @@ fn golden_all_ten_domains_two_dry_runs_exact_reconciliation() {
     assert_eq!(p["foreign_keys_verified"], true);
     assert_eq!(p["source_totals"], p["accepted_totals"]);
     assert_eq!(p["rejected_totals"], json!([]));
-    let a = accept(&f, "all", &t);
+    let a = accept(f, "all", &t);
     assert_eq!(a["state"], "approved_for_domain_validation");
     assert_eq!(a["destination_validated"], false);
     assert_eq!(a["ready_for_import"], false);
-    assert_eq!(a["clinical_writes"], false)
+    assert_eq!(a["clinical_writes"], false);
+    a
 }
 #[test]
 fn missing_patient_and_staff_reject_consultation_without_rows_created() {
@@ -1820,4 +1825,174 @@ fn duplicate_document_member_rejected_and_exact_opaque_bytes_reconciled() {
         (PDF.len() * 2).to_string()
     );
     assert_eq!(p["rejected_totals"], p["source_totals"]);
+}
+
+fn handoff_request(id: &str, a: &Value) -> sandbox::DomainHandoffRequest {
+    sandbox::DomainHandoffRequest {
+        contract: "wg-d2b-handoff.v1".into(),
+        scope: builder(),
+        workspace: "w".into(),
+        manifest: id.into(),
+        manifest_sha256: sha(a, "manifest_sha256"),
+        report_sha256: sha(&a["runs"][0], "report_sha256"),
+        review_sha256: sha(&a["review"], "review_sha256"),
+        job: "j".into(),
+        epoch: 1,
+    }
+}
+fn handoff(f: &F, r: &sandbox::DomainHandoffRequest, offset: i64) -> wg::Result<Value> {
+    f.store().domain_handoff(r, &key(), f.t + offset)
+}
+fn patient_approved(f: &F) -> Value {
+    let s = psel(f);
+    let m = freeze(f, "m", vec![s]);
+    let t = twice(f, "m", &m);
+    accept(f, "m", &t)
+}
+#[test]
+fn d2b_handoff_exact_reviewed_candidates_and_repeat() {
+    let f = d1();
+    let a = approved_all(&f);
+    let r = handoff_request("all", &a);
+    let v = handoff(&f, &r, 17).unwrap();
+    assert_eq!(v["report"]["counts"]["accepted"], 10);
+    assert_eq!(v["candidates"].as_array().unwrap().len(), 10);
+    assert_eq!(v["review_sha256"], a["review"]["review_sha256"]);
+    assert_eq!(v["ready_for_import"], false);
+    assert_eq!(v, handoff(&f, &r, 18).unwrap());
+    assert_eq!(count_d(&f, "wgd_review"), 1);
+    assert_eq!(count_d(&f, "wgd_run"), 2);
+}
+#[test]
+fn d2b_handoff_denies_wrong_authority_digest_and_lease() {
+    let f = d1();
+    let a = patient_approved(&f);
+    let r = handoff_request("m", &a);
+    for scope in [
+        customer(),
+        reviewer(),
+        sc(202, wg::TENANT_B, 21),
+        sc(102, wg::TENANT_A, 12),
+    ] {
+        let mut x = r.clone();
+        x.scope = scope;
+        assert!(handoff(&f, &x, 17).is_err());
+    }
+    let mut x = r.clone();
+    x.review_sha256 = "0".repeat(64);
+    assert!(handoff(&f, &x, 17).is_err());
+    let mut x = r.clone();
+    x.manifest_sha256 = "0".repeat(64);
+    assert!(handoff(&f, &x, 17).is_err());
+    let mut x = r.clone();
+    x.report_sha256 = "0".repeat(64);
+    assert!(handoff(&f, &x, 17).is_err());
+    let mut x = r.clone();
+    x.epoch = 2;
+    assert!(handoff(&f, &x, 17).is_err());
+    assert!(handoff(&f, &r, 302).is_err());
+    assert!(f
+        .store()
+        .domain_handoff(
+            &r,
+            &Key::from_base64(&STANDARD.encode([8u8; 32])).unwrap(),
+            f.t + 17
+        )
+        .is_err());
+}
+#[test]
+fn d2b_handoff_unapproved_and_revoked_are_denied() {
+    let f = d1();
+    let s = psel(&f);
+    let m = freeze(&f, "m", vec![s]);
+    let t = twice(&f, "m", &m);
+    let mut r = sandbox::DomainHandoffRequest {
+        contract: "wg-d2b-handoff.v1".into(),
+        scope: builder(),
+        workspace: "w".into(),
+        manifest: "m".into(),
+        manifest_sha256: sha(&m, "manifest_sha256"),
+        report_sha256: sha(&t["runs"][0], "report_sha256"),
+        review_sha256: "0".repeat(64),
+        job: "j".into(),
+        epoch: 1,
+    };
+    assert!(handoff(&f, &r, 17).is_err());
+    let a = accept(&f, "m", &t);
+    r.review_sha256 = sha(&a["review"], "review_sha256");
+    f.store().rotate_fixture(&reviewer(), false).unwrap();
+    assert!(handoff(&f, &r, 17).is_err());
+}
+#[test]
+fn d2b_handoff_wire_cannot_supply_synthetic_rows() {
+    let f = d1();
+    let a = patient_approved(&f);
+    let r = handoff_request("m", &a);
+    let mut v = serde_json::to_value(r).unwrap();
+    v["candidates"] = json!([]);
+    assert!(serde_json::from_value::<sandbox::DomainHandoffRequest>(v).is_err());
+}
+/// Test-only helper. No candidate content is serialized by the helper;
+/// Python consumes it from the real CLI after authenticating current D1 state.
+#[test]
+#[ignore = "owned Flask integration fixture helper, not a counted test"]
+fn d2b_fixture_helper() {
+    let dir =
+        PathBuf::from(std::env::var_os("CSP_WG_D2B_FIXTURE_DIR").expect("owned fixture directory"));
+    assert!(dir.is_dir() && std::fs::read_dir(&dir).unwrap().next().is_none());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let f = F::at(now - 20);
+    f.store().enable_clinical_mapping().unwrap();
+    f.store().enable_sandbox().unwrap();
+    let r = if std::env::var("CSP_WG_D2B_EXCLUSION_FIXTURE").as_deref() == Ok("1") {
+        let p = psel(&f);
+        let mut rows = invoice();
+        let mut second = rows[0].clone();
+        second["id"] = json!("I-2");
+        second["invoice_number"] = json!("I-2");
+        second["total_amount"] = json!("999.99");
+        rows.as_array_mut().unwrap().push(second.clone());
+        let mut spec = spec2(Entity::Invoice, &rows);
+        spec.exclusions.push(Exclusion {
+            row: 2,
+            row_sha256: h(&serde_json::to_vec(&second).unwrap()),
+            reason: ExclusionReason::OutOfScope,
+        });
+        let i = select(
+            &f,
+            "invoice",
+            "invoice",
+            Entity::Invoice,
+            &rows,
+            vec![],
+            Some(spec),
+        );
+        let m = freeze(&f, "all", vec![p, i]);
+        let t = twice(&f, "all", &m);
+        handoff_request("all", &accept(&f, "all", &t))
+    } else {
+        handoff_request("all", &approved_all(&f))
+    };
+    std::fs::copy(&f.db, dir.join("fixture.sqlite")).unwrap();
+    std::fs::write(dir.join("request.json"), serde_json::to_vec(&r).unwrap()).unwrap();
+}
+
+#[test]
+fn d2b_source_withdrawal_after_review_denies_fresh_handoff() {
+    let f = d1();
+    let a = patient_approved(&f);
+    let r = handoff_request("m", &a);
+    assert!(handoff(&f, &r, 17).is_ok());
+    f.intake(
+        customer(),
+        "patients",
+        "withdraw",
+        intake::Command::Withdraw,
+        18,
+    )
+    .unwrap();
+    assert!(handoff(&f, &r, 19).is_err());
 }
