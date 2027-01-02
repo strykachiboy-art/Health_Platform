@@ -53,6 +53,9 @@ def _task(app,p,action,gid,sid,operation,data):
     # rechecks the authenticated principal within the locked transaction.
     with app.app_context():
         try:
+            if action.startswith("e3c_"):
+                from .prescription_history_import import dispatch as dispatch_prescription_history
+                return dispatch_prescription_history(p,action,gid,sid,operation,data)
             if action.startswith("e3b_"):
                 from .encounter_import import dispatch as dispatch_encounter
                 return dispatch_encounter(p,action,gid,sid,operation,data)
@@ -63,6 +66,9 @@ def _task(app,p,action,gid,sid,operation,data):
         finally:db.session.remove()
 
 def execute(action,gid=None,sid=None,operation=None,write=True):
+    if action.startswith("e3c_"):
+        from .prescription_history_import import enabled as history_enabled
+        if not history_enabled():return fail(404,"Not found")
     if action.startswith("e3b_"):
         from .encounter_import import enabled as encounter_enabled
         if not encounter_enabled():return fail(404,"Not found")
@@ -70,7 +76,7 @@ def execute(action,gid=None,sid=None,operation=None,write=True):
         from .allergy_import import enabled as allergy_enabled
         if not allergy_enabled():return fail(404,"Not found")
     try:
-        p=_principal(doctor=action in ("e3a_preview","e3a_clinical_review","e3b_preview","e3b_clinical_review","e3b_record"))
+        p=_principal(doctor=action in ("e3a_preview","e3a_clinical_review","e3b_preview","e3b_clinical_review","e3b_record","e3c_preview","e3c_clinical_review","e3c_record"))
         if write:data=body()
         else:
             if request.args or request.content_length not in (None,0):raise ValueError("Unexpected request data")
@@ -149,3 +155,19 @@ def encounter_receipt(gid,sid,operation):return execute("e3b_receipt",gid,sid,op
 
 @wg_e2_bp.get("/grants/<uuid:gid>/sessions/<uuid:sid>/encounter-plan/clinical-record")
 def encounter_record(gid,sid):return execute("e3b_record",gid,sid,write=False)
+
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/prescription-history-plan")
+def prescription_history_open(gid,sid):return execute("e3c_open",gid,sid)
+@wg_e2_bp.get("/grants/<uuid:gid>/sessions/<uuid:sid>/prescription-history-plan/clinical-preview")
+def prescription_history_preview(gid,sid):return execute("e3c_preview",gid,sid,write=False)
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/prescription-history-plan/admin-review")
+def prescription_history_admin_review(gid,sid):return execute("e3c_admin_review",gid,sid)
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/prescription-history-plan/clinical-review")
+def prescription_history_clinical_review(gid,sid):return execute("e3c_clinical_review",gid,sid)
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/prescription-history-plan/submit")
+def prescription_history_submit(gid,sid):return execute("e3c_submit",gid,sid)
+@wg_e2_bp.get("/grants/<uuid:gid>/sessions/<uuid:sid>/prescription-history-plan/receipts/<uuid:operation>")
+def prescription_history_receipt(gid,sid,operation):return execute("e3c_receipt",gid,sid,operation,write=False)
+
+@wg_e2_bp.get("/grants/<uuid:gid>/sessions/<uuid:sid>/prescription-history-plan/clinical-record")
+def prescription_history_record(gid,sid):return execute("e3c_record",gid,sid,write=False)
