@@ -45,6 +45,14 @@ class FixtureAuthority:
     reviewer: tuple
     worker: tuple
 
+@dataclass(frozen=True)
+class ScopedAuthority(FixtureAuthority):
+    """Only an E2 Flask-authorized, transaction-locked grant may use this."""
+    grant_id: str
+    epoch: int
+    intent: str
+
+
 def _now():
     return datetime.now(timezone.utc)
 
@@ -63,7 +71,7 @@ def _tables():
 def _lock_scope(auth,actor,allowed):
     need(current_app.testing and not has_request_context()
          and current_app.config.get("WG_E1_SYNTHETIC") is True
-         and type(auth) is FixtureAuthority and type(actor) is int)
+         and type(auth) in (FixtureAuthority,ScopedAuthority) and type(actor) is int)
     # Check the destination engine and clean ORM before locking any rows.
     _guard_bridge(auth.bindings)
     ids=[auth.owner,auth.reviewer,auth.worker]
@@ -86,6 +94,9 @@ def _lock_scope(auth,actor,allowed):
                                 ClinicMembership.user_id==uid).with_for_update().execution_options(populate_existing=True))
         need(tenant is not None and tenant.is_active and tenant.status=="active"
              and grant is not None and grant.is_active and grant.revoked_at is None and grant.role=="admin")
+    if type(auth) is ScopedAuthority:
+        from .authority import check_core_authority
+        check_core_authority(auth,actor,allowed)
     return dict(organization_id=oid,clinic_id=cid)
 
 def _match(table,scope,sid):
@@ -121,8 +132,13 @@ def _current_plan(directory,key,auth):
 def _same_plan(session,meta):
     need(all(session[k]==v for k,v in meta.items()))
 
-def _commit():
-    db.session.commit()
+def _commit(auth):
+    # The E2 outer transaction also owns the immutable binding/event and
+    # the lease lock. Existing direct synthetic E1 semantics are unchanged.
+    if type(auth) is FixtureAuthority:
+        db.session.commit()
+    else:
+        need(type(auth) is ScopedAuthority)
 
 def _transaction(fn):
     try:return fn()
@@ -149,7 +165,7 @@ def open_session(auth,actor,directory,key):
                 owner_id=auth.owner[0],owner_generation=auth.owner[1],
                 reviewer_id=auth.reviewer[0],reviewer_generation=auth.reviewer[1],
                 worker_id=auth.worker[0],worker_generation=auth.worker[1],created_at=now,expires_at=now+timedelta(minutes=5)))
-        _commit()
+        _commit(auth)
         return dict(session_id=sid,plan_sha=meta["plan_sha"],core_count=meta["core_count"],
                     held_count=meta["held_count"],excluded_count=meta["excluded_count"],
                     ready_for_import=False)
@@ -164,7 +180,7 @@ def approve_session(auth,actor,sid,expected_plan,directory,key):
         if _get(approval,scope,sid) is None:
             db.session.execute(approval.insert().values(**scope,session_id=sid,reviewer_id=actor,
                 reviewer_generation=auth.reviewer[1],plan_sha=expected_plan,approved_at=_now()))
-        _commit()
+        _commit(auth)
         return dict(session_id=sid,plan_sha=expected_plan,approved_core_only=True,ready_for_import=False)
     return _transaction(action)
 
@@ -216,7 +232,7 @@ def submit_core(auth,actor,sid,operation_id,expected_plan,directory,key):
         t=_get(terminal,scope,sid)
         if t is not None:
             need(t["state"]=="core_committed" and t["operation_id"]==operation_id)
-            result=_view(scope,s,t);_commit();return result
+            result=_view(scope,s,t);_commit(auth);return result
         need(_utc(s["expires_at"])>_now())
         a=_get(approval,scope,sid)
         need(a is not None and a["reviewer_id"]==auth.reviewer[0]
@@ -241,7 +257,7 @@ def submit_core(auth,actor,sid,operation_id,expected_plan,directory,key):
             db.session.execute(lineage.insert().values(**scope,session_id=sid,**values))
         db.session.flush()
         result=_view(scope,s,_get(terminal,scope,sid))
-        _commit();return result
+        _commit(auth);return result
     return _transaction(action)
 
 def receipt(auth,actor,sid,operation_id):
@@ -249,7 +265,7 @@ def receipt(auth,actor,sid,operation_id):
         scope=_lock_scope(auth,actor,("owner","reviewer","worker"));s=_session(scope,sid,auth,active=False)
         _uuid(operation_id);t=_get(_tables()[2],scope,sid)
         need(t is not None and t["operation_id"]==operation_id)
-        result=_view(scope,s,t);_commit();return result
+        result=_view(scope,s,t);_commit(auth);return result
     return _transaction(action)
 
 def abort_before_cutover(auth,actor,sid,operation_id,expected_plan):
@@ -264,5 +280,5 @@ def abort_before_cutover(auth,actor,sid,operation_id,expected_plan):
                 plan_sha=expected_plan,receipt_sha=digest,row_count=0,created_at=_now()))
             t=_get(terminal,scope,sid)
         need(t["state"]=="aborted" and t["operation_id"]==operation_id)
-        result=_view(scope,s,t);_commit();return result
+        result=_view(scope,s,t);_commit(auth);return result
     return _transaction(action)

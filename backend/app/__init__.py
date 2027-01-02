@@ -468,8 +468,10 @@ def register_blueprints(app):
     from app.modules.blood_bank.routes.blood_bank_routes import blood_bank_bp
 
     from app.modules.saas_control.routes import saas_control_bp
+    from app.modules.white_glove_migration.routes import wg_e2_bp
 
     api_blueprints = (
+        wg_e2_bp,
         saas_control_bp,
         blood_bank_bp,
         auth_bp,

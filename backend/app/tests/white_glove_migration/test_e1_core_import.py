@@ -143,4 +143,6 @@ def test_non_testing_and_request_context_guard(app,db,fixture):
     app.config["WG_E1_SYNTHETIC"]=False
     with pytest.raises(ImportDenied):plan(fixture)
     assert counts(db)==before and table_count(db,"session")==0
-    assert not any("white-glove" in x.rule or "wg-import" in x.rule for x in app.url_map.iter_rules())
+    assert not any("wg-import" in x.rule for x in app.url_map.iter_rules())
+    assert app.config.get("WG_E2_STAGED_ENABLED") is False
+    assert app.test_client().post("/api/v1/white-glove/migration/grants",json={}).status_code==404

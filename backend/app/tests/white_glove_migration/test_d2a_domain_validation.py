@@ -269,7 +269,9 @@ def test_guard_not_exposed_in_request_or_non_testing(app,db,world):
         with pytest.raises(RuntimeError,match="synthetic sandbox only"):
             validate_fixture("patient",GOLD["patient"],world["b"])
     finally: app.config["TESTING"]=True
-    assert not any("white-glove" in r.rule or "wg-d2a" in r.rule for r in app.url_map.iter_rules())
+    assert not any("wg-d2a" in r.rule for r in app.url_map.iter_rules())
+    assert app.config.get("WG_E2_STAGED_ENABLED") is False
+    assert app.test_client().post("/api/v1/white-glove/migration/grants",json={}).status_code==404
 
 def test_guard_dirty_unit_of_work(db,world):
     world["p"].first_name="Changed"

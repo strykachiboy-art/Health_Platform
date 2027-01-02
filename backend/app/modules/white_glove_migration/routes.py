@@ -1,0 +1,107 @@
+"""Bounded synthetic-only HTTP control surface. Production hard OFF."""
+from concurrent.futures import ThreadPoolExecutor
+from threading import BoundedSemaphore
+from uuid import UUID
+import json
+from flask import Blueprint,current_app,request,jsonify
+from flask_jwt_extended import verify_jwt_in_request,get_jwt,get_jwt_identity
+from app.extensions import db
+from app.core.exceptions import DomainError
+from .authority import Principal,dispatch,enabled
+from .core_import import ImportDenied,need
+
+wg_e2_bp=Blueprint("wg_e2",__name__,url_prefix="/white-glove/migration")
+_POOL=ThreadPoolExecutor(max_workers=4,thread_name_prefix="wg-e2-synthetic")
+_SLOTS=BoundedSemaphore(4)
+
+def fail(status,message):
+    return jsonify(success=False,error=message),status
+
+@wg_e2_bp.before_request
+def gate():
+    if not enabled():return fail(404,"Not found")
+    if request.headers.get("X-Emergency-Access-ID") is not None:return fail(404,"Not found")
+
+def _pairs(pairs):
+    out={}
+    for k,v in pairs:
+        if k in out:raise ValueError("Duplicate field")
+        out[k]=v
+    return out
+
+def body():
+    if request.args or not request.is_json or (request.content_length is not None and request.content_length>8192):
+        raise ValueError("Invalid bounded request")
+    raw=request.stream.read(8193)
+    if len(raw)>8192:raise ValueError("Invalid bounded request")
+    obj=json.loads(raw,object_pairs_hook=_pairs,parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
+    if type(obj) is not dict:raise ValueError("JSON object required")
+    return obj
+
+def _principal():
+    verify_jwt_in_request()
+    claims=dict(get_jwt());identity=get_jwt_identity()
+    try:
+        uid=int(identity);org=UUID(claims["tenant_id"]);cid=claims["clinic_context_id"];gen=claims["token_version"]
+        need(str(uid)==identity and str(org)==claims["tenant_id"] and uid>0 and type(cid) is int and cid>0
+             and type(gen) is int and gen>=0 and claims.get("role")=="admin" and claims.get("type")=="access")
+    except (KeyError,TypeError,ValueError):raise ImportDenied() from None
+    return Principal(uid,org,cid,gen,claims)
+
+def _task(app,p,action,gid,sid,operation,data):
+    # No copied request context and no per-record commits. The worker
+    # rechecks the authenticated principal within the locked transaction.
+    with app.app_context():
+        try:return dispatch(p,action,gid,sid,operation,data)
+        finally:db.session.remove()
+
+def execute(action,gid=None,sid=None,operation=None,write=True):
+    try:
+        p=_principal()
+        if write:data=body()
+        else:
+            if request.args or request.content_length not in (None,0):raise ValueError("Unexpected request data")
+            data={}
+    except ImportDenied:return fail(404,"Migration scope or operation unavailable")
+    except (ValueError,UnicodeError):return fail(400,"Invalid bounded request")
+    finally:
+        # Authentication is read-only. Close its snapshot before starting the
+        # independent app-context transaction (also necessary for SQLite).
+        db.session.rollback()
+    if not _SLOTS.acquire(blocking=False):return fail(429,"Migration worker busy")
+    try:
+        result=_POOL.submit(_task,current_app._get_current_object(),p,action,
+                            str(gid) if gid else None,str(sid) if sid else None,
+                            str(operation) if operation else None,data).result()
+        return jsonify(success=True,data=result),201 if action=="new" else 200
+    except ImportDenied:return fail(404,"Migration scope or operation unavailable")
+    except (RuntimeError,DomainError):return fail(409,"Migration validation held")
+    except Exception:
+        current_app.logger.error("WG-E2 synthetic command failed closed")
+        return fail(503,"Migration command unavailable")
+    finally:_SLOTS.release()
+
+@wg_e2_bp.post("/grants")
+def new_grant():return execute("new")
+@wg_e2_bp.get("/grants/<uuid:gid>")
+def grant_view(gid):return execute("view",gid,write=False)
+@wg_e2_bp.post("/grants/<uuid:gid>/approve")
+def grant_approve(gid):return execute("approve_grant",gid)
+@wg_e2_bp.post("/grants/<uuid:gid>/lease")
+def lease(gid):return execute("lease",gid)
+@wg_e2_bp.post("/grants/<uuid:gid>/pause")
+def pause(gid):return execute("pause",gid)
+@wg_e2_bp.post("/grants/<uuid:gid>/resume")
+def resume(gid):return execute("resume",gid)
+@wg_e2_bp.post("/grants/<uuid:gid>/revoke")
+def revoke(gid):return execute("revoke",gid)
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions")
+def open_plan(gid):return execute("open",gid)
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/approve")
+def approve_plan(gid,sid):return execute("approve_session",gid,sid)
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/submit")
+def submit(gid,sid):return execute("submit",gid,sid)
+@wg_e2_bp.get("/grants/<uuid:gid>/sessions/<uuid:sid>/receipts/<uuid:operation>")
+def reconcile(gid,sid,operation):return execute("receipt",gid,sid,operation,write=False)
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/abort")
+def abort(gid,sid):return execute("abort",gid,sid)
