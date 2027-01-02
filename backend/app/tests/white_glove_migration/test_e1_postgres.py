@@ -34,7 +34,7 @@ def test_postgres_concurrent_same_operation_returns_one_receipt(app,db,fixture):
 def test_postgres_real_additive_migration_immutable_receipt(app,db,fixture):
     assert db.engine.dialect.name=="postgresql"
     db.session.rollback()
-    names=["wg_e3a_receipt","wg_e3a_review","wg_e3a_plan","wg_e2_session","wg_e2_event","wg_e2_grant","wg_import_lineage","wg_import_terminal","wg_import_approval","wg_import_session"]
+    names=["wg_e3b_receipt","wg_e3b_record","wg_e3b_review","wg_e3b_plan","wg_e3a_receipt","wg_e3a_review","wg_e3a_plan","wg_e2_session","wg_e2_event","wg_e2_grant","wg_import_lineage","wg_import_terminal","wg_import_approval","wg_import_session"]
     migration=Path(__file__).resolve().parents[3]/"migrations"/"versions"/"wge120270102_core_import.py"
     spec=importlib.util.spec_from_file_location("wge1_revision",migration)
     mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)

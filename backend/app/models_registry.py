@@ -575,3 +575,6 @@ _register_wg_e2(_rbac_profile_db.metadata)
 # WG-E3A staged independent allergy review and durable receipt.
 from app.modules.white_glove_migration.allergy_schema import register_tables as _register_wg_e3a
 _register_wg_e3a(_rbac_profile_db.metadata)
+
+from app.modules.white_glove_migration.encounter_schema import register_tables as _register_wg_e3b
+_register_wg_e3b(_rbac_profile_db.metadata)

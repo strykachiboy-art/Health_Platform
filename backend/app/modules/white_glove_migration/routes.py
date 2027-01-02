@@ -53,6 +53,9 @@ def _task(app,p,action,gid,sid,operation,data):
     # rechecks the authenticated principal within the locked transaction.
     with app.app_context():
         try:
+            if action.startswith("e3b_"):
+                from .encounter_import import dispatch as dispatch_encounter
+                return dispatch_encounter(p,action,gid,sid,operation,data)
             if action.startswith("e3a_"):
                 from .allergy_import import dispatch as dispatch_allergy
                 return dispatch_allergy(p,action,gid,sid,operation,data)
@@ -60,11 +63,14 @@ def _task(app,p,action,gid,sid,operation,data):
         finally:db.session.remove()
 
 def execute(action,gid=None,sid=None,operation=None,write=True):
+    if action.startswith("e3b_"):
+        from .encounter_import import enabled as encounter_enabled
+        if not encounter_enabled():return fail(404,"Not found")
     if action.startswith("e3a_"):
         from .allergy_import import enabled as allergy_enabled
         if not allergy_enabled():return fail(404,"Not found")
     try:
-        p=_principal(doctor=action in ("e3a_preview","e3a_clinical_review"))
+        p=_principal(doctor=action in ("e3a_preview","e3a_clinical_review","e3b_preview","e3b_clinical_review","e3b_record"))
         if write:data=body()
         else:
             if request.args or request.content_length not in (None,0):raise ValueError("Unexpected request data")
@@ -126,3 +132,20 @@ def allergy_clinical_review(gid,sid):return execute("e3a_clinical_review",gid,si
 def allergy_submit(gid,sid):return execute("e3a_submit",gid,sid)
 @wg_e2_bp.get("/grants/<uuid:gid>/sessions/<uuid:sid>/allergy-plan/receipts/<uuid:operation>")
 def allergy_receipt(gid,sid,operation):return execute("e3a_receipt",gid,sid,operation,write=False)
+
+
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/encounter-plan")
+def encounter_open(gid,sid):return execute("e3b_open",gid,sid)
+@wg_e2_bp.get("/grants/<uuid:gid>/sessions/<uuid:sid>/encounter-plan/clinical-preview")
+def encounter_preview(gid,sid):return execute("e3b_preview",gid,sid,write=False)
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/encounter-plan/admin-review")
+def encounter_admin_review(gid,sid):return execute("e3b_admin_review",gid,sid)
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/encounter-plan/clinical-review")
+def encounter_clinical_review(gid,sid):return execute("e3b_clinical_review",gid,sid)
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/encounter-plan/submit")
+def encounter_submit(gid,sid):return execute("e3b_submit",gid,sid)
+@wg_e2_bp.get("/grants/<uuid:gid>/sessions/<uuid:sid>/encounter-plan/receipts/<uuid:operation>")
+def encounter_receipt(gid,sid,operation):return execute("e3b_receipt",gid,sid,operation,write=False)
+
+@wg_e2_bp.get("/grants/<uuid:gid>/sessions/<uuid:sid>/encounter-plan/clinical-record")
+def encounter_record(gid,sid):return execute("e3b_record",gid,sid,write=False)
