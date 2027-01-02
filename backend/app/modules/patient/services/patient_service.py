@@ -178,8 +178,10 @@ def _audit(
     entity_id: int,
     description: str,
     changes: Optional[dict] = None,
+    operation_id: Optional[str] = None,
 ) -> None:
     create_audit_log(
+        operation_id=operation_id,
         user_id=actor_id,
         clinic_id=clinic_id,
         action=action,
@@ -600,6 +602,16 @@ def create_patient(
     data: dict,
     actor_id: Optional[int] = None,
 ) -> Patient:
+    return _create_patient_in_transaction(clinic_id, data, actor_id)
+
+
+def _create_patient_in_transaction(
+    clinic_id: int,
+    data: dict,
+    actor_id: Optional[int] = None,
+    *, migration_operation_id: Optional[str] = None,
+) -> Patient:
+    """Canonical create primitive; caller owns commit and rollback."""
     clinic_id = _validate_positive_id(
         clinic_id,
         "Clinic ID",
@@ -665,6 +677,7 @@ def create_patient(
             "clinic_id": clinic_id,
             "patient_number": patient.patient_number,
         },
+        operation_id=migration_operation_id,
     )
 
     return patient

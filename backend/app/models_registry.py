@@ -564,3 +564,7 @@ _register_saas_s3e(_rbac_profile_db.metadata)
 
 from app.modules.saas_lifecycle.schema import register_tables as _register_saas_s3f
 _register_saas_s3f(_rbac_profile_db.metadata)
+
+# WG-E1 staged synthetic import receipts; no clinical route activation.
+from app.modules.white_glove_migration.import_schema import register_tables as _register_wg_e1
+_register_wg_e1(_rbac_profile_db.metadata)

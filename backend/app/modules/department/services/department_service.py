@@ -322,6 +322,18 @@ def create_department(
     name: str,
     description: str | None = None,
 ) -> Department:
+    return _create_department_in_transaction(clinic_id, code, name, description)
+
+
+def _create_department_in_transaction(
+    clinic_id: int,
+    code: str,
+    name: str,
+    description: str | None = None,
+    *, migration_actor_id: int | None = None,
+    migration_operation_id: str | None = None,
+) -> Department:
+    """Canonical create primitive; caller owns commit and rollback."""
     clinic = _get_clinic(
         clinic_id,
         for_update=True,
@@ -361,17 +373,18 @@ def create_department(
         entity_type="Department",
         entity_id=department.id,
         clinic_id=clinic.id,
-        description=(
-            f"Department '{department.name}' "
-            f"({department.code}) created"
-        ),
-        new_value={
-            "clinic_id": clinic.id,
-            "code": department.code,
-            "name": department.name,
-            "description": department.description,
-            "status": department.status.value,
-        },
+        user_id=migration_actor_id,
+        operation_id=migration_operation_id,
+        description=("Synthetic migration department created" if migration_operation_id else
+                     f"Department '{department.name}' ({department.code}) created"),
+        new_value=({"clinic_id": clinic.id, "status": department.status.value}
+                   if migration_operation_id else {
+                       "clinic_id": clinic.id,
+                       "code": department.code,
+                       "name": department.name,
+                       "description": department.description,
+                       "status": department.status.value,
+                   }),
     )
 
     return department

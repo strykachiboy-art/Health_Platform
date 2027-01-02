@@ -419,6 +419,23 @@ def create_staff(
     email=None,
     hired_at=None,
 ) -> Staff:
+    return _create_staff_in_transaction(clinic_id, first_name, last_name, user_id,
+                                        specialty, phone, email, hired_at)
+
+
+def _create_staff_in_transaction(
+    clinic_id: int,
+    first_name: str,
+    last_name: str,
+    user_id: Optional[int] = None,
+    specialty=None,
+    phone=None,
+    email=None,
+    hired_at=None,
+    *, migration_actor_id: Optional[int] = None,
+    migration_operation_id: Optional[str] = None,
+) -> Staff:
+    """Canonical create primitive; caller owns commit and rollback."""
     _ensure_active_clinic(
         clinic_id
     )
@@ -509,17 +526,18 @@ def create_staff(
         action=AuditAction.CREATE,
         entity_type="Staff",
         entity_id=staff.id,
-        description=(
-            f"Staff '{staff.first_name} "
-            f"{staff.last_name}' created"
-        ),
-        user_id=None,
-        new_value={
-            "clinic_id": clinic_id,
-            "user_id": user_id,
-            "first_name": staff.first_name,
-            "last_name": staff.last_name,
-        },
+        description=("Synthetic migration staff profile created" if migration_operation_id else
+                     f"Staff '{staff.first_name} {staff.last_name}' created"),
+        user_id=migration_actor_id,
+        clinic_id=clinic_id if migration_operation_id else None,
+        operation_id=migration_operation_id,
+        new_value=({"clinic_id": clinic_id, "user_id": user_id}
+                   if migration_operation_id else {
+                       "clinic_id": clinic_id,
+                       "user_id": user_id,
+                       "first_name": staff.first_name,
+                       "last_name": staff.last_name,
+                   }),
     )
 
     return staff
