@@ -150,6 +150,21 @@ def _collision(model, clinic_id, field, value):
             model.clinic_id == clinic_id, func.lower(func.trim(ident)) == value.strip().lower()
         ).limit(1)) is None, "destination_identity_collision")
 
+def _check_lab_values(row, t):
+    """Shared exact numerical and catalogue rules; never release a result."""
+    need(t.is_active and t.code == row["test_code"] and t.unit == row["unit"], "lab_catalogue_mismatch")
+    lo, hi = decimal(row["reference_low"]), decimal(row["reference_high"])
+    need(lo <= hi and t.reference_range is not None, "lab_reference_mismatch")
+    match = re.fullmatch(r"\s*(-?[0-9]+(?:\.[0-9]+)?)\s*-\s*(-?[0-9]+(?:\.[0-9]+)?)\s*", t.reference_range)
+    need(match is not None and (Decimal(match[1]),Decimal(match[2])) == (lo,hi), "lab_reference_mismatch")
+    for k in ("critical_low","critical_high"):
+        source = decimal(row[k]) if row.get(k) is not None else None
+        need(source == getattr(t,k), "lab_critical_mismatch")
+    moment(row["observed_at"]); decimal(row["result_value"])
+    s = LabResultCreateSchema.model_validate(dict(result_value=row["result_value"],flag=row["flag"],result_notes=row.get("notes")))
+    flag, automatic = lab._resolve_result_flag(test=t,result_value=s.result_value,supplied_flag=LabResultFlag(row["flag"]))
+    need(automatic and flag == s.flag, "lab_flag_mismatch")
+
 def _check(entity, row, b, clinic_id):
     if entity == "patient":
         p = PatientCreateSchema.model_validate(row)
@@ -237,17 +252,7 @@ def _check(entity, row, b, clinic_id):
         need(t.is_active and t.code == row["test_code"] and t.unit == row["unit"], "lab_catalogue_mismatch")
         i = db.session.scalar(select(LabOrderItem).where(LabOrderItem.order_id == order.id,LabOrderItem.test_id == t.id))
         need(i is not None and i.result_value is None, "order_item_unavailable")
-        lo, hi = decimal(row["reference_low"]), decimal(row["reference_high"])
-        need(lo <= hi and t.reference_range is not None, "lab_reference_mismatch")
-        match = re.fullmatch(r"\s*(-?[0-9]+(?:\.[0-9]+)?)\s*-\s*(-?[0-9]+(?:\.[0-9]+)?)\s*", t.reference_range)
-        need(match is not None and (Decimal(match[1]),Decimal(match[2])) == (lo,hi), "lab_reference_mismatch")
-        for k in ("critical_low","critical_high"):
-            source = decimal(row[k]) if row.get(k) is not None else None
-            need(source == getattr(t,k), "lab_critical_mismatch")
-        moment(row["observed_at"]); decimal(row["result_value"])
-        s = LabResultCreateSchema.model_validate(dict(result_value=row["result_value"],flag=row["flag"],result_notes=row.get("notes")))
-        flag, automatic = lab._resolve_result_flag(test=t,result_value=s.result_value,supplied_flag=LabResultFlag(row["flag"]))
-        need(automatic and flag == s.flag, "lab_flag_mismatch")
+        _check_lab_values(row,t)
         return "result_verification_and_release_pending"
     elif entity == "invoice":
         p = _patient_ref(b, row)
