@@ -1935,6 +1935,26 @@ def create_patient_allergy(
     recorded_by_id: Optional[int] = None,
     actor_id: Optional[int] = None,
 ) -> PatientAllergy:
+    return _create_patient_allergy_in_transaction(
+        clinic_id=clinic_id, patient_id=patient_id, data=data,
+        recorded_by_id=recorded_by_id, actor_id=actor_id,
+    )
+
+
+def _create_patient_allergy_in_transaction(
+    *,
+    clinic_id: int,
+    patient_id: int,
+    data: dict,
+    recorded_by_id: Optional[int] = None,
+    actor_id: Optional[int] = None,
+    migration_operation_id: Optional[str] = None,
+) -> PatientAllergy:
+    """Canonical allergy creation; caller owns the transaction.
+
+    The public service retains its existing decorator, inputs and behavior.
+    A separately authorized migration lane can bind the same audit to a receipt.
+    """
     patient = _get_patient_for_clinic_or_404(
         clinic_id,
         patient_id,
@@ -2061,6 +2081,7 @@ def create_patient_allergy(
         actor_id=actor_id,
         clinic_id=patient.clinic_id,
         action=AuditAction.CREATE,
+        operation_id=migration_operation_id,
         entity_type="patient_allergy",
         entity_id=record.id,
         description=(

@@ -38,13 +38,13 @@ def body():
     if type(obj) is not dict:raise ValueError("JSON object required")
     return obj
 
-def _principal():
+def _principal(doctor=False):
     verify_jwt_in_request()
     claims=dict(get_jwt());identity=get_jwt_identity()
     try:
         uid=int(identity);org=UUID(claims["tenant_id"]);cid=claims["clinic_context_id"];gen=claims["token_version"]
         need(str(uid)==identity and str(org)==claims["tenant_id"] and uid>0 and type(cid) is int and cid>0
-             and type(gen) is int and gen>=0 and claims.get("role")=="admin" and claims.get("type")=="access")
+             and type(gen) is int and gen>=0 and claims.get("role")==("doctor" if doctor else "admin") and claims.get("type")=="access")
     except (KeyError,TypeError,ValueError):raise ImportDenied() from None
     return Principal(uid,org,cid,gen,claims)
 
@@ -52,12 +52,19 @@ def _task(app,p,action,gid,sid,operation,data):
     # No copied request context and no per-record commits. The worker
     # rechecks the authenticated principal within the locked transaction.
     with app.app_context():
-        try:return dispatch(p,action,gid,sid,operation,data)
+        try:
+            if action.startswith("e3a_"):
+                from .allergy_import import dispatch as dispatch_allergy
+                return dispatch_allergy(p,action,gid,sid,operation,data)
+            return dispatch(p,action,gid,sid,operation,data)
         finally:db.session.remove()
 
 def execute(action,gid=None,sid=None,operation=None,write=True):
+    if action.startswith("e3a_"):
+        from .allergy_import import enabled as allergy_enabled
+        if not allergy_enabled():return fail(404,"Not found")
     try:
-        p=_principal()
+        p=_principal(doctor=action in ("e3a_preview","e3a_clinical_review"))
         if write:data=body()
         else:
             if request.args or request.content_length not in (None,0):raise ValueError("Unexpected request data")
@@ -105,3 +112,17 @@ def submit(gid,sid):return execute("submit",gid,sid)
 def reconcile(gid,sid,operation):return execute("receipt",gid,sid,operation,write=False)
 @wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/abort")
 def abort(gid,sid):return execute("abort",gid,sid)
+
+
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/allergy-plan")
+def allergy_open(gid,sid):return execute("e3a_open",gid,sid)
+@wg_e2_bp.get("/grants/<uuid:gid>/sessions/<uuid:sid>/allergy-plan/clinical-preview")
+def allergy_preview(gid,sid):return execute("e3a_preview",gid,sid,write=False)
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/allergy-plan/admin-review")
+def allergy_admin_review(gid,sid):return execute("e3a_admin_review",gid,sid)
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/allergy-plan/clinical-review")
+def allergy_clinical_review(gid,sid):return execute("e3a_clinical_review",gid,sid)
+@wg_e2_bp.post("/grants/<uuid:gid>/sessions/<uuid:sid>/allergy-plan/submit")
+def allergy_submit(gid,sid):return execute("e3a_submit",gid,sid)
+@wg_e2_bp.get("/grants/<uuid:gid>/sessions/<uuid:sid>/allergy-plan/receipts/<uuid:operation>")
+def allergy_receipt(gid,sid,operation):return execute("e3a_receipt",gid,sid,operation,write=False)
